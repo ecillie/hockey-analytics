@@ -104,7 +104,7 @@ def find_source_paths(root: Path) -> tuple[Path, ...]:
         "ml/src",
         "tests",
     )
-    files = ("backend/__init__.py", "backend/export_openapi.py", "backend/index.py")
+    files = ("backend/__init__.py", "backend/export_openapi.py")
     missing = tuple(
         directory for directory in directories if not root.joinpath(directory).is_dir()
     ) + tuple(file for file in files if not root.joinpath(file).is_file())
