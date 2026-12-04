@@ -132,8 +132,7 @@ PostgreSQL service, compares its catalog with the committed schema snapshot,
 tests a downgrade/re-upgrade cycle, runs API smoke checks, and uploads offline
 SQL plus catalog diagnostics.
 The Release workflow enables auto-merge only after its required check succeeds.
-GitHub then waits on every other check required by the release branch, including
-Vercel preview checks when configured. The Dev and Release push jobs create
+GitHub then waits on every other check required by the release branch. The Dev and Release push jobs create
 promotion PRs; the Prod workflow never enables auto-merge.
 
 ## Frontend release gate
