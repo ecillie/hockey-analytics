@@ -188,7 +188,7 @@ def read_logging_settings(values: Mapping[str, str]) -> LoggingSettings:
     except ValueError:
         raise LoggingSettingsError(field="LOG_FORMAT", choices="json, text") from None
     environment = values.get("ENV", "").strip().lower()
-    release = values.get("VERCEL_GIT_COMMIT_SHA", "")
+    release = values.get("GIT_COMMIT_SHA", "")
     return LoggingSettings(
         level=level,
         format=format,
