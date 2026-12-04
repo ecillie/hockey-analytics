@@ -117,9 +117,6 @@ The package verifier runs the committed model gate from the installed artifact.
 The owner approved these narrow exceptions on 2026-11-01. They do not permit
 import-time bootstrap in ordinary libraries or additional logging owners.
 
-- **F1 — Vercel:** `backend/index.py` exports `app = create_runtime_app()` and
-  resolves environment/dotenv settings at framework load. Database resources
-  and logging handlers remain owned by the API lifespan hook.
 - **F2 — Alembic:** `backend/migrations/env.py` calls `main()` when the framework
   loads it, returns control on success, and raises `SystemExit` only for a
   nonzero exit code. Configuration and logging are resolved inside that owner.
