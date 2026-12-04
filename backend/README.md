@@ -137,10 +137,8 @@ the blob container in `TRADEVALUE_DATA_BLOB_URL` before running `run_all`
 (see the [infrastructure guide](../infra/README.md#ingestion-job)). Running
 ingestion locally against `backend/data` is unchanged.
 
-For Vercel, use root directory `backend`; deploy the frontend as a separate
-project rooted at `frontend`. Use pooled Neon URLs for API requests and direct
-URLs for migrations and ingestion. Keep every database URL out of the frontend.
+Keep every database URL out of the frontend.
 
-Follow the [deployment guide](../docs/deployment-vercel-neon.md) and
+Follow the [infrastructure guide](../infra/README.md) and
 [release workflow](../docs/ci-promotion.md) for environment variables, migration
 approval, and manual production promotion.
