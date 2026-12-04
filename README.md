@@ -118,7 +118,7 @@ Feature → Dev → selected Release-x.y.z or Hotfix-x.y.z → manual Prod merge
 ```
 
 See the [release workflow](docs/ci-promotion.md) and
-[Vercel/Neon deployment guide](docs/deployment-vercel-neon.md) for configuration,
+[infrastructure guide](infra/README.md) for configuration,
 migration approval, and deployment checks.
 
 ## Repository map
