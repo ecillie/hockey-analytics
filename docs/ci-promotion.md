@@ -184,8 +184,10 @@ Open **Settings → Secrets and variables → Actions**:
 
 The router and promotion jobs use `PROMOTION_TOKEN` rather than `GITHUB_TOKEN`
 so their PR edits and creations trigger the next GitHub Actions workflow. The
-router uses `pull_request_target` from the default branch and never checks out
-or executes PR code. Keep the default workflow permission at **Read repository
+router uses the `pull_request` trigger and never checks out or executes PR code.
+GitHub blocks `pull_request_target` on public repositories by default. Same-repo
+branches get `PROMOTION_TOKEN` under `pull_request`; PRs from forks don't, so
+the router can't retarget them. Keep the default workflow permission at **Read repository
 contents and packages**.
 
 ### Branch rulesets
@@ -266,9 +268,8 @@ These checks also run in reusable CI. They use a fake GitHub CLI and do not
 change real PRs. They cover feature targets and titles, both promotion types,
 numeric version selection, missing branches, existing PR reuse and retargeting,
 auto-merge reset, ambiguous promotions, and release validation. The router runs
-from the repository's
-default branch through `pull_request_target`; a router change takes effect
-after the normal promotion process delivers it to `Prod`.
+from the PR's merge commit through `pull_request`, so a router change applies
+to PRs opened from branches that already contain it.
 The updated manual-run input must also reach the default branch before it is
 available in GitHub's Run workflow interface.
 
