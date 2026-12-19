@@ -172,21 +172,23 @@ Auto-merge applies to Dev and release branches only. Prod PRs require a manual
 merge after all requirements pass.
 See [GitHub's auto-merge documentation](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository).
 
-### Actions secret
+### GitHub App credentials
 
 Open **Settings → Secrets and variables → Actions**:
 
-1. Confirm that the repository secret `PROMOTION_TOKEN` exists. Its token must
-   be scoped to this repository and have **Contents: Read and write** and
+1. Confirm that the repository variable `HOCKEY_ANALYTICS_APP_CLIENT_ID` and
+   the repository secret `HOCKEY_ANALYTICS_APP_PRIVATE_KEY` exist.
+2. Confirm that the installed GitHub App has **Contents: Read and write** and
    **Pull requests: Read and write** permissions. Also grant **Workflows: Read
    and write** if automated promotions must merge pull requests that modify
    files under `.github/workflows/`.
 
-The router and promotion jobs use `PROMOTION_TOKEN` rather than `GITHUB_TOKEN`
+The router and promotion jobs mint a short-lived installation token with
+`actions/create-github-app-token` rather than using `GITHUB_TOKEN`
 so their PR edits and creations trigger the next GitHub Actions workflow. The
 router uses the `pull_request` trigger and never checks out or executes PR code.
 GitHub blocks `pull_request_target` on public repositories by default. Same-repo
-branches get `PROMOTION_TOKEN` under `pull_request`; PRs from forks don't, so
+branches get the app secret under `pull_request`; PRs from forks don't, so
 the router can't retarget them. Keep the default workflow permission at **Read repository
 contents and packages**.
 
