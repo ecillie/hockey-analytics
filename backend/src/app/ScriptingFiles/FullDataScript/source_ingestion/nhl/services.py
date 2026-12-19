@@ -175,6 +175,29 @@ def skip_inconsistent_row(
     return True
 
 
+def stats_page_params(
+    job: StatsJob, start: int, page_size: int
+) -> dict[str, str | int]:
+    """Query for one page of the NHL stats API's per-season summary.
+
+    Since late 2026 the API answers 400 "Unsupported request" unless the query
+    has a sort and names the season as a range in this exact order:
+    `gameTypeId=G and seasonId<=S and seasonId>=S`. Sorting by player ID also
+    keeps the pages stable.
+    """
+    season = f"{job.season}{job.season + 1}"
+    return {
+        "isAggregate": "false",
+        "isGame": "false",
+        "sort": '[{"property":"playerId","direction":"ASC"}]',
+        "start": start,
+        "limit": page_size,
+        "cayenneExp": (
+            f"gameTypeId={job.game_type} and seasonId<={season} and seasonId>={season}"
+        ),
+    }
+
+
 def fetch_stats_pages(
     client: SourceClient, job: StatsJob, page_size: int = 100, maximum_pages: int = 1000
 ) -> tuple[dict[str, object], ...]:
@@ -188,13 +211,7 @@ def fetch_stats_pages(
         page_count += 1
         raw = client.get_json(
             f"https://api.nhle.com/stats/rest/en/{job.kind}/summary",
-            params={
-                "isAggregate": "false",
-                "isGame": "false",
-                "start": start,
-                "limit": page_size,
-                "cayenneExp": f"seasonId={job.season}{job.season + 1} and gameTypeId={job.game_type}",
-            },
+            params=stats_page_params(job, start, page_size),
         )
         if not isinstance(raw, dict) or not isinstance(raw.get("data"), list):
             raise PayloadViolation(source=source, reason="data must be a list")
