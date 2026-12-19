@@ -1,5 +1,6 @@
 """Saved source responses for database ingestion scenarios."""
 
+import re
 import json
 from dataclasses import dataclass, field
 import requests
@@ -227,8 +228,13 @@ class FixtureStatsClient:
     def get_json(self, url, *, timeout=30, params=None):
         kind = "skater" if "/skater/" in url else "goalie"
         assert params is not None
-        season = int(params["cayenneExp"].split("=", 1)[1][:4])
-        game_type = int(params["cayenneExp"][-1])
+        # The live API rejects any other form (see stats_page_params).
+        query = re.fullmatch(
+            r"gameTypeId=(\d) and seasonId<=(\d{4})\d{4} and seasonId>=\2\d{4}",
+            params["cayenneExp"],
+        )
+        assert query is not None, params["cayenneExp"]
+        game_type, season = int(query[1]), int(query[2])
         return {"data": build_nhl_stat_rows(kind, season, game_type, goals=self.goals)}
 
     def get_csv(self, url, *, timeout=60):
