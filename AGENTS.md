@@ -1,5 +1,69 @@
 # Repository instructions
 
+Python 3.12 (uv workspace: `backend/`, `ml/`), FastAPI, Alembic, PostgreSQL,
+pytest, ruff, ty. Frontend lives in `frontend/`.
+
+## Commands
+
+Run from the repository root.
+
+```bash
+uv sync --locked --all-groups          # setup
+uv run ruff check                      # lint
+uv run ruff format --check             # format check
+uv run ty check                        # type check
+uv run python -m backend.database.verify_python_rules   # structural rules (CI)
+bash scripts/export-requirements.sh --check              # requirements match lock (CI)
+bash scripts/verify-packages.sh                          # wheel contents (CI) (unverified: slow, CI only)
+uv run python backend/export_openapi.py --check          # OpenAPI export is current (CI)
+uv run python -m ml.evaluation.gate                      # ML metric gate (CI)
+```
+
+### Unit tests (no database)
+
+```bash
+env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL \
+  ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run python -m pytest --no-cov -m unit -q
+```
+
+Unit tests block sockets and never need PostgreSQL or live feeds. Scope a run
+with a path, for example `uv run python -m pytest --no-cov -q tests/ml`.
+
+### Integration tests (disposable PostgreSQL)
+
+Integration tests truncate application tables. Use a newly created database
+whose name starts with `tradevalue_test`; any other name fails setup. Never
+point them at a development or hosted database.
+
+```bash
+export TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/tradevalue_test_local
+export DATABASE_URL="$TEST_DATABASE_URL"
+export DEV_DATABASE_URL="$TEST_DATABASE_URL"
+export ENV=dev
+export TRADEVALUE_ENV_FILE=/dev/null
+uv run python -m alembic -c backend/alembic.ini upgrade head   # (unverified: needs the database)
+uv run python -m pytest --no-cov -m integration -q   # (unverified: needs the database)
+```
+
+### Full suite
+
+`uv run python -m pytest -q` (unverified: needs the database) runs `tests/backend` and `tests/ml` with the coverage gate
+(`--cov-fail-under=58.80`) and needs the database above to finish without skips.
+
+## Boundaries
+
+- Every command takes `--help`; `uv run python <script> --help` is the reference
+  for script options. Exit codes: `0` success, `1` failure, `2` invalid arguments.
+- Tests carry `unit` or `integration` markers (strict). A test using the
+  disposable-database fixture without `integration` fails collection.
+- Do not edit applied Alembic revisions. Follow `backend/database/README.md`.
+- Test-support packages (`*/tests/`) are excluded from built wheels.
+
+## Verification
+
+Before declaring work done run lint, format check, `ty check` and the unit
+tests above. CI also runs the full suite against PostgreSQL.
+
 ## Feature branches and pull requests
 
 - Every pull request from a feature branch must target `Dev`.
