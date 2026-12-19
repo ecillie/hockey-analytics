@@ -139,6 +139,7 @@ ingestion locally against `backend/data` is unchanged.
 
 Keep every database URL out of the frontend.
 
-Follow the [infrastructure guide](../infra/README.md) and
+Follow the [Azure deployment guide](../docs/deployment-azure.md),
+[infrastructure guide](../infra/README.md) and
 [release workflow](../docs/ci-promotion.md) for environment variables, migration
 approval, and manual production promotion.
