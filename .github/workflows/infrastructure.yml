@@ -57,7 +57,9 @@ jobs:
       cancel-in-progress: true
     env:
       ARM_CLIENT_ID: ${{ matrix.environment == 'prod' && vars.AZURE_CLIENT_ID_PROD || vars.AZURE_CLIENT_ID_NONPROD }}
-      TF_VAR_database_secret_ready: ${{ (matrix.environment == 'prod' && vars.DATABASE_SECRET_READY_PROD || vars.DATABASE_SECRET_READY_NONPROD) || 'false' }}
+      # Group each fallback with its own variable: an unset variable is '', which
+      # is falsy, so `cond && vars.PROD || vars.NONPROD` would give prod nonprod's value.
+      TF_VAR_database_secret_ready: ${{ matrix.environment == 'prod' && (vars.DATABASE_SECRET_READY_PROD || 'false') || (vars.DATABASE_SECRET_READY_NONPROD || 'false') }}
     defaults:
       run:
         working-directory: infra/envs/${{ matrix.environment }}
@@ -102,7 +104,9 @@ jobs:
     env:
       TARGET: ${{ github.ref_name == 'Prod' && 'prod' || 'nonprod' }}
       ARM_CLIENT_ID: ${{ github.ref_name == 'Prod' && vars.AZURE_CLIENT_ID_PROD || vars.AZURE_CLIENT_ID_NONPROD }}
-      TF_VAR_database_secret_ready: ${{ (github.ref_name == 'Prod' && vars.DATABASE_SECRET_READY_PROD || vars.DATABASE_SECRET_READY_NONPROD) || 'false' }}
+      # Group each fallback with its own variable: an unset variable is '', which
+      # is falsy, so `cond && vars.PROD || vars.NONPROD` would give prod nonprod's value.
+      TF_VAR_database_secret_ready: ${{ github.ref_name == 'Prod' && (vars.DATABASE_SECRET_READY_PROD || 'false') || (vars.DATABASE_SECRET_READY_NONPROD || 'false') }}
     defaults:
       run:
         working-directory: infra/envs/${{ github.ref_name == 'Prod' && 'prod' || 'nonprod' }}
