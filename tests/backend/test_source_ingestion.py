@@ -194,6 +194,19 @@ class TestStatsPagination:
         assert len(fetch_stats_pages(exhausted, job, page_size=2)) == 2
         assert exhausted.calls == [(self.url, 0), (self.url, 2)]
 
+    def test_query_uses_the_season_range_and_sort_the_api_requires(
+        self, exhausted, job
+    ):
+        fetch_stats_pages(exhausted, job, page_size=2)
+        first, second = exhausted.params
+        assert first["cayenneExp"] == (
+            "gameTypeId=2 and seasonId<=20252026 and seasonId>=20252026"
+        )
+        assert first["sort"] == '[{"property":"playerId","direction":"ASC"}]'
+        assert (first["start"], first["limit"]) == (0, 2)
+        assert (second["start"], second["limit"]) == (2, 2)
+        assert first["isAggregate"] == first["isGame"] == "false"
+
     def test_total_controls_short_pages_without_an_extra_request(
         self, total_exhausted, job
     ):

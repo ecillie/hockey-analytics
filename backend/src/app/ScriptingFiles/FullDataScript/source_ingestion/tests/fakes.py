@@ -37,10 +37,12 @@ class MemorySourceClient:
     pages: Mapping[tuple[str, int], object] = field(default_factory=dict)
     csv_files: Mapping[str, str] = field(default_factory=dict)
     calls: list[tuple[str, int]] = field(default_factory=list)
+    params: list[Mapping[str, str | int] | None] = field(default_factory=list)
 
     def get_json(self, url: str, *, timeout=30, params=None) -> object:
         start = 0 if params is None else int(params.get("start", 0))
         self.calls.append((url, start))
+        self.params.append(params)
         result = self.pages[(url, start)]
         if isinstance(result, Exception):
             raise result
