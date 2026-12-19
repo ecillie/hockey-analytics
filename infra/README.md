@@ -1,7 +1,9 @@
 # Infrastructure
 
 Terraform for the Azure deployment described in
-[Release 1.0.2](../docs/Release-Planning/Release-1.0.2.md). Everything runs in
+[Release 1.0.2](../docs/Release-Planning/Release-1.0.2.md). The
+[Azure deployment guide](../docs/deployment-azure.md) is the step-by-step
+runbook for deploying with it. Everything runs in
 East US except the shared Postgres server, which is in Central US because Azure
 offers this subscription no Postgres Flexible Server versions in East US.
 

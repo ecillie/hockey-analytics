@@ -117,7 +117,8 @@ The promotion path is:
 Feature → Dev → selected Release-x.y.z or Hotfix-x.y.z → manual Prod merge
 ```
 
-See the [release workflow](docs/ci-promotion.md) and
+See the [Azure deployment guide](docs/deployment-azure.md) for how releases
+reach nonprod and prod, and the [release workflow](docs/ci-promotion.md) and
 [infrastructure guide](infra/README.md) for configuration,
 migration approval, and deployment checks.
 
