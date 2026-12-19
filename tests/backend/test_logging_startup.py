@@ -104,15 +104,15 @@ class TestLoggingBootstrap:
             def build_application(*args, **kwargs):
                 return actual_create_app(*args, **kwargs, resource_factory=build_resources)
             with patch("app.main.create_app", build_application):
-                import backend.index
+                hosted_app = app.main.create_runtime_app()
             assert calls == []
             assert logging.getHandlerByName("tradevalue.diagnostics") is None
-            backend.index.app.add_api_route("/numbers/{key}", parse_probe_number)
+            hosted_app.add_api_route("/numbers/{key}", parse_probe_number)
             os.environ.update({"ENV": "invalid_secret", "PROD_DATABASE_URL": "postgresql://user:secret@host:invalid/db", "LOG_LEVEL": "CRITICAL", "LOG_FORMAT": "invalid_secret"})
             before = dict(os.environ)
-            responses = asyncio.run(run_lifespans(backend.index.app))
+            responses = asyncio.run(run_lifespans(hosted_app))
             assert dict(os.environ) == before
-            print(json.dumps({"calls": calls, "handlers": len(logging.getLogger("app").handlers), "database": backend.index.app.state.database, "responses": responses}))
+            print(json.dumps({"calls": calls, "handlers": len(logging.getLogger("app").handlers), "database": hosted_app.state.database, "responses": responses}))
             return ExitCode.SUCCESS
 
         if __name__ == "__main__":
@@ -198,7 +198,7 @@ class TestLoggingBootstrap:
             check=False,
         )
 
-    def test_vercel_export_and_repeated_lifespans_install_before_resources(
+    def test_runtime_app_and_repeated_lifespans_install_before_resources(
         self, hosted, level, deployment_environment
     ):
         assert hosted.returncode == 0, hosted.stderr

@@ -170,7 +170,6 @@ class TestSourceScope:
         for name in (
             "backend/__init__.py",
             "backend/export_openapi.py",
-            "backend/index.py",
             "backend/src/source.py",
             "backend/.venv/dependency.py",
             "backend/legacy_loaders/retired.py.txt",
@@ -194,7 +193,6 @@ class TestSourceScope:
         assert {str(path.relative_to(root)) for path in find_source_paths(root)} == {
             "backend/__init__.py",
             "backend/export_openapi.py",
-            "backend/index.py",
             "backend/src/source.py",
         }
 

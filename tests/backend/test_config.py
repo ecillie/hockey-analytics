@@ -96,7 +96,7 @@ class TestDatabaseSettings:
 
 
 class TestApiSettings:
-    pattern = r"^https://trade-[a-z0-9-]+\.vercel\.app$"
+    pattern = r"^https://trade-[a-z0-9-]+\.azurestaticapps\.net$"
 
     @pytest.fixture
     def cors_settings(self):

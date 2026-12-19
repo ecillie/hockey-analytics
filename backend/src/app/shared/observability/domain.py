@@ -5,7 +5,10 @@ from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum, auto
 from time import monotonic_ns
 from typing import Literal, Protocol, runtime_checkable
-from app.shared.observability.errors import LoggingSettingsError
+from app.shared.observability.errors import (
+    LoggingSettingsError,
+    TelemetrySettingsError,
+)
 
 
 class LogLevel(IntEnum):
@@ -149,6 +152,30 @@ class LoggingSettings:
         return self.environment not in ("nonprod", "prod")
 
 
+@dataclass(slots=True, kw_only=True, frozen=True)
+class TelemetrySettings:
+    connection_string: str | None = field(default=None, repr=False)
+
+    @property
+    def enabled(self) -> bool:
+        return self.connection_string is not None
+
+
+def read_telemetry_settings(values: Mapping[str, str]) -> TelemetrySettings:
+    name = "APPLICATIONINSIGHTS_CONNECTION_STRING"
+    configured = values.get(name, "").strip()
+    if configured == "":
+        return TelemetrySettings()
+    keys = {
+        part.split("=", 1)[0].strip().lower()
+        for part in configured.split(";")
+        if "=" in part
+    }
+    if "instrumentationkey" not in keys:
+        raise TelemetrySettingsError(field=name)
+    return TelemetrySettings(connection_string=configured)
+
+
 def read_logging_settings(values: Mapping[str, str]) -> LoggingSettings:
     try:
         level = LogLevel[values.get("LOG_LEVEL", "INFO").strip().upper()]
@@ -161,7 +188,7 @@ def read_logging_settings(values: Mapping[str, str]) -> LoggingSettings:
     except ValueError:
         raise LoggingSettingsError(field="LOG_FORMAT", choices="json, text") from None
     environment = values.get("ENV", "").strip().lower()
-    release = values.get("VERCEL_GIT_COMMIT_SHA", "")
+    release = values.get("GIT_COMMIT_SHA", "")
     return LoggingSettings(
         level=level,
         format=format,
