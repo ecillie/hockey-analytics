@@ -4,5 +4,4 @@
 __pycache__
 *.pyc
 data
-legacy_loaders
 **/tests

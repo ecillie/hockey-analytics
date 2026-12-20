@@ -164,7 +164,6 @@ class TestSourceScope:
             "ml/src",
             "tests",
             "backend/.venv",
-            "backend/legacy_loaders",
         ):
             tmp_path.joinpath(directory).mkdir(parents=True)
         for name in (
@@ -172,7 +171,6 @@ class TestSourceScope:
             "backend/export_openapi.py",
             "backend/src/source.py",
             "backend/.venv/dependency.py",
-            "backend/legacy_loaders/retired.py.txt",
         ):
             tmp_path.joinpath(name).write_text("", encoding="utf-8")
         return tmp_path

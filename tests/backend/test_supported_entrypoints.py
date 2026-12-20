@@ -5,9 +5,7 @@ from app.shared.tests.entrypoints import (
     BACKEND,
     APP,
     FULL_DATA_SCRIPT,
-    LEGACY_LOADERS,
     SUPPORTED_CLI_MODULES,
-    QUARANTINED_LOADERS,
     find_supported_python_files,
     find_full_data_modules,
     find_imported_modules,
@@ -62,7 +60,7 @@ def test_complete_backend_application_compiles(tmp_path):
         py_compile.compile(str(source), cfile=str(target), doraise=True)
 
 
-def test_supported_tree_does_not_reference_removed_orm_or_legacy_loaders():
+def test_supported_tree_does_not_reference_removed_orm_or_save_scripts():
     failures = []
     for source in find_supported_python_files():
         imports = find_imported_modules(source)
@@ -74,14 +72,6 @@ def test_supported_tree_does_not_reference_removed_orm_or_legacy_loaders():
 
     assert failures == []
     assert list(FULL_DATA_SCRIPT.glob("save_*.py")) == []
-
-
-def test_complete_legacy_loader_set_is_quarantined_outside_application_tree():
-    archived = {path.name for path in LEGACY_LOADERS.glob("save_*.py.txt")}
-
-    assert archived == QUARANTINED_LOADERS
-    assert list(LEGACY_LOADERS.rglob("*.py")) == []
-    assert list(LEGACY_LOADERS.rglob("*.pyc")) == []
 
 
 def test_supported_cli_manifest_matches_executable_modules():
