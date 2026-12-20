@@ -42,13 +42,17 @@ DATABASE_URL=postgresql://localhost/hockey_analytics_dev \
 | NHL metadata, traditional statistics, roster identity linking | `nhl/` |
 | Schedule pagination and game upserts | `schedule/` |
 | Frozen values, validation, quality policy, normalization | `domain.py`, `schemas.py`, `policy.py`, `errors.py`, `util.py` |
-| Shared PostgreSQL helpers, retry sessions | `repository.py`, `http.py` |
+| Shared PostgreSQL helpers, retry sessions | `repository/` (package with `http.py`), `http.py` |
 
 Contract composition is in `ingestion.py` and `capspace.py`, backed by the
 `contracts/` package. Roster synchronization is in `roster_status/`. Run
-records and advisory locks are in `tracking/`. Each area follows the same shape:
-frozen values in `domain.py`, validation in `schemas.py`, policy in `policy.py`,
-orchestration in `services.py`, and a transaction-injected `repository.py`.
+records and advisory locks are in `tracking/`, which holds `domain.py`,
+`errors.py`, `repository.py`, `services.py` and `util.py`. Other areas use
+the same pattern where the files exist: frozen values in `domain.py`,
+validation in `schemas.py` (a package in `contracts/`), policy in `policy.py`,
+orchestration in `services.py` (a package in `contracts/`; absent from
+`source_ingestion/`), and persistence in a transaction-injected repository
+(`repository.py` in `roster_status/`, a `repository/` package in `contracts/`).
 Test fakes and fixtures live in each package's `tests/`, with executable tests
 under root `tests/backend/`; no live upstream calls are needed.
 
