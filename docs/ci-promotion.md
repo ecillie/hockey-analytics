@@ -55,11 +55,14 @@ the next release keeps it.
 - Dev and release PRs pick jobs by changed path: `frontend/**`, `backend/**`,
   `ml/**`. Shared config, the OpenAPI contract and workflow changes run every
   affected job. A `backend/**` change also turns on the ML gate. Prod PRs and
-  all branch pushes select every area; whether the test jobs then run depends
-  on reuse (see below).
+  all branch pushes select every area. Pushes to `Dev` never reuse (the Dev
+  workflow never acts on reuse), so their test jobs always run. Reuse applies
+  only to Release, Hotfix and Prod runs (see below).
 - The full suite runs on the push to `Dev`, which is the gate of record. Feature
   PRs into `Dev` run only impacted tests (`vitest --changed`, `pytest-testmon`
-  with the baseline recorded after each Dev push) and skip the coverage gates.
+  with the baseline recorded after each Dev push) and skip the backend coverage
+  gate. The ML gate still runs in full on those PRs, with its 70.00 coverage
+  minimum, because the `ml-gate` job has no selective condition.
   The selection step in `_reusable-ci.yml` falls back to the full suite for
   workflow, `scripts/`, tooling and lock-file changes, conftest files, fixtures
   and migrations, non-Python, non-markdown files under `backend/`, `ml/` and
@@ -67,8 +70,12 @@ the next release keeps it.
   `frontend/src/test/`. Markdown-only changes under `backend/`, `ml/` and
   `tests/`, and non-test files under `frontend/src/`, stay on the selective
   run.
-- ML tests (`tests/ml`) run only in the ML gate, which enforces a 70.00
-  coverage minimum on the `ml` code. The backend job measures backend and
+- The ML gate is the only gating job that runs `tests/ml`; it enforces a 70.00
+  coverage minimum on the `ml` code. The post-merge `test-impact-baseline` job
+  on a push to `Dev` also collects `tests/ml` (it runs
+  `pytest --no-cov -q --testmon` with no path, and `pyproject.toml` `testpaths`
+  lists `tests/backend` and `tests/ml`) but is not a gate (`continue-on-error`).
+  The backend job measures backend and
   shared code only, against 58.80. In the backend job the unit tests run first
   with coverage, and the remaining tests (`-m "not unit"`) append to it.
 - Frontend coverage must stay at 100% for statements, branches, functions and
@@ -94,8 +101,9 @@ same code.
 - On reuse the routing checks, the lookup and the required check
   (`Release required` or `Prod required`) still run.
 - Known follow-up: no ruleset covers `Release-*.*.*` or `Hotfix-*.*.*`
-  branches, so `Release required` is advisory there. Rulesets exist only for
-  `Dev` (`Dev required`) and `Prod` (`Prod required`).
+  branches, so `Release required` is advisory there. Active rulesets exist for
+  `Dev` (`Dev required`), for a branch named `NonProd` (`NonProd required`)
+  and for the default branch `Prod` (`Prod required`).
 - Not yet proven live: that the `reuse` job's `continue-on-error` lets
   dependent jobs run, that `github.workflow` in the reusable workflow is the
   caller's name, and that skipped heavy jobs leave the reusable result
