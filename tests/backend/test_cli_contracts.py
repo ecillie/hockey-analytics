@@ -198,6 +198,10 @@ class TestCatalogDiffBoundary:
 
     @pytest.fixture
     def failing(self, monkeypatch):
+        def return_identity(url):
+            return (url,)
+
+        monkeypatch.setattr(catalog_diff, "read_database_identity", return_identity)
         monkeypatch.setattr(catalog_diff, "build_scratch_catalog", FailingAction())
 
     def test_help_exits_before_opening_resources(self, failing, capsys):

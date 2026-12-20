@@ -50,10 +50,15 @@ class TestOptionValidation:
             **{name: () for name in Catalog.__dataclass_fields__}
             | {"tables": (("x",),)}
         )
-        monkeypatch.setattr(
-            stamp_baseline, "build_scratch_catalog", lambda url: expected
-        )
-        monkeypatch.setattr(stamp_baseline, "read_catalog", lambda url: actual)
+
+        def return_expected(url: str) -> Catalog:
+            return expected
+
+        def return_actual(url: str) -> Catalog:
+            return actual
+
+        monkeypatch.setattr(stamp_baseline, "build_scratch_catalog", return_expected)
+        monkeypatch.setattr(stamp_baseline, "read_catalog", return_actual)
         monkeypatch.setattr(stamp_baseline, "stamp_database", pytest.fail)
         arguments = (
             "--scratch-url",
