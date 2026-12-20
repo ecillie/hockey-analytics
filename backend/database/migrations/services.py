@@ -13,6 +13,7 @@ from sqlalchemy.engine import Connection
 from backend.database.migrations.domain import MigrationOptions
 from backend.database.migrations.util import classify_migration_failure
 
+from app.db.models import Base
 from app.shared.cli import ExitCode
 from app.shared.cleanup import complete_cleanup
 from app.shared.environment import migration_database_url
@@ -72,7 +73,7 @@ def configure_migration_context(
     context.configure(
         connection=connection,
         url=url,
-        target_metadata=None,
+        target_metadata=Base.metadata,
         literal_binds=url is not None,
         dialect_opts={"paramstyle": "named"},
         transaction_per_migration=True,
