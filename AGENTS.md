@@ -64,6 +64,9 @@ docker rm -f tradevalue-test-db   # (unverified: removes the container)
   disposable-database fixture without `integration` fails collection.
 - Do not edit applied Alembic revisions. Follow `backend/database/README.md`.
 - Test-support packages (`*/tests/`) are excluded from built wheels.
+- The approved framework exceptions (Alembic `env.py` calling `main()`,
+  native-fault test support, the initial migration repair) do not permit
+  import-time bootstrap in ordinary libraries or additional logging owners.
 
 ## Verification
 
