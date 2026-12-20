@@ -9,14 +9,12 @@ from collections.abc import Generator
 from app.shared.tests.fakes import (
     CatalogDatabase,
     SavedApiClient,
-    MigrationContext,
-    MigrationBind,
-    MigrationConnection,
-    MigrationCursor,
     StageOutcome,
     MigrationCleanupScenario,
 )
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, event, text
 from app import database
 from app.config import AppEnvironment, DatabaseSettings
@@ -27,15 +25,11 @@ from backend.database import (
     schema_snapshot,
     verify_migrations,
 )
-from app.shared.migrations.errors import SchemaChecksumError
-from app.shared.tests.resources import CursorFailureScenario, CursorProbe, ResourceProbe
 from app.shared.tests.fakes import (
-    RevisionScenario,
     SnapshotScenario,
     build_http_response,
 )
 from app.shared.tests.migrations import (
-    load_initial_revision,
     run_command,
     open_migration_database,
     MigrationDatabase,
@@ -43,155 +37,16 @@ from app.shared.tests.migrations import (
 
 ROOT = Path(__file__).parents[2]
 ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
-INITIAL_REVISION = ROOT.joinpath(
-    "backend", "migrations", "versions", "20260910_0001_initial_schema.py"
-)
+BASELINE_REVISION = "20261220_0001"
+SOURCE_CODES = ("ahl", "capspace", "capwages", "moneypuck", "nhl")
 
 
-class TestFrozenRevision:
-    @pytest.fixture
-    def revision(self):
-        return load_initial_revision()
-
-    def test_frozen_initial_schema_checksum_and_transaction_stripping(self, revision):
-        body = revision._schema_body()
-        assert "CREATE TYPE roster_status" in body
-        assert "CREATE TABLE predictions" in body
-        assert "\nBEGIN;" not in body
-        assert "\nCOMMIT;" not in body
-
-    @pytest.fixture
-    def changed_revision(self, revision, tmp_path, monkeypatch):
-        changed_schema = tmp_path.joinpath("schema.sql")
-        changed_schema.write_text("BEGIN;\nSELECT 1;\nCOMMIT;\n", encoding="utf-8")
-        monkeypatch.setattr(revision, "SCHEMA_PATH", changed_schema)
-        return revision
-
-    def test_frozen_initial_schema_rejects_edits(self, changed_revision):
-        with pytest.raises(
-            SchemaChecksumError, match="frozen initial-schema snapshot"
-        ) as failure:
-            changed_revision._schema_body()
-        assert failure.value.path == changed_revision.SCHEMA_PATH
-        assert failure.value.expected == changed_revision.SCHEMA_SHA256
-        assert failure.value.actual != failure.value.expected
-
-    @pytest.fixture
-    def import_guarded_revision(self, monkeypatch):
-        revision = None
-        failure = None
-        with monkeypatch.context() as guard:
-            guard.setattr(
-                Path,
-                "resolve",
-                StageOutcome(
-                    result=None,
-                    failure=AssertionError("revision import resolved a path"),
-                ),
-            )
-            try:
-                revision = load_initial_revision()
-            except AssertionError as error:
-                failure = error
-        return StageOutcome(result=revision, failure=failure)
-
-    def test_revision_import_does_not_resolve_filesystem_paths(
-        self, import_guarded_revision
-    ):
-        assert import_guarded_revision.failure is None
-        assert import_guarded_revision.result.revision == "20260910_0001"
-
-    @pytest.fixture(
-        params=[pytest.param(True, id="offline"), pytest.param(False, id="online")]
-    )
-    def execution(self, revision, request, monkeypatch):
-        context = MigrationContext(as_sql=request.param)
-        cursor = MigrationCursor()
-        bind = MigrationBind(connection=MigrationConnection(active_cursor=cursor))
-
-        def provide_context():
-            return context
-
-        def provide_bind():
-            return bind
-
-        monkeypatch.setattr(revision.op, "get_context", provide_context)
-        monkeypatch.setattr(revision.op, "get_bind", provide_bind)
-        return RevisionScenario(revision=revision, context=context, cursor=cursor)
-
-    def test_initial_revision_executes_raw_sql_and_closes_online_cursor(
-        self, execution
-    ):
-        execution.revision._execute_script("SELECT 100 % 9;")
-        if execution.context.as_sql:
-            assert execution.context.impl.statements == ["SELECT 100 % 9;\n"]
-            assert execution.cursor.statements == []
-            assert execution.cursor.closures == []
-            return
-        assert execution.cursor.statements == ["SELECT 100 % 9;"]
-        assert execution.cursor.closures == [True]
-
-
-class TestInitialRevisionCleanup:
-    failures = (
-        pytest.param(None, id="success"),
-        pytest.param(RuntimeError, id="error"),
-        pytest.param(asyncio.CancelledError, id="cancelled"),
-        pytest.param(KeyboardInterrupt, id="interrupted"),
-    )
-
-    @pytest.fixture(params=failures)
-    def primary_kind(self, request):
-        return request.param
-
-    @pytest.fixture(params=failures)
-    def cleanup_kind(self, request):
-        return request.param
-
-    @pytest.fixture
-    def revision(self):
-        return load_initial_revision()
-
-    @pytest.fixture
-    def scenario(self, revision, primary_kind, cleanup_kind, monkeypatch):
-        primary = None if primary_kind is None else primary_kind("query failed")
-        cleanup = None if cleanup_kind is None else cleanup_kind("close failed")
-        cause = ValueError("original cause")
-        failures = {}
-        if primary is not None:
-            primary.__cause__ = cause
-            failures["execute"] = primary
-        if cleanup is not None:
-            failures["cursor.close"] = cleanup
-        events = []
-        cursor = CursorProbe(row=(), failures=failures, events=events)
-        connection = ResourceProbe(failures={}, events=events, cursor_resource=cursor)
-        monkeypatch.setattr(
-            revision.op,
-            "get_context",
-            StageOutcome(result=MigrationContext(as_sql=False)),
-        )
-        monkeypatch.setattr(
-            revision.op,
-            "get_bind",
-            StageOutcome(result=MigrationBind(connection=connection)),
-        )
-        return CursorFailureScenario(
-            connection=connection, primary=primary, cleanup=cleanup, cause=cause
-        )
-
-    def test_close_preserves_primary_identity_and_original_cause(
-        self, revision, scenario
-    ):
-        observed = None
-        try:
-            revision._execute_script("SELECT 1;")
-        except BaseException as failure:
-            observed = failure
-        assert observed is scenario.expected_failure
-        assert scenario.connection.events == ["cursor", "execute", "cursor.close"]
-        if scenario.primary is not None:
-            assert scenario.primary.__cause__ is scenario.cause
+class TestBaselineRevision:
+    def test_baseline_is_the_only_revision(self):
+        script = ScriptDirectory.from_config(Config(str(ALEMBIC_CONFIG)))
+        revisions = list(script.walk_revisions())
+        assert [revision.revision for revision in revisions] == [BASELINE_REVISION]
+        assert revisions[0].down_revision is None
 
 
 class TestMigrationHistory:
@@ -398,7 +253,7 @@ class TestSchemaSnapshot:
     ("tables", "versions", "expected"),
     [
         pytest.param((), (), None, id="empty-database"),
-        pytest.param(("players",), ("20260910_0001",), None, id="versioned-database"),
+        pytest.param(("players",), (BASELINE_REVISION,), None, id="versioned-database"),
         pytest.param(("players",), (), "no Alembic revision", id="unversioned-tables"),
         pytest.param(
             ("players",),
@@ -423,7 +278,7 @@ class TestMigrationPreflightInspectsTablesAndRevision:
     def scenario(self):
         connection = CatalogDatabase(
             tables=("players", "teams"),
-            versions=("20260910_0001",),
+            versions=(BASELINE_REVISION,),
             version_table_exists=True,
         )
         return connection
@@ -432,7 +287,7 @@ class TestMigrationPreflightInspectsTablesAndRevision:
         connection = scenario
         assert migration_preflight.inspect_database(connection) == (
             ["players", "teams"],
-            ["20260910_0001"],
+            [BASELINE_REVISION],
         )
 
 
@@ -451,7 +306,7 @@ class TestMigrationPreflightDoesNotQueryMissingVersionTable:
 class TestReferenceDataSmokeAcceptsCompleteBaseline:
     @pytest.fixture
     def scenario(self):
-        session = CatalogDatabase()
+        session = CatalogDatabase(sources=SOURCE_CODES, seasons=22)
         return session
 
     def test_reference_data_smoke_accepts_complete_baseline(self, scenario):
@@ -462,7 +317,7 @@ class TestReferenceDataSmokeAcceptsCompleteBaseline:
 class TestReferenceDataSmokeRejectsIncompleteBaseline:
     cases = [
         pytest.param((("nhl",), 22), id="missing-sources"),
-        pytest.param((("capwages", "moneypuck", "nhl"), 21), id="missing-seasons"),
+        pytest.param((SOURCE_CODES, 21), id="missing-seasons"),
     ]
 
     @pytest.fixture(params=cases)
@@ -640,12 +495,12 @@ class TestCompleteMigrationLifecycle:
             "--sql",
         ).stdout
         assert "CREATE TABLE players" in offline_sql
-        assert "20260910_0001" in offline_sql
+        assert BASELINE_REVISION in offline_sql
 
         run_command(database_url, *self.alembic, "upgrade", "head")
         run_command(database_url, *self.alembic, "upgrade", "head")
         current = run_command(database_url, *self.alembic, "current", "--check-heads")
-        assert "20260920_0002 (head)" in current.stdout
+        assert f"{BASELINE_REVISION} (head)" in current.stdout
         run_command(
             database_url,
             "backend/database/schema_snapshot.py",
@@ -664,7 +519,7 @@ class TestCompleteMigrationLifecycle:
                 connection.execute(
                     text("SELECT version_num FROM alembic_version")
                 ).scalar_one()
-                == "20260920_0002"
+                == BASELINE_REVISION
             )
             assert (
                 connection.execute(text("SELECT COUNT(*) FROM seasons")).scalar_one()
@@ -674,7 +529,7 @@ class TestCompleteMigrationLifecycle:
                 connection.execute(
                     text("SELECT COUNT(*) FROM data_sources")
                 ).scalar_one()
-                == 4
+                == 5
             )
 
 
