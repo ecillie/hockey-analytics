@@ -7,10 +7,16 @@ Commands and environment: see [AGENTS.md](../AGENTS.md). Database schema:
   dataset diagnostics. Pass `players=` and `salary_caps=` frames to
   `run_pipeline` to skip the database; SQL loaders accept a borrowed SQLAlchemy
   `connection` and close only what they own.
-- Feature building, replacement level, training, and evaluation are pure
-  computations that return new frames and perform no console output or artifact
-  writes. Persist explicitly with `paths=ArtifactPaths(model=..., metadata=...)`.
-  Feature lists are immutable tuples in `ml.configuration`; `FeatureOptions` and
+- Inputs use the player-season grain with the required columns and finite
+  numeric values. Missing performance observations stay nullable for the
+  imputation policy, and the default model, percentile, training eligibility,
+  target joins, chronological splits, and seed are preserved.
+- Feature building, replacement level, `train_model`, `evaluate_predictions`,
+  and `evaluate_training_split` are pure computations that return new frames and
+  perform no console output or artifact writes. Persist training explicitly with
+  `paths=ArtifactPaths(model=..., metadata=...)`. `evaluate_model(paths, data=...,
+  output=...)` loads the saved artifacts and, only when `output` is given, writes
+  the predictions as CSV. Console diagnostics are separate. Feature lists are immutable tuples in `ml.configuration`; `FeatureOptions` and
   `ModelOptions` own the defaults.
 - `save_model` and `load_model` validate metadata. Metadata JSON keeps lists and
   sorted, indented keys with a final newline.

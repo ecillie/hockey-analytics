@@ -24,7 +24,8 @@ behavior: [backend/README.md](../README.md). Deployment: [infra/README.md](../..
 `ENV` is required (`dev`, `nonprod`, `prod`). Dev uses the local `DB_*` settings
 or a URL. Nonprod and prod take `DATABASE_URL`, or the scoped
 `NONPROD_DATABASE_URL` / `PROD_DATABASE_URL`, which win over the shared variable.
-Copy `backend/.env.example` to `backend/.env`. The application never creates or
+Copy `backend/.env.example` to `backend/.env`, then edit `backend/.env` with the
+PostgreSQL credentials for the database you intend to populate. The application never creates or
 migrates tables at startup.
 
 ## Migration rules
