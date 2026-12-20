@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 
+from app.config import ConfigurationError
 from app.shared.cleanup import complete_cleanup
 from app.shared.cli import ExitCode
 from app.shared.environment import resolve_database_url
@@ -26,6 +27,7 @@ from app.shared.observability.services import (
 )
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError, DBAPIError
 
 ROOT = Path(__file__).parents[2]
 ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
@@ -77,7 +79,7 @@ CATALOG_QUERIES = {
         WHERE n.nspname = 'public'
     """,
     "data_sources": """
-        SELECT code, display_name, base_url FROM data_sources
+        SELECT id, code, display_name, base_url FROM data_sources
     """,
     "seasons": """
         SELECT start_year, end_year, label, regular_start_date,
@@ -238,8 +240,37 @@ def identify_database(url: str) -> tuple[str | None, int | None, str | None]:
     return parsed.host, parsed.port, parsed.database
 
 
+def read_database_identity(database_url: str) -> tuple[str | None, ...]:
+    engine = create_engine(database_url, pool_pre_ping=True)
+    primary: BaseException | None = None
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SET TRANSACTION READ ONLY"))
+            name = connection.execute(text("SELECT current_database()")).scalar()
+            try:
+                cluster = connection.execute(
+                    text("SELECT system_identifier::text FROM pg_control_system()")
+                ).scalar()
+                return ("cluster", cluster, name)
+            except DBAPIError:
+                connection.rollback()
+            connection.execute(text("SET TRANSACTION READ ONLY"))
+            row = connection.execute(
+                text("SELECT inet_server_addr()::text, inet_server_port()::text")
+            ).one()
+            return ("server", row[0], row[1], name)
+    except BaseException as failure:
+        primary = failure
+        raise
+    finally:
+        complete_cleanup((engine.dispose,), primary)
+
+
 def find_option_error(options: CommandOptions) -> str | None:
-    scratch_database = make_url(options.scratch_url).database
+    try:
+        scratch_database = make_url(options.scratch_url).database
+    except ArgumentError:
+        return "--scratch-url is not a valid database URL"
     if scratch_database is None:
         return "--scratch-url must name a database"
     if not (scratch_database.startswith(SCRATCH_PREFIX) or options.scratch_ok_to_drop):
@@ -247,6 +278,14 @@ def find_option_error(options: CommandOptions) -> str | None:
             f"--scratch-url database must start with {SCRATCH_PREFIX} "
             "or be confirmed with --scratch-ok-to-drop"
         )
+    try:
+        target_url = options.target_url or resolve_database_url()
+    except ConfigurationError as error:
+        return f"no target database: {error}"
+    try:
+        make_url(target_url)
+    except ArgumentError:
+        return "the target database URL is not a valid database URL"
     return None
 
 
@@ -284,7 +323,11 @@ def execute_command(
     options: CommandOptions, *, context: InvocationContext | None = None
 ) -> int:
     target_url = options.target_url or resolve_database_url()
-    if identify_database(target_url) == identify_database(options.scratch_url):
+    if identify_database(target_url) == identify_database(
+        options.scratch_url
+    ) or read_database_identity(target_url) == read_database_identity(
+        options.scratch_url
+    ):
         logger.error(
             "the scratch database must differ from the target database",
             extra=({} if context is None else context.fields)

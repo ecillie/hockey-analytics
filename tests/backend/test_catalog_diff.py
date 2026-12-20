@@ -72,8 +72,12 @@ class TestOptionValidation:
         def return_catalog(url: str) -> Catalog:
             return catalog
 
+        def return_identity(url: str) -> tuple[str, ...]:
+            return (url,)
+
         monkeypatch.setattr(catalog_diff, "build_scratch_catalog", return_catalog)
         monkeypatch.setattr(catalog_diff, "read_catalog", return_catalog)
+        monkeypatch.setattr(catalog_diff, "read_database_identity", return_identity)
         arguments = (
             "--scratch-url",
             "postgresql://u:p@localhost/other",
@@ -89,6 +93,41 @@ class TestOptionValidation:
         arguments = ("--scratch-url", self.scratch, "--target-url", self.scratch)
         assert catalog_diff.main(arguments) == 2
         assert capsys.readouterr().out == ""
+
+    @pytest.mark.parametrize(
+        "arguments",
+        (
+            pytest.param(
+                ("--scratch-url", "not a url", "--target-url", "postgresql://u@h/t"),
+                id="malformed-scratch",
+            ),
+            pytest.param(
+                (
+                    "--scratch-url",
+                    "postgresql://u:p@localhost/tradevalue_test_scratch",
+                    "--target-url",
+                    "not a url",
+                ),
+                id="malformed-target",
+            ),
+            pytest.param(
+                ("--scratch-url", "postgresql://u:p@localhost/tradevalue_test_scratch"),
+                id="no-target",
+            ),
+        ),
+    )
+    def test_unusable_urls_exit_two_without_a_traceback(
+        self, arguments, monkeypatch, capsys
+    ):
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+        monkeypatch.setattr(catalog_diff, "build_scratch_catalog", pytest.fail)
+        with pytest.raises(SystemExit) as error:
+            catalog_diff.main(arguments)
+        assert error.value.code == 2
+        err = capsys.readouterr().err
+        assert "Traceback" not in err
+        assert "error:" in err
 
 
 @contextmanager
@@ -213,6 +252,11 @@ class TestCatalogDiffAgainstDatabases:
             "Changed",
             id="seed-row",
         ),
+        pytest.param(
+            "UPDATE data_sources SET id = id + 1000",
+            "data_sources",
+            id="source-id",
+        ),
     )
 
     @pytest.mark.parametrize(("statement", "name"), mutations)
@@ -243,3 +287,31 @@ class TestCatalogDiffAgainstDatabases:
                     connection.execute(text("CREATE TABLE must_not_exist (id int)"))
         finally:
             engine.dispose()
+
+    def test_same_database_under_another_host_spelling_is_refused_untouched(
+        self, disposable_database_url
+    ):
+        with open_database(disposable_database_url) as url:
+            execute_statement(url, "CREATE TABLE marker (id int)")
+            parsed = make_url(url)
+            target = parsed.set(host="localhost").render_as_string(hide_password=False)
+            scratch = parsed.set(host="127.0.0.1").render_as_string(hide_password=False)
+            result = run_command(
+                url,
+                SCRIPT,
+                "--target-url",
+                target,
+                "--scratch-url",
+                scratch,
+                success=False,
+            )
+            assert result.returncode == 2
+            engine = create_engine(url)
+            try:
+                with engine.connect() as connection:
+                    assert (
+                        connection.execute(text("SELECT count(*) FROM marker")).scalar()
+                        == 0
+                    )
+            finally:
+                engine.dispose()
