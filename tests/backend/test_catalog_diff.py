@@ -1,5 +1,7 @@
 """The catalog_diff tool compares a database with the baseline revision."""
 
+import re
+import subprocess
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -12,7 +14,7 @@ from sqlalchemy.engine import make_url
 
 from app.shared.tests.migrations import ROOT, run_command
 from backend.database import catalog_diff
-from backend.database.catalog_diff import Catalog, diff_catalogs
+from backend.database.catalog_diff import BASELINE_REVISION, Catalog, diff_catalogs
 
 pytestmark = pytest.mark.usefixtures("isolate_command_logging")
 
@@ -47,6 +49,36 @@ class TestDiffCatalogs:
         assert "constraints: unexpected in target" in report
         assert "seasons_valid_dates" in report
         assert "ACTIVE_X" in report
+
+    def test_a_changed_function_body_is_reported_with_its_name(self):
+        expected = build_catalog(functions=(("touch", "", "BEGIN RETURN 1; END"),))
+        actual = build_catalog(functions=(("touch", "", "BEGIN RETURN 2; END"),))
+        report = "\n".join(diff_catalogs(expected, actual))
+        assert "functions: missing from target" in report
+        assert "functions: unexpected in target" in report
+        assert "touch" in report
+
+
+@pytest.mark.unit
+class TestBaselineRevision:
+    def test_the_constant_matches_the_baseline_revision_module(self):
+        module = ROOT.joinpath(
+            "backend", "migrations", "versions", f"{BASELINE_REVISION}_baseline.py"
+        )
+        match = re.search(r'^revision: str = "([^"]+)"', module.read_text(), re.M)
+        assert match is not None
+        assert match.group(1) == BASELINE_REVISION
+
+    def test_the_scratch_database_is_built_at_the_baseline_revision(self, monkeypatch):
+        calls: list[list[str]] = []
+
+        def record(command: list[str], **_: object) -> subprocess.CompletedProcess:
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        monkeypatch.setattr(catalog_diff.subprocess, "run", record)
+        catalog_diff.migrate_scratch("postgresql://u:p@localhost/tradevalue_test_x")
+        assert calls[0][-2:] == ["upgrade", BASELINE_REVISION]
 
 
 @pytest.mark.unit
@@ -94,6 +126,22 @@ class TestOptionValidation:
         assert catalog_diff.main(arguments) == 2
         assert capsys.readouterr().out == ""
 
+    def test_scratch_and_target_spelled_differently_still_need_the_identity_check(
+        self, monkeypatch, capsys
+    ):
+        def return_identity(url: str) -> tuple[str, ...]:
+            return ("cluster", "1", "tradevalue_test_a")
+
+        monkeypatch.setattr(catalog_diff, "build_scratch_catalog", pytest.fail)
+        monkeypatch.setattr(catalog_diff, "read_database_identity", return_identity)
+        arguments = (
+            "--scratch-url",
+            "postgresql://u:p@localhost/tradevalue_test_a",
+            "--target-url",
+            "postgresql://u:p@127.0.0.1/tradevalue_test_a",
+        )
+        assert catalog_diff.main(arguments) == 2
+
     @pytest.mark.parametrize(
         "arguments",
         (
@@ -128,6 +176,37 @@ class TestOptionValidation:
         err = capsys.readouterr().err
         assert "Traceback" not in err
         assert "error:" in err
+
+
+CATALOG_MUTATIONS = (
+    pytest.param(
+        "CREATE VIEW extra_view AS SELECT 1 AS x", "extra_view", id="extra-view"
+    ),
+    pytest.param(
+        "CREATE FUNCTION extra_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'; "
+        "CREATE OR REPLACE FUNCTION extra_fn() RETURNS int LANGUAGE sql AS 'SELECT 2'",
+        "extra_fn",
+        id="function-body",
+    ),
+    pytest.param(
+        "CREATE FUNCTION extra_trigger_fn() RETURNS trigger LANGUAGE plpgsql AS "
+        "'BEGIN RETURN NEW; END'; "
+        "CREATE TRIGGER extra_trg BEFORE UPDATE ON seasons "
+        "FOR EACH ROW EXECUTE FUNCTION extra_trigger_fn()",
+        "extra_trg",
+        id="extra-trigger",
+    ),
+    pytest.param(
+        "ALTER SEQUENCE players_id_seq INCREMENT BY 5",
+        "players_id_seq",
+        id="sequence-increment",
+    ),
+    pytest.param(
+        "COMMENT ON TABLE ltir_overrides IS 'changed'",
+        "ltir_overrides",
+        id="comment",
+    ),
+)
 
 
 @contextmanager
@@ -257,6 +336,7 @@ class TestCatalogDiffAgainstDatabases:
             "data_sources",
             id="source-id",
         ),
+        *CATALOG_MUTATIONS,
     )
 
     @pytest.mark.parametrize(("statement", "name"), mutations)

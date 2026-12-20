@@ -8,8 +8,6 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from alembic.config import Config
-from alembic.script import ScriptDirectory
 from app.shared.cleanup import complete_cleanup
 from app.shared.cli import ExitCode
 from app.shared.environment import resolve_database_url
@@ -30,25 +28,27 @@ from sqlalchemy import create_engine, text
 try:
     from backend.database.catalog_diff import (
         ALEMBIC_CONFIG,
+        BASELINE_REVISION,
         ROOT,
         CommandOptions,
         build_parser as build_catalog_diff_parser,
         build_scratch_catalog,
         diff_catalogs,
         find_option_error,
-        identify_database,
+        scratch_is_target,
         read_catalog,
     )
 except ModuleNotFoundError:  # run as a script, where only this directory is importable
     from catalog_diff import (
         ALEMBIC_CONFIG,
+        BASELINE_REVISION,
         ROOT,
         CommandOptions,
         build_parser as build_catalog_diff_parser,
         build_scratch_catalog,
         diff_catalogs,
         find_option_error,
-        identify_database,
+        scratch_is_target,
         read_catalog,
     )
 
@@ -77,13 +77,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="diff the target and report the revision it would be stamped to",
     )
     return parser
-
-
-def read_baseline_revision() -> str:
-    head = ScriptDirectory.from_config(Config(str(ALEMBIC_CONFIG))).get_current_head()
-    if head is None:
-        raise RuntimeError("the migration scripts have no baseline revision")
-    return head
 
 
 def read_stamped_revisions(database_url: str) -> list[str]:
@@ -171,7 +164,7 @@ def execute_command(
 ) -> int:
     target_url = options.catalog.target_url or resolve_database_url()
     fields = {} if context is None else context.fields
-    if identify_database(target_url) == identify_database(options.catalog.scratch_url):
+    if scratch_is_target(target_url, options.catalog.scratch_url):
         logger.error(
             "the scratch database must differ from the target database",
             extra=fields | {"event": "command.verification_failed"},
@@ -190,7 +183,7 @@ def execute_command(
             f"({', '.join(stamped)})"
         )
         return ExitCode.FAILURE
-    revision = read_baseline_revision()
+    revision = BASELINE_REVISION
     if options.dry_run:
         print(f"dry run: would stamp {revision}")
         return ExitCode.SUCCESS

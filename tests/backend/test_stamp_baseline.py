@@ -4,12 +4,14 @@ from collections.abc import Generator
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
 from app.shared.tests.migrations import run_command
-from backend.database import stamp_baseline
-from backend.database.catalog_diff import Catalog
+from backend.database import catalog_diff, stamp_baseline
+from backend.database.catalog_diff import BASELINE_REVISION, Catalog
 from tests.backend.test_catalog_diff import (
     ALEMBIC,
+    CATALOG_MUTATIONS,
     LEGACY_SCHEMA,
     execute_script,
     execute_statement,
@@ -57,6 +59,10 @@ class TestOptionValidation:
         def return_actual(url: str) -> Catalog:
             return actual
 
+        def return_identity(url: str) -> tuple[str, ...]:
+            return (url,)
+
+        monkeypatch.setattr(catalog_diff, "read_database_identity", return_identity)
         monkeypatch.setattr(stamp_baseline, "build_scratch_catalog", return_expected)
         monkeypatch.setattr(stamp_baseline, "read_catalog", return_actual)
         monkeypatch.setattr(stamp_baseline, "stamp_database", pytest.fail)
@@ -69,8 +75,56 @@ class TestOptionValidation:
         assert stamp_baseline.main(arguments) == 1
         assert "unexpected in target" in capsys.readouterr().out
 
-    def test_the_baseline_revision_is_read_from_the_migration_scripts(self):
-        assert stamp_baseline.read_baseline_revision() == "20261220_0001"
+    def test_the_stamp_names_the_baseline_revision_constant(self):
+        assert BASELINE_REVISION == "20261220_0001"
+
+    def test_same_database_under_another_spelling_is_refused_before_any_write(
+        self, monkeypatch, capsys
+    ):
+        def return_identity(url: str) -> tuple[str, ...]:
+            return ("cluster", "1", "tradevalue_test_a")
+
+        monkeypatch.setattr(catalog_diff, "read_database_identity", return_identity)
+        monkeypatch.setattr(stamp_baseline, "build_scratch_catalog", pytest.fail)
+        monkeypatch.setattr(stamp_baseline, "stamp_database", pytest.fail)
+        arguments = (
+            "--scratch-url",
+            "postgresql://u:p@localhost/tradevalue_test_a",
+            "--target-url",
+            "postgresql://u:p@127.0.0.1/tradevalue_test_a",
+        )
+        assert stamp_baseline.main(arguments) == 2
+        assert capsys.readouterr().out == ""
+
+    @pytest.mark.parametrize(
+        "arguments",
+        (
+            pytest.param(
+                ("--scratch-url", "not a url", "--target-url", "postgresql://u@h/t"),
+                id="malformed-scratch",
+            ),
+            pytest.param(
+                (
+                    "--scratch-url",
+                    "postgresql://u:p@localhost/tradevalue_test_scratch",
+                    "--target-url",
+                    "not a url",
+                ),
+                id="malformed-target",
+            ),
+        ),
+    )
+    def test_malformed_urls_exit_two_without_a_traceback(
+        self, arguments, monkeypatch, capsys
+    ):
+        monkeypatch.setattr(stamp_baseline, "build_scratch_catalog", pytest.fail)
+        monkeypatch.setattr(stamp_baseline, "stamp_database", pytest.fail)
+        with pytest.raises(SystemExit) as error:
+            stamp_baseline.main(arguments)
+        assert error.value.code == 2
+        err = capsys.readouterr().err
+        assert "Traceback" not in err
+        assert "error:" in err
 
 
 def read_versions(database_url: str) -> list[str]:
@@ -153,6 +207,7 @@ class TestStampBaselineAgainstDatabases:
             "Changed",
             id="seed-row",
         ),
+        *CATALOG_MUTATIONS,
     )
 
     @pytest.mark.parametrize(("statement", "name"), mutations)
@@ -174,3 +229,24 @@ class TestStampBaselineAgainstDatabases:
             assert result.returncode == 1
             assert "already holds an alembic_version row" in result.stdout
             assert read_versions(target_url) == ["20261220_0001"]
+
+    def test_same_database_under_another_host_spelling_is_refused_untouched(
+        self, disposable_database_url
+    ):
+        with open_database(disposable_database_url) as url:
+            execute_statement(url, "CREATE TABLE marker (id int)")
+            parsed = make_url(url)
+            target = parsed.set(host="localhost").render_as_string(hide_password=False)
+            scratch = parsed.set(host="127.0.0.1").render_as_string(hide_password=False)
+            result = run_stamp(target, scratch, expect_success=False)
+            assert result.returncode == 2
+            assert read_versions(url) == []
+            engine = create_engine(url)
+            try:
+                with engine.connect() as connection:
+                    assert (
+                        connection.scalar(text("SELECT to_regclass('public.marker')"))
+                        is not None
+                    )
+            finally:
+                engine.dispose()

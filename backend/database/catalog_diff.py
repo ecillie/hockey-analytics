@@ -32,6 +32,8 @@ from sqlalchemy.exc import ArgumentError, DBAPIError
 ROOT = Path(__file__).parents[2]
 ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
 SCRATCH_PREFIX = "tradevalue_test"
+# Must equal `revision` in backend/migrations/versions/20261220_0001_baseline.py.
+BASELINE_REVISION = "20261220_0001"
 
 type Row = tuple[str, ...]
 
@@ -78,6 +80,65 @@ CATALOG_QUERIES = {
         JOIN pg_namespace n ON n.oid = t.typnamespace
         WHERE n.nspname = 'public'
     """,
+    "views": """
+        SELECT viewname, definition
+        FROM pg_views
+        WHERE schemaname = 'public'
+    """,
+    "functions": """
+        SELECT p.proname, pg_get_function_identity_arguments(p.oid),
+               pg_get_functiondef(p.oid)
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.prokind IN ('f', 'p')
+          AND NOT EXISTS (
+              SELECT 1 FROM pg_depend d
+              WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
+                AND d.deptype = 'e'
+          )
+    """,
+    "triggers": """
+        SELECT c.relname, t.tgname, pg_get_triggerdef(t.oid, true)
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND NOT t.tgisinternal
+          AND c.relname <> 'alembic_version'
+    """,
+    "sequences": """
+        SELECT c.relname, format_type(s.seqtypid, NULL), s.seqstart::text,
+               s.seqincrement::text,
+               (SELECT o.relname || '.' || a.attname
+                FROM pg_depend d
+                JOIN pg_class o ON o.oid = d.refobjid
+                JOIN pg_attribute a
+                  ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+                WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+                  AND d.refclassid = 'pg_class'::regclass
+                  AND d.deptype IN ('a', 'i')
+                LIMIT 1)
+        FROM pg_sequence s
+        JOIN pg_class c ON c.oid = s.seqrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+    """,
+    "comments": """
+        SELECT 'table', c.relname, '', obj_description(c.oid, 'pg_class')
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+          AND c.relname <> 'alembic_version'
+          AND obj_description(c.oid, 'pg_class') IS NOT NULL
+        UNION ALL
+        SELECT 'column', c.relname, a.attname, col_description(c.oid, a.attnum)
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+          AND c.relname <> 'alembic_version'
+          AND a.attnum > 0 AND NOT a.attisdropped
+          AND col_description(c.oid, a.attnum) IS NOT NULL
+    """,
     "data_sources": """
         SELECT id, code, display_name, base_url FROM data_sources
     """,
@@ -96,6 +157,11 @@ class Catalog:
     constraints: tuple[Row, ...]
     indexes: tuple[Row, ...]
     enums: tuple[Row, ...]
+    views: tuple[Row, ...]
+    functions: tuple[Row, ...]
+    triggers: tuple[Row, ...]
+    sequences: tuple[Row, ...]
+    comments: tuple[Row, ...]
     data_sources: tuple[Row, ...]
     seasons: tuple[Row, ...]
 
@@ -177,7 +243,7 @@ def migrate_scratch(scratch_url: str) -> None:
             "-c",
             str(ALEMBIC_CONFIG),
             "upgrade",
-            "head",
+            BASELINE_REVISION,
         ],
         cwd=ROOT,
         env={
@@ -266,6 +332,13 @@ def read_database_identity(database_url: str) -> tuple[str | None, ...]:
         complete_cleanup((engine.dispose,), primary)
 
 
+def scratch_is_target(target_url: str, scratch_url: str) -> bool:
+    """Whether both URLs name one database; call before any write to the scratch."""
+    return identify_database(target_url) == identify_database(
+        scratch_url
+    ) or read_database_identity(target_url) == read_database_identity(scratch_url)
+
+
 def find_option_error(options: CommandOptions) -> str | None:
     try:
         scratch_database = make_url(options.scratch_url).database
@@ -323,11 +396,7 @@ def execute_command(
     options: CommandOptions, *, context: InvocationContext | None = None
 ) -> int:
     target_url = options.target_url or resolve_database_url()
-    if identify_database(target_url) == identify_database(
-        options.scratch_url
-    ) or read_database_identity(target_url) == read_database_identity(
-        options.scratch_url
-    ):
+    if scratch_is_target(target_url, options.scratch_url):
         logger.error(
             "the scratch database must differ from the target database",
             extra=({} if context is None else context.fields)
