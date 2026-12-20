@@ -69,6 +69,66 @@ the next release keeps it.
   `frontend-coverage` artifact.
 - The steps of each job are in `.github/workflows/_reusable-ci.yml`.
 
+## Baseline timings
+
+Measured on 2026-12-19 and 2026-12-20 from `gh api
+repos/{owner}/{repo}/actions/runs/<id>/jobs` (`completed_at` minus
+`started_at`, in seconds). Skipped jobs are left out because their timestamps
+are unreliable; a dash means the job was skipped in that run. Each run belongs
+to the pull request named in the first column.
+
+| Stage (run id, PR) | Select CI areas | ML gate | Backend tests | Test-impact baseline | Frontend |
+| --- | --- | --- | --- | --- | --- |
+| Dev PR, selective (50551239523, #256) | 5 | 19 | 401 | - | 48 |
+| Dev push, full (50553090972, #256 merge) | 5 | 18 | 404 | 254 | 26 |
+| Release PR (50569982151, #260) | 6 | 15 | 431 | - | 48 |
+| Release push (50570682245, #260 merge) | 6 | 21 | 501 | - | 50 |
+| Prod PR (50539375828, #251) | 5 | 22 | 427 | - | 48 |
+| Prod push (50540237703, #251 merge) | 6 | 22 | 514 | - | 31 |
+
+The backend job dominates every run at 400 to 514 seconds, and the same full
+backend suite runs again at Release and Prod. The Dev PR run took 401 seconds
+even though it was selective, so selection saved little on that PR.
+
+The 20 slowest unit tests, from `pytest --no-cov -m unit -q --durations=20`
+(1617 passed, 52 deselected, 249.86 seconds in total on a local machine). All
+20 durations are setup time:
+
+| Seconds | Test |
+| --- | --- |
+| 2.96 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_invalid_settings_fail_before_the_work_boundary[invalid-level-ml-training]` |
+| 2.86 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_invalid_settings_fail_before_the_work_boundary[invalid-format-ml-training]` |
+| 2.79 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[DEBUG-ml-evaluation-json]` |
+| 2.69 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[CRITICAL-ml-evaluation-json]` |
+| 2.69 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[DEBUG-ml-evaluation-text]` |
+| 2.68 | `tests/backend/test_cli_contracts.py::TestCommandBoundaries::test_executable_guard_supports_help_without_configuration[training]` |
+| 2.68 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[CRITICAL-ml-evaluation-text]` |
+| 2.64 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[CRITICAL-ml-training-text]` |
+| 2.63 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_invalid_settings_fail_before_the_work_boundary[invalid-format-ml-evaluation]` |
+| 2.61 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[DEBUG-ml-training-json]` |
+| 2.53 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[CRITICAL-ml-training-json]` |
+| 2.51 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[DEBUG-ml-training-text]` |
+| 2.48 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[INFO-ml-training-json]` |
+| 2.46 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[INFO-ml-evaluation-json]` |
+| 2.45 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[INFO-ml-training-text]` |
+| 2.41 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_invalid_settings_fail_before_the_work_boundary[invalid-level-ml-evaluation]` |
+| 2.40 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[INFO-ml-evaluation-text]` |
+| 2.32 | `tests/backend/test_cli_contracts.py::TestCommandBoundaries::test_executable_guard_supports_help_without_configuration[evaluation]` |
+| 1.22 | `tests/backend/test_runtime_resources.py::TestImportIsolation::test_imports_and_schema_generation_have_no_environment_or_database_side_effects` |
+| 1.13 | `tests/backend/test_command_logging.py::TestOperationalFailureLogging::test_boundary_owns_one_safe_error_with_stable_exit[CRITICAL-ml-caps-json]` |
+
+Eighteen of the twenty come from `test_command_logging.py` and
+`test_cli_contracts.py`, and most of those parametrize over the ML training
+and evaluation commands, which suggests the cost is a subprocess or heavy
+import per case.
+
+Proposed speed target, which awaits the user's confirmation before the speed
+tasks use it: a promotion to Release or Prod that reuses a passing Dev result
+finishes its CI jobs in under 60 seconds (the full Release and Prod backend
+runs of 427 to 514 seconds are skipped), and the Dev push full run brings the
+backend job from about 404 seconds to 300 seconds or less through selection,
+slow-test and caching work.
+
 ## Repository settings
 
 - **Settings -> General -> Pull Requests:** enable **Allow merge commits** and
