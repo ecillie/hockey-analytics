@@ -1,4 +1,4 @@
-"""FastAPI route definitions matching docs/api-contract.md."""
+"""FastAPI route definitions; the contract is exported to docs/openapi.json."""
 
 from collections.abc import Generator
 from typing import Annotated
