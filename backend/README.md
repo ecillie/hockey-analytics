@@ -168,7 +168,7 @@ Event owners (each event is emitted once, by its owner):
 | Ingestion | `ingestion.rows_read`, `page_read`, `profiles_fetched`, `feed_received`, `worker_*`, `request_started`, `retry_scheduled`, `fallback_started/finished`, `batch_started`: source, worker and HTTP boundaries | DEBUG |
 | Ingestion | `ingestion.row_skipped` (a stats row whose own totals disagree; the run fails if every row, or over 1% with at least one allowed, in a season and game type is skipped), `request_recovered`, `fallback_summary`, `snapshot_retained`, `source_unavailable` | WARNING |
 | Ingestion | `ingestion.batch_committed`, `batch_previewed`: historical service | INFO |
-| Transactions | `transaction.started`; `committed`/`rolled_back` (INFO, cancellation DEBUG); `rollback_failed` (WARNING): DB-API owner | see list |
+| Transactions | `transaction.started`; `committed`/`rolled_back` (INFO, cancellation DEBUG); `rollback_failed` (WARNING): DB-API owner | DEBUG (started) |
 | ML | `ml.dataset_ready`, `dataset_validated`, `training_*`, `split_evaluated`, `evaluation_finished`, `metadata_validated`, `metric_gate_passed`, `artifact_*`: orchestration and artifact adapter | INFO; `ml.split_ready` DEBUG |
 | Migrations | `migration.mode_selected`, `step_rendered`, `step_pending`: Alembic orchestration and callback | DEBUG |
 
