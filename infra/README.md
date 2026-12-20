@@ -97,6 +97,10 @@ Bootstrap also grants the operator Storage Blob Data Contributor on
 `tfstate-nonprod` and `tfstate-prod`, so the environment roots can be planned
 locally.
 
+The shared state holds the Postgres administrator and login passwords. Only the
+operator who ran bootstrap can read the `tfstate` container; each environment's
+deploy identity can read only its own state container. Grant no one else access.
+
 ### Rebuilding from scratch
 
 `backend.tf` points at a storage account this configuration creates, so a
@@ -190,7 +194,9 @@ and reads a gitignored `terraform.tfvars`. Create it before `terraform init`.
 server for the `postgresql` provider. Its firewall admits `operator_ip` and,
 through Azure's `0.0.0.0` "allow Azure services" rule, the Container Apps, which
 have no fixed outbound IP. Logins still need TLS and a per-environment
-password. It writes the `database-url` secret into
+password. GitHub-hosted runners use Azure IPs and pass the same rule, so there
+is no per-run firewall rule; the `Database migration` workflow checks that it
+can reach the server on port 5432 before it migrates. It writes the `database-url` secret into
 `hockey-analytics-np-kv` and `hockey-analytics-prd-kv`, so those vaults must
 exist first.
 
@@ -312,6 +318,13 @@ on a `Release-x.y.z`, `Hotfix-x.y.z`, or `Prod` push, or when run manually.
    but the job does not run.
 3. It smoke-tests `/api/health` and `/api/seasons` on the app's URL.
 
+The Container App's health probes also use `/api/health`. Terraform sets
+`CORS_ORIGINS` on the API to the environment's Static Web App default URL.
+
+The API image copies only `requirements.txt`, `pyproject.toml`, `src` (removed
+after install) and `database`, and the build fails on a `.env` file, so no
+secret is baked into the public image. Secrets come from Key Vault at runtime.
+
 Deploys share a concurrency group with Terraform applies for the same
 environment, so they never run at the same time. Terraform ignores the image,
 so an apply does not roll a deploy back.
@@ -387,6 +400,9 @@ and the Application Insights connection string. No GitHub secret holds them.
 - With previews on, the nonprod API also sets `CORS_ORIGIN_REGEX` to accept
   only this app's preview hosts (`<subdomain>-<number>.<region>…azurestaticapps.net`).
 
+The browser Application Insights SDK runs with cookies disabled
+(`disableCookiesUsage`), so the app has no consent banner.
+
 `frontend/public/staticwebapp.config.json` rewrites client routes such as
 `/players/1` to `index.html`.
 
@@ -416,5 +432,6 @@ and the Application Insights connection string. No GitHub secret holds them.
 The Postgres server is free for 12 months, until about November 2027. Decide
 before then whether to pay for it or move. A $1 monthly budget emails at 50% and
 100% of actual spend. The Static Web Apps Free plan allows three pull request
-previews at a time. Log Analytics has a daily ingestion cap, so telemetry stops
-for the day if the cap is reached.
+previews at a time. Log Analytics keeps logs for 31 days, the free amount, and
+has a daily ingestion cap of 0.1 GB in prod and 0.05 GB in nonprod, so telemetry
+stops for the day if the cap is reached.
