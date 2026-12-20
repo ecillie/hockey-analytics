@@ -54,6 +54,16 @@ docker rm -f tradevalue-test-db   # (unverified: removes the container)
 `uv run python -m pytest -q` (unverified: needs the database) runs `tests/backend` and `tests/ml` with the coverage gate
 (`--cov-fail-under=58.80`) and needs the database above to finish without skips.
 
+## Dependencies and the API contract
+
+After editing dependencies in a workspace `pyproject.toml`, run `uv lock`, then
+`bash scripts/export-requirements.sh` (deployment requirements are generated;
+never edit them) and `uv sync --locked --all-groups`.
+
+After changing API schemas, run `uv run python backend/export_openapi.py` to
+regenerate `docs/openapi.json`, then `npm run api:generate` in `frontend/`. CI
+checks both.
+
 ## Boundaries
 
 - Every command takes `--help`; `uv run python <script> --help` is the reference

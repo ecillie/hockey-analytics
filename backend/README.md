@@ -207,8 +207,8 @@ uv run pytest -q tests/backend tests/ml
 ```
 
 Use only a disposable database named `tradevalue_test...`: integration fixtures
-truncate tables. The [verification guide](../docs/python-verification.md) covers
-setup, unit-only runs, coverage, and approved framework boundaries.
+truncate tables. [AGENTS.md](../AGENTS.md) covers setup, unit-only runs, and
+coverage.
 
 CI verifies migration upgrade/no-op/downgrade cycles, schema catalogs, API smoke
 checks, packages, and the 100% API/calendar coverage gate. Ingestion tests use
@@ -219,7 +219,8 @@ saved fixtures rather than live upstream services.
 Run loaders separately from the API, after migrations. The
 [ingestion guide](src/app/ScriptingFiles/FullDataScript/README.md) documents the
 full pipeline, roster refresh, historical contract recovery, and team-stint repair.
-[Command options and exit codes](../docs/python-commands.md) are listed separately.
+Command options and exit codes are in each script's `--help` and
+[AGENTS.md](../AGENTS.md).
 
 Stages track their state in `ingestion_runs` and use advisory locks to prevent
 concurrent copies. Validation precedes writes; upserts retain rows absent from
@@ -232,8 +233,21 @@ CapSpace profile success rate for current contracts. Tests lower volume requirem
 Review local contract coverage and dry-run results before a production load.
 
 Historical CSVs live in `backend/data/`; `TRADEVALUE_DATA_DIR` overrides that
-location. Retired loaders under [legacy_loaders](legacy_loaders/README.md) are
-non-executable recovery references, not database backups.
+location. Retired loaders under `legacy_loaders` are non-executable recovery
+references, not database backups. Protect hosted data with real PostgreSQL
+backups and a tested restore: a backup counts only after it is restored into a
+disposable database and validated.
+
+If data from the retired ORM schema is translated into the current schema, run
+the set-based repair afterward so comma-separated team values become normalized
+season-ending assignments:
+
+```bash
+DATABASE_URL=postgresql://... \
+  uv run python backend/database/backfill_team_stints.py --apply
+```
+
+The repair never overwrites an existing `player_team_stints` season.
 
 ## Container and deployment
 
@@ -256,7 +270,6 @@ ingestion locally against `backend/data` is unchanged.
 
 Keep every database URL out of the frontend.
 
-Follow the [Azure deployment guide](../docs/deployment-azure.md),
-[infrastructure guide](../infra/README.md) and
+Follow the [infrastructure guide](../infra/README.md) and
 [release workflow](../docs/ci-promotion.md) for environment variables, migration
 approval, and manual production promotion.

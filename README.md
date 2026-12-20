@@ -17,6 +17,13 @@ npm ci
 npm run dev
 ```
 
+To use a running API, create `frontend/.env.local` and restart the dev server:
+
+```dotenv
+VITE_API_BASE_URL=http://localhost:8000
+VITE_USE_MOCK_API=false
+```
+
 API, from the repository root:
 
 ```bash
