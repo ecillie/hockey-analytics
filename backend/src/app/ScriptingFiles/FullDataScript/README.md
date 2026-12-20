@@ -1,9 +1,8 @@
 # FullDataScript ingestion
 
 The schema-native ingestion pipeline replaces the former ORM-based `save_*`
-scripts. Those scripts depend on the removed `app.models` module and are kept
-under `backend/legacy_loaders/` as recovery references. They are not supported
-entrypoints and `run_all` does not call them.
+scripts, which depended on the removed `app.models` module. They were deleted
+and survive only in git history. `run_all` does not call them.
 
 ## Running
 
