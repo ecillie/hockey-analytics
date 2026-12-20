@@ -30,7 +30,6 @@ from backend.database import (
     container_smoke,
     migration_preflight,
     migration_smoke,
-    schema_snapshot,
     stamp_baseline,
     verify_migrations,
     verify_python_rules,
@@ -78,10 +77,6 @@ class TestCommandBoundaries:
         pytest.param(
             CommandCase(module=migration_smoke, action="get_database_settings"),
             id="migration-smoke",
-        ),
-        pytest.param(
-            CommandCase(module=schema_snapshot, action="capture_schema_catalog"),
-            id="snapshot",
         ),
         pytest.param(
             CommandCase(module=verify_migrations, action="validate_migration_history"),

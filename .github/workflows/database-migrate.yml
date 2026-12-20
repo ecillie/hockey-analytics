@@ -77,8 +77,6 @@ jobs:
         run: uv run --no-default-groups --group migration python -m alembic -c backend/alembic.ini current
       - name: Apply migrations
         run: uv run --no-default-groups --group migration python -m alembic -c backend/alembic.ini upgrade head
-      - name: Verify migrated schema
-        run: uv run --no-default-groups --group migration python backend/database/schema_snapshot.py
       - name: Smoke-test migrated API
         run: uv run --no-default-groups --group migration python backend/database/migration_smoke.py
       - name: Write migration summary

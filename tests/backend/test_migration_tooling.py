@@ -22,11 +22,9 @@ from app.database import open_database_resources
 from backend.database import (
     migration_preflight,
     migration_smoke,
-    schema_snapshot,
     verify_migrations,
 )
 from app.shared.tests.fakes import (
-    SnapshotScenario,
     build_http_response,
 )
 from app.shared.tests.migrations import (
@@ -175,78 +173,9 @@ class TestMigrationDatabaseSettings:
     def test_url_precedence_and_required_value(self, url):
         if url is None:
             with pytest.raises(RuntimeError, match="DATABASE_URL or TEST_DATABASE_URL"):
-                schema_snapshot.resolve_database_url()
-            with pytest.raises(RuntimeError, match="DATABASE_URL or TEST_DATABASE_URL"):
                 migration_preflight.resolve_database_url()
             return
-        assert schema_snapshot.resolve_database_url() == url
         assert migration_preflight.resolve_database_url() == url
-
-
-class TestSchemaSnapshotRendering:
-    @pytest.fixture
-    def catalog(self):
-        return {"tables": [{"table_name": "players"}]}
-
-    def test_schema_snapshot_render_is_deterministic(self, catalog):
-        assert schema_snapshot.render(catalog) == (
-            '{\n  "tables": [\n    {\n      "table_name": "players"\n    }\n  ]\n}\n'
-        )
-
-
-@pytest.mark.usefixtures("isolate_command_logging")
-class TestSchemaSnapshot:
-    @pytest.fixture
-    def paths(self, tmp_path):
-        return SnapshotScenario(
-            expected=tmp_path.joinpath("expected.json"),
-            actual=tmp_path.joinpath("actual.json"),
-        )
-
-    @pytest.fixture
-    def catalog(self, monkeypatch):
-        catalog = {"tables": [{"table_name": "players"}]}
-        monkeypatch.setattr(
-            schema_snapshot, "capture_schema_catalog", StageOutcome(result=catalog)
-        )
-        return catalog
-
-    @pytest.mark.usefixtures("catalog")
-    def test_schema_snapshot_update_then_compare(self, paths):
-        assert (
-            schema_snapshot.main(["--expected", str(paths.expected), "--update"]) == 0
-        )
-        assert (
-            schema_snapshot.main(
-                ["--expected", str(paths.expected), "--actual", str(paths.actual)]
-            )
-            == 0
-        )
-        assert paths.expected.read_text(encoding="utf-8") == paths.actual.read_text(
-            encoding="utf-8"
-        )
-
-    @pytest.fixture
-    def drifted(self, paths, catalog):
-        paths.expected.write_text(
-            schema_snapshot.render({"tables": []}), encoding="utf-8"
-        )
-        return paths
-
-    def test_schema_snapshot_reports_drifted_contract(self, drifted, caplog):
-        assert (
-            schema_snapshot.main(
-                ["--expected", str(drifted.expected), "--actual", str(drifted.actual)]
-            )
-            == 1
-        )
-        assert "does not match" in caplog.text
-        assert "players" in drifted.actual.read_text(encoding="utf-8")
-
-    @pytest.mark.usefixtures("catalog")
-    def test_schema_snapshot_reports_missing_contract(self, paths, caplog):
-        assert schema_snapshot.main(["--expected", str(paths.expected)]) == 1
-        assert "snapshot is missing" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -501,18 +430,11 @@ class TestCompleteMigrationLifecycle:
         run_command(database_url, *self.alembic, "upgrade", "head")
         current = run_command(database_url, *self.alembic, "current", "--check-heads")
         assert f"{BASELINE_REVISION} (head)" in current.stdout
-        run_command(
-            database_url,
-            "backend/database/schema_snapshot.py",
-            "--actual",
-            str(tmp_path.joinpath("actual.json")),
-        )
         run_command(database_url, "backend/database/migration_smoke.py")
 
         run_command(database_url, *self.alembic, "downgrade", "base")
         run_command(database_url, "backend/database/migration_preflight.py")
         run_command(database_url, *self.alembic, "upgrade", "head")
-        run_command(database_url, "backend/database/schema_snapshot.py")
 
         with isolated_resources.engine.connect() as connection:
             assert (

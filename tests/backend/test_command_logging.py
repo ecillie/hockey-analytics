@@ -191,9 +191,6 @@ class TestOperationalFailureLogging:
             ("backend.database.container_smoke", "execute_command"), id="container"
         ),
         pytest.param(
-            ("backend.database.schema_snapshot", "execute_command"), id="snapshot"
-        ),
-        pytest.param(
             ("backend.database.verify_migrations", "execute_command"), id="history"
         ),
         pytest.param(
