@@ -63,6 +63,7 @@ jobs:
                 .github/workflows/*|scripts/*|.python-version|.nvmrc|constraints.txt|pyproject.toml|uv.lock) selective=false ;;
                 conftest.py|*/conftest.py|*/fixtures/*|backend/migrations/*|backend/database/migrations/*) selective=false ;;
                 backend/*.py|ml/*.py|tests/*.py) ;;
+                backend/*.md|ml/*.md|tests/*.md) ;;
                 backend/*|ml/*|tests/*) selective=false ;;
                 frontend/src/test/*) selective=false ;;
                 frontend/src/*) ;;
