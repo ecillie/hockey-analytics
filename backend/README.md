@@ -40,7 +40,8 @@ use exported settings and do not bundle dotenv files. Configuration loading does
 not mutate the process environment or include database URLs in error messages.
 
 Application logging is disabled in nonprod and prod. In Dev, `LOG_LEVEL`
-defaults to `INFO` and `LOG_FORMAT` to `json`; use `DEBUG` for more detail or
+defaults to `INFO` and `LOG_FORMAT` to `json`; use `DEBUG` for more detail (it never changes
+environment, database, calculation, transaction or artifact selection) or
 `text` for terminal output. Restart after changing Python settings. See
 [Logging](#logging).
 
@@ -107,7 +108,8 @@ Conventions:
 - Every response, including validation, missing-route, method, preflight and
   error responses, carries a generated `X-Request-ID` exposed through CORS.
   Caller-supplied IDs are ignored. CORS must allow the deployed frontend origin;
-  there is no authentication.
+  there is no authentication. The ID correlates diagnostics and is never added
+  to the response body; existing body and status contracts stay unchanged.
 - Season validation applies the July 1 cutoff everywhere, including to seasons
   already in the database; a future season returns `400 INVALID_SEASON`.
 - Filtering, whitelisted sorting, stable secondary ordering by player ID, and
@@ -161,13 +163,13 @@ Event owners (each event is emitted once, by its owner):
 | --- | --- | --- |
 | API | `request.started/finished/failed/cancelled`: ASGI middleware, translating handler, host boundary | DEBUG; finished INFO (health probes and cancellation DEBUG); failed ERROR |
 | API | `service.ready/stopped`, `service.startup_failed/shutdown_failed`: lifespan wrapper | INFO; CRITICAL / ERROR |
-| Commands | `command.started/finished`: shared command boundary; `command.failed`: exception-to-exit translation, once; `command.cancelled`; `command.verification_failed` | INFO; ERROR; DEBUG |
+| Commands | `command.started/finished`: shared command boundary; `command.failed`: exception-to-exit translation, once; `command.cancelled`; `command.verification_failed` | INFO; ERROR; DEBUG; ERROR |
 | Ingestion | `ingestion.started/finished/validated/roster_completed`: run tracker and orchestration | INFO |
 | Ingestion | `ingestion.rows_read`, `page_read`, `profiles_fetched`, `feed_received`, `worker_*`, `request_started`, `retry_scheduled`, `fallback_started/finished`, `batch_started`: source, worker and HTTP boundaries | DEBUG |
 | Ingestion | `ingestion.row_skipped` (a stats row whose own totals disagree; the run fails if every row, or over 1% with at least one allowed, in a season and game type is skipped), `request_recovered`, `fallback_summary`, `snapshot_retained`, `source_unavailable` | WARNING |
 | Ingestion | `ingestion.batch_committed`, `batch_previewed`: historical service | INFO |
 | Transactions | `transaction.started`; `committed`/`rolled_back` (INFO, cancellation DEBUG); `rollback_failed` (WARNING): DB-API owner | see list |
-| ML | `ml.dataset_ready`, `training_*`, `evaluation_finished`, `metric_gate_passed`, `artifact_*`: orchestration and artifact adapter | INFO; `ml.split_ready` DEBUG |
+| ML | `ml.dataset_ready`, `dataset_validated`, `training_*`, `split_evaluated`, `evaluation_finished`, `metadata_validated`, `metric_gate_passed`, `artifact_*`: orchestration and artifact adapter | INFO; `ml.split_ready` DEBUG |
 | Migrations | `migration.mode_selected`, `step_rendered`, `step_pending`: Alembic orchestration and callback | DEBUG |
 
 Logger names: the API uses a per-request generated `request_id`; commands use
