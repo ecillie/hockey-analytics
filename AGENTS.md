@@ -36,6 +36,9 @@ whose name starts with `tradevalue_test`; any other name fails setup. Never
 point them at a development or hosted database.
 
 ```bash
+docker run --detach --name tradevalue-test-db -p 55432:5432 \
+  -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=tradevalue_test_local postgres:15-alpine
 export TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/tradevalue_test_local
 export DATABASE_URL="$TEST_DATABASE_URL"
 export DEV_DATABASE_URL="$TEST_DATABASE_URL"
@@ -53,7 +56,9 @@ uv run python -m pytest --no-cov -m integration -q   # (unverified: needs the da
 ## Boundaries
 
 - Every command takes `--help`; `uv run python <script> --help` is the reference
-  for script options. Exit codes: `0` success, `1` failure, `2` invalid arguments.
+  for script options. Exit codes: `0` success, `1` failure, `2` invalid arguments or
+  configuration (roster commands also use `2` for an incomplete feed), `255` for
+  Alembic command errors (`1` with `--raiseerr`).
 - Tests carry `unit` or `integration` markers (strict). A test using the
   disposable-database fixture without `integration` fails collection.
 - Do not edit applied Alembic revisions. Follow `backend/database/README.md`.
