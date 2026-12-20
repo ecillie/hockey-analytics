@@ -11,27 +11,12 @@ APP = BACKEND.joinpath("src", "app")
 
 FULL_DATA_SCRIPT = APP.joinpath("ScriptingFiles", "FullDataScript")
 
-LEGACY_LOADERS = BACKEND.joinpath("legacy_loaders")
-
 SUPPORTED_CLI_MODULES = frozenset(
     {
         "app.ScriptingFiles.FullDataScript.capspace",
         "app.ScriptingFiles.FullDataScript.fetch_data",
         "app.ScriptingFiles.FullDataScript.populate_roster_status",
         "app.ScriptingFiles.FullDataScript.run_all",
-    }
-)
-
-QUARANTINED_LOADERS = frozenset(
-    {
-        "save_basic_player_stats.py.txt",
-        "save_contracts_to_db.py.txt",
-        "save_goalie_advanced_stats.py.txt",
-        "save_individual_contract_years.py.txt",
-        "save_nhl_regular_seasoe_schedule.py.txt",
-        "save_players_to_db.py.txt",
-        "save_previous_games_stats.py.txt",
-        "save_skater_advanced_stats.py.txt",
     }
 )
 

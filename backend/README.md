@@ -233,8 +233,7 @@ CapSpace profile success rate for current contracts. Tests lower volume requirem
 Review local contract coverage and dry-run results before a production load.
 
 Historical CSVs live in `backend/data/`; `TRADEVALUE_DATA_DIR` overrides that
-location. Retired loaders under `legacy_loaders` are non-executable recovery
-references, not database backups. Protect hosted data with real PostgreSQL
+location. Protect hosted data with real PostgreSQL
 backups and a tested restore: a backup counts only after it is restored into a
 disposable database and validated.
 
