@@ -1,0 +1,245 @@
+"""The catalog_diff tool compares a database with the baseline revision."""
+
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from app.shared.tests.migrations import ROOT, run_command
+from backend.database import catalog_diff
+from backend.database.catalog_diff import Catalog, diff_catalogs
+
+pytestmark = pytest.mark.usefixtures("isolate_command_logging")
+
+LEGACY_SCHEMA = ROOT.joinpath("tests", "backend", "fixtures", "legacy_schema")
+ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
+SCRIPT = "backend/database/catalog_diff.py"
+
+
+def build_catalog(**overrides: tuple[tuple[str, ...], ...]) -> Catalog:
+    empty = {field: () for field in Catalog.__dataclass_fields__}
+    return Catalog(**{**empty, **overrides})
+
+
+@pytest.mark.unit
+class TestDiffCatalogs:
+    def test_equal_catalogs_have_no_differences(self):
+        catalog = build_catalog(tables=(("players",),))
+        assert diff_catalogs(catalog, catalog) == []
+
+    def test_each_difference_names_its_object(self):
+        expected = build_catalog(
+            constraints=(("seasons", "seasons_valid_dates", "c", "CHECK (a)"),),
+            enums=(("roster_status", "1", "ACTIVE"),),
+        )
+        actual = replace(
+            expected,
+            constraints=(("seasons", "seasons_valid_dates", "c", "CHECK (b)"),),
+            enums=(("roster_status", "1", "ACTIVE_X"),),
+        )
+        report = "\n".join(diff_catalogs(expected, actual))
+        assert "constraints: missing from target" in report
+        assert "constraints: unexpected in target" in report
+        assert "seasons_valid_dates" in report
+        assert "ACTIVE_X" in report
+
+
+@pytest.mark.unit
+class TestOptionValidation:
+    scratch = "postgresql://u:p@localhost/tradevalue_test_scratch"
+
+    def test_scratch_url_is_required(self, capsys):
+        with pytest.raises(SystemExit) as error:
+            catalog_diff.main(())
+        assert error.value.code == 2
+        assert "--scratch-url" in capsys.readouterr().err
+
+    def test_scratch_name_outside_the_test_prefix_is_refused(self, capsys, monkeypatch):
+        monkeypatch.setattr(catalog_diff, "build_scratch_catalog", pytest.fail)
+        with pytest.raises(SystemExit) as error:
+            catalog_diff.main(("--scratch-url", "postgresql://u:p@localhost/prod"))
+        assert error.value.code == 2
+        assert "--scratch-ok-to-drop" in capsys.readouterr().err
+
+    def test_confirmed_scratch_name_is_accepted(self, monkeypatch, capsys):
+        catalog = build_catalog(tables=(("players",),))
+
+        def return_catalog(url: str) -> Catalog:
+            return catalog
+
+        monkeypatch.setattr(catalog_diff, "build_scratch_catalog", return_catalog)
+        monkeypatch.setattr(catalog_diff, "read_catalog", return_catalog)
+        arguments = (
+            "--scratch-url",
+            "postgresql://u:p@localhost/other",
+            "--target-url",
+            "postgresql://u:p@localhost/target",
+            "--scratch-ok-to-drop",
+        )
+        assert catalog_diff.main(arguments) == 0
+        assert capsys.readouterr().out == "no differences\n"
+
+    def test_scratch_and_target_must_be_different_databases(self, monkeypatch, capsys):
+        monkeypatch.setattr(catalog_diff, "build_scratch_catalog", pytest.fail)
+        arguments = ("--scratch-url", self.scratch, "--target-url", self.scratch)
+        assert catalog_diff.main(arguments) == 2
+        assert capsys.readouterr().out == ""
+
+
+@contextmanager
+def open_database(source_url: str, *, template: str | None = None) -> Generator[str]:
+    url = make_url(source_url)
+    name = f"tradevalue_test_catalog_{uuid4().hex[:10]}"
+    admin = create_engine(
+        url.set(database="postgres").render_as_string(hide_password=False),
+        isolation_level="AUTOCOMMIT",
+    )
+    quoted = admin.dialect.identifier_preparer.quote(name)
+    suffix = "" if template is None else f" TEMPLATE {template}"
+    try:
+        with admin.connect() as connection:
+            connection.execute(text(f"CREATE DATABASE {quoted}{suffix}"))
+        yield url.set(database=name).render_as_string(hide_password=False)
+    finally:
+        with admin.connect() as connection:
+            connection.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = :name AND pid <> pg_backend_pid()"
+                ),
+                {"name": name},
+            )
+            connection.execute(text(f"DROP DATABASE IF EXISTS {quoted}"))
+        admin.dispose()
+
+
+def execute_script(database_url: str, path: Path) -> None:
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            cursor = connection.connection.cursor()
+            cursor.execute(path.read_text(encoding="utf-8"))
+            cursor.close()
+            connection.connection.commit()
+    finally:
+        engine.dispose()
+
+
+def execute_statement(database_url: str, statement: str) -> None:
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(statement))
+    finally:
+        engine.dispose()
+
+
+def run_diff(target_url: str, scratch_url: str, *, expect_success: bool):
+    return run_command(
+        scratch_url,
+        SCRIPT,
+        "--target-url",
+        target_url,
+        "--scratch-url",
+        scratch_url,
+        success=expect_success,
+    )
+
+
+@pytest.mark.integration
+class TestCatalogDiffAgainstDatabases:
+    @pytest.fixture(scope="class")
+    def scratch_url(self, disposable_database_url) -> Generator[str]:
+        with open_database(disposable_database_url) as url:
+            yield url
+
+    @pytest.fixture(scope="class")
+    def migrated_source(self, disposable_database_url) -> Generator[tuple[str, str]]:
+        with open_database(disposable_database_url) as url:
+            run_command(url, *ALEMBIC, "upgrade", "head")
+            yield url, make_url(url).database or ""
+
+    def test_database_built_from_the_old_revisions_matches_the_baseline(
+        self, disposable_database_url, scratch_url
+    ):
+        with open_database(disposable_database_url) as target_url:
+            execute_script(target_url, LEGACY_SCHEMA.joinpath("schema.sql"))
+            execute_script(target_url, LEGACY_SCHEMA.joinpath("capspace_seed.sql"))
+            # The roster sync inserted this row at runtime before the baseline seeded it.
+            execute_statement(
+                target_url,
+                "INSERT INTO data_sources (code, display_name, base_url) "
+                "VALUES ('ahl', 'AHL', 'https://theahl.com')",
+            )
+            result = run_diff(target_url, scratch_url, expect_success=True)
+        assert result.stdout == "no differences\n"
+
+    def test_migrated_database_matches_the_baseline(
+        self, disposable_database_url, scratch_url, migrated_source
+    ):
+        result = run_diff(migrated_source[0], scratch_url, expect_success=True)
+        assert result.stdout == "no differences\n"
+
+    mutations = (
+        pytest.param(
+            "ALTER TABLE seasons DROP CONSTRAINT seasons_consecutive_years, "
+            "ADD CONSTRAINT seasons_consecutive_years CHECK (end_year > start_year)",
+            "seasons_consecutive_years",
+            id="check",
+        ),
+        pytest.param(
+            "DROP INDEX players_name_idx; "
+            "CREATE INDEX players_name_idx ON players (id)",
+            "players_name_idx",
+            id="index",
+        ),
+        pytest.param(
+            "ALTER TYPE roster_status RENAME VALUE 'LTIR' TO 'LTIR_X'",
+            "LTIR_X",
+            id="enum-label",
+        ),
+        pytest.param(
+            "ALTER TABLE seasons ALTER COLUMN salary_cap_cents SET DEFAULT 5",
+            "salary_cap_cents",
+            id="default",
+        ),
+        pytest.param(
+            "UPDATE data_sources SET display_name = 'Changed' WHERE code = 'nhl'",
+            "Changed",
+            id="seed-row",
+        ),
+    )
+
+    @pytest.mark.parametrize(("statement", "name"), mutations)
+    def test_one_change_is_reported_by_name(
+        self,
+        disposable_database_url,
+        scratch_url,
+        migrated_source,
+        statement,
+        name,
+    ):
+        _, template = migrated_source
+        with open_database(disposable_database_url, template=template) as target_url:
+            execute_statement(target_url, statement)
+            result = run_diff(target_url, scratch_url, expect_success=False)
+        assert result.returncode == 1
+        assert name in result.stdout
+
+    def test_target_is_read_only_during_the_comparison(
+        self, disposable_database_url, scratch_url, migrated_source
+    ):
+        url, _ = migrated_source
+        engine = create_engine(url)
+        try:
+            with engine.connect() as connection:
+                catalog_diff.capture_catalog(connection)
+                with pytest.raises(Exception, match="read-only"):
+                    connection.execute(text("CREATE TABLE must_not_exist (id int)"))
+        finally:
+            engine.dispose()

@@ -1,0 +1,304 @@
+"""Compare a target database with a scratch database built from the baseline revision."""
+
+import argparse
+import logging
+import os
+import subprocess
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+from app.shared.cleanup import complete_cleanup
+from app.shared.cli import ExitCode
+from app.shared.environment import resolve_database_url
+from app.shared.observability.domain import (
+    CommandOutcome,
+    InvocationContext,
+    read_logging_settings,
+)
+from app.shared.observability.errors import LoggingSettingsError
+from app.shared.observability.services import (
+    configure_logging,
+    configure_command_exceptions,
+    finish_command,
+    start_command,
+)
+from sqlalchemy import Connection, create_engine, text
+from sqlalchemy.engine import make_url
+
+ROOT = Path(__file__).parents[2]
+ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
+SCRATCH_PREFIX = "tradevalue_test"
+
+type Row = tuple[str, ...]
+
+CATALOG_QUERIES = {
+    "tables": """
+        SELECT c.relname
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+          AND c.relname <> 'alembic_version'
+    """,
+    "columns": """
+        SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
+               a.attnotnull::text, pg_get_expr(d.adbin, d.adrelid),
+               a.attidentity::text, a.attgenerated::text
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+          AND c.relname <> 'alembic_version'
+          AND a.attnum > 0 AND NOT a.attisdropped
+    """,
+    "constraints": """
+        SELECT c.relname, con.conname, con.contype::text,
+               pg_get_constraintdef(con.oid, true)
+        FROM pg_constraint con
+        JOIN pg_class c ON c.oid = con.conrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname <> 'alembic_version'
+    """,
+    "indexes": """
+        SELECT tablename, indexname, indexdef
+        FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename <> 'alembic_version'
+    """,
+    "enums": """
+        SELECT t.typname,
+               (row_number() OVER (PARTITION BY t.typname
+                                   ORDER BY e.enumsortorder))::text,
+               e.enumlabel
+        FROM pg_type t
+        JOIN pg_enum e ON e.enumtypid = t.oid
+        JOIN pg_namespace n ON n.oid = t.typnamespace
+        WHERE n.nspname = 'public'
+    """,
+    "data_sources": """
+        SELECT code, display_name, base_url FROM data_sources
+    """,
+    "seasons": """
+        SELECT start_year, end_year, label, regular_start_date,
+               regular_end_date, salary_cap_cents
+        FROM seasons
+    """,
+}
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class Catalog:
+    tables: tuple[Row, ...]
+    columns: tuple[Row, ...]
+    constraints: tuple[Row, ...]
+    indexes: tuple[Row, ...]
+    enums: tuple[Row, ...]
+    data_sources: tuple[Row, ...]
+    seasons: tuple[Row, ...]
+
+
+class ScratchMigrationError(RuntimeError):
+    def __init__(self, *, returncode: int, stderr: str) -> None:
+        super().__init__(
+            f"baseline migration of the scratch database exited {returncode}: "
+            f"{stderr[-2000:]}"
+        )
+        self.returncode = returncode
+
+
+def render_row(row: Sequence[object]) -> Row:
+    return tuple("NULL" if value is None else str(value) for value in row)
+
+
+def capture_catalog(connection: Connection) -> Catalog:
+    connection.execute(text("SET TRANSACTION READ ONLY"))
+    return Catalog(
+        **{
+            name: tuple(
+                sorted(render_row(row) for row in connection.execute(text(query)))
+            )
+            for name, query in CATALOG_QUERIES.items()
+        }
+    )
+
+
+def diff_catalogs(expected: Catalog, actual: Catalog) -> list[str]:
+    differences: list[str] = []
+    for field in fields(Catalog):
+        wanted = set(getattr(expected, field.name))
+        found = set(getattr(actual, field.name))
+        differences.extend(
+            f"{field.name}: missing from target: {row}"
+            for row in sorted(wanted - found)
+        )
+        differences.extend(
+            f"{field.name}: unexpected in target: {row}"
+            for row in sorted(found - wanted)
+        )
+    return differences
+
+
+def read_catalog(database_url: str) -> Catalog:
+    engine = create_engine(database_url, pool_pre_ping=True)
+    primary: BaseException | None = None
+    try:
+        with engine.connect() as connection:
+            return capture_catalog(connection)
+    except BaseException as failure:
+        primary = failure
+        raise
+    finally:
+        complete_cleanup((engine.dispose,), primary)
+
+
+def reset_scratch_schema(scratch_url: str) -> None:
+    engine = create_engine(scratch_url, isolation_level="AUTOCOMMIT")
+    primary: BaseException | None = None
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+            connection.execute(text("CREATE SCHEMA public"))
+    except BaseException as failure:
+        primary = failure
+        raise
+    finally:
+        complete_cleanup((engine.dispose,), primary)
+
+
+def migrate_scratch(scratch_url: str) -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "alembic",
+            "-c",
+            str(ALEMBIC_CONFIG),
+            "upgrade",
+            "head",
+        ],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "DATABASE_URL": scratch_url,
+            "DEV_DATABASE_URL": scratch_url,
+            "TEST_DATABASE_URL": scratch_url,
+            "ENV": "dev",
+            "TRADEVALUE_ENV_FILE": os.devnull,
+        },
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise ScratchMigrationError(returncode=result.returncode, stderr=result.stderr)
+
+
+def build_scratch_catalog(scratch_url: str) -> Catalog:
+    reset_scratch_schema(scratch_url)
+    migrate_scratch(scratch_url)
+    return read_catalog(scratch_url)
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class CommandOptions:
+    target_url: str | None
+    scratch_url: str
+    scratch_ok_to_drop: bool
+
+
+logger = logging.getLogger(__name__)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--target-url",
+        help="database to compare (default: DATABASE_URL or TEST_DATABASE_URL)",
+    )
+    parser.add_argument(
+        "--scratch-url",
+        required=True,
+        help=(
+            "database rebuilt from the baseline revision; its public schema is "
+            f"dropped, so its name must start with {SCRATCH_PREFIX}"
+        ),
+    )
+    parser.add_argument(
+        "--scratch-ok-to-drop",
+        action="store_true",
+        help=f"allow a scratch database whose name does not start with {SCRATCH_PREFIX}",
+    )
+    return parser
+
+
+def identify_database(url: str) -> tuple[str | None, int | None, str | None]:
+    parsed = make_url(url)
+    return parsed.host, parsed.port, parsed.database
+
+
+def find_option_error(options: CommandOptions) -> str | None:
+    scratch_database = make_url(options.scratch_url).database
+    if scratch_database is None:
+        return "--scratch-url must name a database"
+    if not (scratch_database.startswith(SCRATCH_PREFIX) or options.scratch_ok_to_drop):
+        return (
+            f"--scratch-url database must start with {SCRATCH_PREFIX} "
+            "or be confirmed with --scratch-ok-to-drop"
+        )
+    return None
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    options = CommandOptions(**vars(parser.parse_args(argv)))
+    option_error = find_option_error(options)
+    if option_error is not None:
+        parser.error(option_error)
+    try:
+        settings = read_logging_settings(os.environ)
+    except LoggingSettingsError as error:
+        parser.error(str(error))
+    configure_logging(settings)
+    context = start_command("catalog_diff")
+    configure_command_exceptions(context)
+    try:
+        result = execute_command(options, context=context)
+    except Exception:
+        logger.exception(
+            "Command failed", extra=context.fields | {"event": "command.failed"}
+        )
+        finish_command(context, CommandOutcome.FAILED)
+        return ExitCode.FAILURE
+    finish_command(
+        context,
+        CommandOutcome.COMPLETED
+        if result == ExitCode.SUCCESS
+        else CommandOutcome.FAILED,
+    )
+    return result
+
+
+def execute_command(
+    options: CommandOptions, *, context: InvocationContext | None = None
+) -> int:
+    target_url = options.target_url or resolve_database_url()
+    if identify_database(target_url) == identify_database(options.scratch_url):
+        logger.error(
+            "the scratch database must differ from the target database",
+            extra=({} if context is None else context.fields)
+            | {"event": "command.verification_failed"},
+        )
+        return ExitCode.INCOMPLETE
+    expected = build_scratch_catalog(options.scratch_url)
+    differences = diff_catalogs(expected, read_catalog(target_url))
+    if not differences:
+        print("no differences")
+        return ExitCode.SUCCESS
+    print("\n".join(differences))
+    return ExitCode.FAILURE
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

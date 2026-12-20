@@ -26,6 +26,7 @@ from ml.training import train_skater_value
 from backend import export_openapi
 from backend.database import (
     backfill_team_stints,
+    catalog_diff,
     container_smoke,
     migration_preflight,
     migration_smoke,
@@ -184,6 +185,57 @@ class TestCommandBoundaries:
         assert len(errors) == 1
         assert errors[0].exc_info is not None
         assert "source unavailable" in caplog.text
+
+
+class TestCatalogDiffBoundary:
+    arguments = (
+        "--target-url",
+        "postgresql://u:p@localhost/target",
+        "--scratch-url",
+        "postgresql://u:p@localhost/tradevalue_test_scratch",
+    )
+
+    @pytest.fixture
+    def failing(self, monkeypatch):
+        monkeypatch.setattr(catalog_diff, "build_scratch_catalog", FailingAction())
+
+    def test_help_exits_before_opening_resources(self, failing, capsys):
+        with pytest.raises(SystemExit) as error:
+            catalog_diff.main(("--help",))
+        assert error.value.code == 0
+        captured = capsys.readouterr()
+        assert "usage:" in captured.out
+        assert captured.err == ""
+
+    def test_unknown_argument_exits_before_opening_resources(self, failing, capsys):
+        with pytest.raises(SystemExit) as error:
+            catalog_diff.main((*self.arguments, "--unknown-option"))
+        assert error.value.code == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "unrecognized arguments" in captured.err
+
+    def test_failure_returns_one_and_logs_once_without_stdout(
+        self, failing, capsys, caplog
+    ):
+        assert catalog_diff.main(self.arguments) == 1
+        assert capsys.readouterr().out == ""
+        errors = [record for record in caplog.records if record.levelname == "ERROR"]
+        assert len(errors) == 1
+        assert errors[0].exc_info is not None
+        assert "source unavailable" in caplog.text
+
+    def test_executable_guard_supports_help_without_configuration(self):
+        process = subprocess.run(
+            [sys.executable, catalog_diff.__file__, "--help"],
+            env={**os.environ, "ENV": "", "TRADEVALUE_ENV_FILE": os.devnull},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert process.returncode == 0, process.stderr
+        assert "usage:" in process.stdout
 
 
 class TestInvalidOptions:
