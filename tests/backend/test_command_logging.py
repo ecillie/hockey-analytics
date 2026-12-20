@@ -385,3 +385,33 @@ class TestCatalogDiffFailureLogging(TestOperationalFailureLogging):
             id="catalog-diff",
         ),
     )
+
+
+class TestStampBaselineFailureLogging(TestOperationalFailureLogging):
+    script = textwrap.dedent("""
+        import importlib
+        import sys
+        from app.shared.tests.fakes import FailingAction
+
+        def main() -> int:
+            module_name, action, *arguments = sys.argv[1:]
+            command = importlib.import_module(module_name)
+            setattr(command, action, FailingAction())
+            return command.main(arguments)
+        if __name__ == '__main__':
+            raise SystemExit(main())
+    """)
+
+    commands = (
+        pytest.param(
+            (
+                "backend.database.stamp_baseline",
+                "build_scratch_catalog",
+                "--target-url",
+                "postgresql://u:p@localhost/target",
+                "--scratch-url",
+                "postgresql://u:p@localhost/tradevalue_test_scratch",
+            ),
+            id="stamp-baseline",
+        ),
+    )

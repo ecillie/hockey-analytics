@@ -1,0 +1,171 @@
+"""The stamp_baseline tool stamps a database onto the baseline only when it matches."""
+
+from collections.abc import Generator
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.shared.tests.migrations import run_command
+from backend.database import stamp_baseline
+from backend.database.catalog_diff import Catalog
+from tests.backend.test_catalog_diff import (
+    ALEMBIC,
+    LEGACY_SCHEMA,
+    execute_script,
+    execute_statement,
+    open_database,
+)
+
+pytestmark = pytest.mark.usefixtures("isolate_command_logging")
+
+SCRIPT = "backend/database/stamp_baseline.py"
+
+
+@pytest.mark.unit
+class TestOptionValidation:
+    scratch = "postgresql://u:p@localhost/tradevalue_test_scratch"
+
+    def test_scratch_url_is_required(self, capsys):
+        with pytest.raises(SystemExit) as error:
+            stamp_baseline.main(("--dry-run",))
+        assert error.value.code == 2
+        assert "--scratch-url" in capsys.readouterr().err
+
+    def test_scratch_name_outside_the_test_prefix_is_refused(self, capsys, monkeypatch):
+        monkeypatch.setattr(stamp_baseline, "build_scratch_catalog", pytest.fail)
+        with pytest.raises(SystemExit) as error:
+            stamp_baseline.main(("--scratch-url", "postgresql://u:p@localhost/prod"))
+        assert error.value.code == 2
+        assert "--scratch-ok-to-drop" in capsys.readouterr().err
+
+    def test_scratch_and_target_must_be_different_databases(self, monkeypatch, capsys):
+        monkeypatch.setattr(stamp_baseline, "build_scratch_catalog", pytest.fail)
+        arguments = ("--scratch-url", self.scratch, "--target-url", self.scratch)
+        assert stamp_baseline.main(arguments) == 2
+        assert capsys.readouterr().out == ""
+
+    def test_a_difference_prints_it_and_never_stamps(self, monkeypatch, capsys):
+        expected = Catalog(**{name: () for name in Catalog.__dataclass_fields__})
+        actual = Catalog(
+            **{name: () for name in Catalog.__dataclass_fields__}
+            | {"tables": (("x",),)}
+        )
+        monkeypatch.setattr(
+            stamp_baseline, "build_scratch_catalog", lambda url: expected
+        )
+        monkeypatch.setattr(stamp_baseline, "read_catalog", lambda url: actual)
+        monkeypatch.setattr(stamp_baseline, "stamp_database", pytest.fail)
+        arguments = (
+            "--scratch-url",
+            self.scratch,
+            "--target-url",
+            "postgresql://u:p@h/t",
+        )
+        assert stamp_baseline.main(arguments) == 1
+        assert "unexpected in target" in capsys.readouterr().out
+
+    def test_the_baseline_revision_is_read_from_the_migration_scripts(self):
+        assert stamp_baseline.read_baseline_revision() == "20261220_0001"
+
+
+def read_versions(database_url: str) -> list[str]:
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            exists = connection.scalar(
+                text("SELECT to_regclass('public.alembic_version')")
+            )
+            if exists is None:
+                return []
+            return [
+                row[0]
+                for row in connection.execute(
+                    text("SELECT version_num FROM alembic_version")
+                )
+            ]
+    finally:
+        engine.dispose()
+
+
+def run_stamp(target_url: str, scratch_url: str, *flags: str, expect_success: bool):
+    return run_command(
+        scratch_url,
+        SCRIPT,
+        "--target-url",
+        target_url,
+        "--scratch-url",
+        scratch_url,
+        *flags,
+        success=expect_success,
+    )
+
+
+@pytest.mark.integration
+class TestStampBaselineAgainstDatabases:
+    @pytest.fixture(scope="class")
+    def scratch_url(self, disposable_database_url) -> Generator[str]:
+        with open_database(disposable_database_url) as url:
+            yield url
+
+    @pytest.fixture
+    def legacy_target(self, disposable_database_url) -> Generator[str]:
+        with open_database(disposable_database_url) as url:
+            execute_script(url, LEGACY_SCHEMA.joinpath("schema.sql"))
+            execute_script(url, LEGACY_SCHEMA.joinpath("capspace_seed.sql"))
+            # The roster sync inserted this row at runtime before the baseline seeded it.
+            execute_statement(
+                url,
+                "INSERT INTO data_sources (code, display_name, base_url) "
+                "VALUES ('ahl', 'AHL', 'https://theahl.com')",
+            )
+            yield url
+
+    def test_clean_database_is_stamped_and_alembic_current_shows_the_baseline(
+        self, legacy_target, scratch_url
+    ):
+        result = run_stamp(legacy_target, scratch_url, expect_success=True)
+        assert result.stdout == "stamped 20261220_0001\n"
+        assert read_versions(legacy_target) == ["20261220_0001"]
+        current = run_command(legacy_target, *ALEMBIC, "current")
+        assert "20261220_0001" in current.stdout + current.stderr
+
+    def test_dry_run_reports_the_revision_without_stamping(
+        self, legacy_target, scratch_url
+    ):
+        result = run_stamp(legacy_target, scratch_url, "--dry-run", expect_success=True)
+        assert result.stdout == "dry run: would stamp 20261220_0001\n"
+        assert read_versions(legacy_target) == []
+
+    mutations = (
+        pytest.param(
+            "ALTER TABLE seasons DROP CONSTRAINT seasons_consecutive_years, "
+            "ADD CONSTRAINT seasons_consecutive_years CHECK (end_year > start_year)",
+            "seasons_consecutive_years",
+            id="check",
+        ),
+        pytest.param(
+            "UPDATE data_sources SET display_name = 'Changed' WHERE code = 'nhl'",
+            "Changed",
+            id="seed-row",
+        ),
+    )
+
+    @pytest.mark.parametrize(("statement", "name"), mutations)
+    def test_a_difference_refuses_the_stamp(
+        self, legacy_target, scratch_url, statement, name
+    ):
+        execute_statement(legacy_target, statement)
+        result = run_stamp(legacy_target, scratch_url, expect_success=False)
+        assert result.returncode == 1
+        assert name in result.stdout
+        assert read_versions(legacy_target) == []
+
+    def test_a_stamped_database_is_refused_with_a_message(
+        self, disposable_database_url, scratch_url
+    ):
+        with open_database(disposable_database_url) as target_url:
+            run_command(target_url, *ALEMBIC, "upgrade", "head")
+            result = run_stamp(target_url, scratch_url, expect_success=False)
+            assert result.returncode == 1
+            assert "already holds an alembic_version row" in result.stdout
+            assert read_versions(target_url) == ["20261220_0001"]
