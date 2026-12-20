@@ -120,7 +120,7 @@ jobs:
       - name: Install ML dependencies
         run: uv sync --locked --all-groups
       - name: Run ML correctness tests
-        run: uv run pytest --no-cov -q tests/ml
+        run: uv run pytest -q tests/ml -o addopts='--strict-markers' --cov=ml --cov-branch --cov-report=term-missing --cov-fail-under=70.00
       - name: Enforce metric regression thresholds
         run: uv run python -m ml.evaluation.gate
 
@@ -211,13 +211,13 @@ jobs:
         run: |
           testmon=()
           if [ "$SELECTIVE" = true ]; then testmon=(--testmon-forceselect --testmon-nocollect); fi
-          env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run pytest --no-cov -m unit -q "${testmon[@]}"
-      - name: Run backend and ML tests with coverage
+          env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run pytest --no-cov -m unit -q tests/backend "${testmon[@]}"
+      - name: Run backend tests with coverage
         if: ${{ needs.changes.outputs.selective != 'true' }}
-        run: uv run pytest -q
-      - name: Run affected backend and ML tests
+        run: uv run pytest -q tests/backend -o addopts="--strict-markers --cov=app --cov=backend --cov=backend/database --cov=backend/migrations --cov=backend/migrations/versions --cov-branch --cov-report=term-missing --cov-report=html:coverage/python/html --cov-report=xml:coverage/python/coverage.xml --cov-report=lcov:coverage/python/lcov.info --cov-fail-under=58.80"
+      - name: Run affected backend tests
         if: ${{ needs.changes.outputs.selective == 'true' }}
-        run: uv run pytest --no-cov -q --testmon-nocollect
+        run: uv run pytest --no-cov -q tests/backend --testmon-nocollect
       - name: Enforce complete service-layer coverage
         if: ${{ needs.changes.outputs.selective != 'true' }}
         run: uv run python -m coverage report --include='backend/src/app/api/service.py,backend/src/app/api/repository.py,backend/src/app/api/policy.py,backend/src/app/api/util.py,backend/src/app/api/errors.py,backend/src/app/shared/calendar.py' --fail-under=100
