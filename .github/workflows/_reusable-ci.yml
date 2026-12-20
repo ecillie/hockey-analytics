@@ -4,6 +4,7 @@ on:
   workflow_call:
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
 
@@ -76,6 +77,7 @@ jobs:
   reuse:
     name: Look up passing Dev run
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     continue-on-error: true
     outputs:
       reuse: ${{ steps.lookup.outputs.reuse }}
@@ -89,15 +91,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          CALLER_WORKFLOW: ${{ github.workflow }}
           STAGE: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
         run: |
           set -uo pipefail
           echo "reuse=false" >> "$GITHUB_OUTPUT"
+          if [[ "$CALLER_WORKFLOW" == Dev ]]; then echo "Dev never reuses a Dev result."; exit 0; fi
           case "$STAGE" in
             Release-* | Hotfix-* | Prod) ;;
             *) echo "Stage $STAGE never reuses a Dev result."; exit 0 ;;
           esac
-          git fetch --no-tags origin Dev:refs/remotes/origin/Dev || { echo "Cannot fetch Dev."; exit 0; }
           result=$(bash scripts/find-reusable-ci.sh HEAD)
           echo "$result"
           if [[ "$result" == reuse\ * ]]; then echo "reuse=true" >> "$GITHUB_OUTPUT"; fi
