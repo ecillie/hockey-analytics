@@ -36,9 +36,9 @@ whose name starts with `tradevalue_test`; any other name fails setup. Never
 point them at a development or hosted database.
 
 ```bash
-docker run --detach --name tradevalue-test-db -p 55432:5432 \
+docker run --detach --name tradevalue-test-db -p 127.0.0.1:55432:5432 \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=tradevalue_test_local postgres:15-alpine
+  -e POSTGRES_DB=tradevalue_test_local postgres:15-alpine   # (unverified: starts a container, not run here)
 export TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/tradevalue_test_local
 export DATABASE_URL="$TEST_DATABASE_URL"
 export DEV_DATABASE_URL="$TEST_DATABASE_URL"
@@ -46,6 +46,7 @@ export ENV=dev
 export TRADEVALUE_ENV_FILE=/dev/null
 uv run python -m alembic -c backend/alembic.ini upgrade head   # (unverified: needs the database)
 uv run python -m pytest --no-cov -m integration -q   # (unverified: needs the database)
+docker rm -f tradevalue-test-db   # (unverified: removes the container)
 ```
 
 ### Full suite
@@ -57,7 +58,7 @@ uv run python -m pytest --no-cov -m integration -q   # (unverified: needs the da
 
 - Every command takes `--help`; `uv run python <script> --help` is the reference
   for script options. Exit codes: `0` success, `1` failure, `2` invalid arguments or
-  configuration (roster commands also use `2` for an incomplete feed), `255` for
+  configuration (roster commands and the full-ingestion run, `run_all`, also use `2` for an incomplete run), `255` for
   Alembic command errors (`1` with `--raiseerr`).
 - Tests carry `unit` or `integration` markers (strict). A test using the
   disposable-database fixture without `integration` fails collection.
