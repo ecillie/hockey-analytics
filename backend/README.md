@@ -2,7 +2,7 @@
 
 A read-only FastAPI service backed by PostgreSQL. It serves players, teams,
 statistics, Hockey Value, contracts, cap estimates, search, and comparisons.
-See the [API contract](../docs/api-contract.md) for endpoints and response shapes.
+Endpoints and response shapes are in [API contract](#api-contract) below.
 
 ## Local development
 
@@ -42,7 +42,7 @@ not mutate the process environment or include database URLs in error messages.
 Application logging is disabled in nonprod and prod. In Dev, `LOG_LEVEL`
 defaults to `INFO` and `LOG_FORMAT` to `json`; use `DEBUG` for more detail or
 `text` for terminal output. Restart after changing Python settings. See
-[logging configuration and events](../docs/logging-events.md).
+[Logging](#logging).
 
 When `APPLICATIONINSIGHTS_CONNECTION_STRING` is set, the API also exports its
 logs, request traces and exceptions to Application Insights, in every
@@ -63,10 +63,6 @@ Set backend `CORS_ORIGINS` to the exact browser origins, separated by commas.
 Use a narrowly scoped `CORS_ORIGIN_REGEX` for preview URLs. Restart the frontend
 dev server or rebuild a hosted frontend after changing its environment.
 
-Responses carry a generated `X-Request-ID`, exposed to allowed origins through
-CORS. Caller-supplied IDs are ignored. Logs use route templates and safe fields;
-raw URLs, bodies, query strings, and credentials are excluded.
-
 ## API behavior
 
 - A season becomes available on July 1 of its start year. The same cutoff
@@ -74,12 +70,131 @@ raw URLs, bodies, query strings, and credentials are excluded.
 - Hockey Value uses canonical all-situations advanced stats and the
   position/season replacement level. Next-season projections stay `null`
   unless the stored prediction explicitly supplies `predicted_hockey_value`.
-- Missing values stay `null`. Money is integer cents; percentages are ratios.
+- Missing values stay `null` (zero means a measured zero). Money is integer
+  cents; percentages are ratios.
 - Each request owns and closes its session. The lifespan hook creates database
   resources and configures logging, then disposes the engine on shutdown.
 - `create_app()` supports schema inspection and injected test resources without
   reading configuration or opening a database. Runtime serving uses
   `create_runtime_app()`.
+
+## API contract
+
+FastAPI's schema is authoritative. `backend/export_openapi.py` writes
+`docs/openapi.json` (CI-generated; do not edit it), `openapi-typescript`
+generates `frontend/src/api/generated.ts`, and the aliases in
+`frontend/src/api/types.ts` derive from that. CI fails if either artifact is
+stale or a frontend endpoint no longer matches FastAPI. Check locally with
+`uv run python backend/export_openapi.py --check`.
+
+Conventions:
+
+- JSON fields are camelCase. Seasons are start years (`2025` is 2025-26), dates
+  are ISO 8601, durations are seconds, ratios are `0.10 = 10%`, money is integer
+  cents. Never serialize currency-formatted strings.
+- Errors use `{"error": {"code": "PLAYER_NOT_FOUND", "message": "...",
+  "details": {"field": ["reason"]}}}`; `details` is optional. Use 400 for invalid
+  input, 404 for missing entities, and the envelope for every failure.
+- `RosterStatus` is `ACTIVE | MINORS | LTIR | UNKNOWN`; `Position` is
+  `C | LW | RW | D | G | F`.
+- Pagination is `{page, pageSize, totalItems, totalPages}`, one-based, with
+  `pageSize` capped at 100. Collection and ranking endpoints are bounded.
+- Regular season means `game_type = 2`. Prefer `stat_scope = TOTAL` rows so
+  traded players are not double-counted.
+- Hockey Value is next-season `game_score_per_60_above_replacement x TOI hours`,
+  calculated server-side with the model version returned. Team cap aggregation
+  (buried-contract relief, accrued space, LTIR pools) is also server-side.
+- Every response, including validation, missing-route, method, preflight and
+  error responses, carries a generated `X-Request-ID` exposed through CORS.
+  Caller-supplied IDs are ignored. CORS must allow the deployed frontend origin;
+  there is no authentication.
+- Season validation applies the July 1 cutoff everywhere, including to seasons
+  already in the database; a future season returns `400 INVALID_SEASON`.
+- Filtering, whitelisted sorting, stable secondary ordering by player ID, and
+  pagination happen in SQL/service code. Table-critical values (team, stats,
+  value, cap hit, status) are joined inside `/api/players` and roster responses.
+- Validate enums, IDs, page bounds, seasons, sort fields, comparison size
+  (two to four players) and search length (minimum two characters).
+
+Endpoints (all `GET`; P0 first):
+
+| Path | Returns |
+| --- | --- |
+| `/api/health` | `{status: "ok"}`; 503 `DATABASE_UNAVAILABLE` without a database |
+| `/api/seasons` | `currentSeason`, `availableSeasons[]` with nullable `salaryCapCents` |
+| `/api/players` | paginated `PlayerSummary`; filters `season`, `team`, `position`, `rosterStatus`, `search`; `sort` (`name`, `team`, `gamesPlayed`, `goals`, `assists`, `points`, `gameScore`, `gameScorePer60`, `hockeyValue`, `capHitCents`), `order`, `page`, `pageSize` |
+| `/api/players/{id}` | `PlayerIdentity`; 404 `PLAYER_NOT_FOUND` |
+| `/api/players/{id}/stats?season=` | `traditional`, `advanced`, `goalie` groups, each nullable (a skater has no goalie group) |
+| `/api/players/{id}/seasons` | career `SeasonHistoryRow[]` |
+| `/api/teams`, `/api/teams/{id}` | `TeamSummary[]`; `Team` with `rosterCounts`; 404 `TEAM_NOT_FOUND` |
+| `/api/teams/{id}/roster?season=&status=` | `TeamRosterResponse` |
+| `/api/players/{id}/value?season=` | `HockeyValue` with `modelVersion` |
+| `/api/players/{id}/value/history` | `HockeyValueHistoryPoint[]` |
+| `/api/rankings/hockey-value` | `PlayerSummary[]` by value; `season`, `position`, `team`, `limit` (cap 100) |
+| `/api/players/{id}/contract` | `Contract` or `null` (unknown player is 404) |
+| `/api/teams/{id}/contracts?season=` | `TeamContractsResponse` |
+| `/api/teams/{id}/cap?season=` | `TeamCap` with `calculationStatus: ESTIMATE or AUTHORITATIVE` |
+| `/api/search?q=&types=&limit=` | `players[]` and `teams[]`; `limit` cap 20 |
+| `/api/overview?season=` | league counts, average value, top-five lists |
+| `/api/players/compare?ids=&season=` | `CompareResponse` rows of player, stats, value, contract |
+
+## Logging
+
+Python diagnostics go to stderr; requested CLI reports and offline migration SQL
+keep their stdout contracts. Application log delivery is disabled for `nonprod`
+and `prod`; Dev uses `LOG_LEVEL` and `LOG_FORMAT` (text uses the same escaped
+fields with a terminal prefix). Commands configure logging only from `main()`;
+the API lifespan hook configures hosted ASGI entrypoints. Imports and OpenAPI app
+construction install no handlers, and the shared handler does not replace root
+handlers.
+
+Safe output: only allowlisted identifiers, aggregate numbers, route templates and
+safe exception types/frames are serialized. Messages, arguments, exception
+values, URLs, query strings, headers, bodies, absolute paths, locals, SQL
+parameters and payloads are omitted. Records default to 8 KiB with bounded
+strings, frames and exception chains. Formatting or delivery failures use a safe
+fallback without raw error dumps.
+
+Event owners (each event is emitted once, by its owner):
+
+| Area | Events and owner | Severity |
+| --- | --- | --- |
+| API | `request.started/finished/failed/cancelled`: ASGI middleware, translating handler, host boundary | DEBUG; finished INFO (health probes and cancellation DEBUG); failed ERROR |
+| API | `service.ready/stopped`, `service.startup_failed/shutdown_failed`: lifespan wrapper | INFO; CRITICAL / ERROR |
+| Commands | `command.started/finished`: shared command boundary; `command.failed`: exception-to-exit translation, once; `command.cancelled`; `command.verification_failed` | INFO; ERROR; DEBUG |
+| Ingestion | `ingestion.started/finished/validated/roster_completed`: run tracker and orchestration | INFO |
+| Ingestion | `ingestion.rows_read`, `page_read`, `profiles_fetched`, `feed_received`, `worker_*`, `request_started`, `retry_scheduled`, `fallback_started/finished`, `batch_started`: source, worker and HTTP boundaries | DEBUG |
+| Ingestion | `ingestion.row_skipped` (a stats row whose own totals disagree; the run fails if every row, or over 1% with at least one allowed, in a season and game type is skipped), `request_recovered`, `fallback_summary`, `snapshot_retained`, `source_unavailable` | WARNING |
+| Ingestion | `ingestion.batch_committed`, `batch_previewed`: historical service | INFO |
+| Transactions | `transaction.started`; `committed`/`rolled_back` (INFO, cancellation DEBUG); `rollback_failed` (WARNING): DB-API owner | see list |
+| ML | `ml.dataset_ready`, `training_*`, `evaluation_finished`, `metric_gate_passed`, `artifact_*`: orchestration and artifact adapter | INFO; `ml.split_ready` DEBUG |
+| Migrations | `migration.mode_selected`, `step_rendered`, `step_pending`: Alembic orchestration and callback | DEBUG |
+
+Logger names: the API uses a per-request generated `request_id`; commands use
+their basename (`ml.` prefix for ML commands, `ingestion`, `roster_status`,
+`historical_contracts`, `openapi`, `alembic`). Commands create an `invocation_id`
+before acquiring external resources; ingestion adds source, stage and the durable
+`run_id` through an immutable context, with no global request/job registry. Pure
+ML transformations without an injected context stay silent. Alembic keeps SQL
+stdout and exit behavior (255 for framework errors, 1 with `--raiseerr`).
+
+Request summaries keep final status/outcome and monotonic duration, including
+failure after streaming headers. Access summaries and exception diagnostics are
+separate records; Uvicorn's extra access stream is disabled.
+
+Application Insights: when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set, the
+API lifespan hook (and `run_all`, as service `tradevalue-ingestion`, flushing
+before exit) exports the same allowlisted fields through the Azure Monitor
+exporter. Application records become traces; records with exceptions become
+exception items with safe frames only; each HTTP request becomes a request item
+named by method and route template. Requests below `LOG_LEVEL` are not exported,
+dependency records only at WARNING or above. There is no auto-instrumentation and
+no offline retry storage.
+
+Browser logging lives in the frontend: one bootstrap-owned logger, `VITE_LOG_LEVEL`
+(default INFO), JSON console output, a 20-records-per-severity-per-60-seconds
+rate limit, and the same allowlist. Builds with `VITE_APPINSIGHTS_CONNECTION_STRING`
+also send records and route-pattern page views to Application Insights.
 
 ## Tests
 
