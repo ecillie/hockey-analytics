@@ -15,8 +15,8 @@ coverage/
 ml/models/*.joblib
 ml/evaluation/outputs/
 
-/backend/data/line data/
-/backend/data/team data/
+/backend/data/*
+!/backend/data/README.md
 
 frontend/node_modules/
 frontend/dist/
