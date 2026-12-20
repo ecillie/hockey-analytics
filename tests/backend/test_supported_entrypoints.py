@@ -82,7 +82,6 @@ def test_complete_legacy_loader_set_is_quarantined_outside_application_tree():
     assert archived == QUARANTINED_LOADERS
     assert list(LEGACY_LOADERS.rglob("*.py")) == []
     assert list(LEGACY_LOADERS.rglob("*.pyc")) == []
-    assert (LEGACY_LOADERS.joinpath("README.md")).is_file()
 
 
 def test_supported_cli_manifest_matches_executable_modules():

@@ -1,61 +1,49 @@
 # TradeValue database
 
-The PostgreSQL schema is managed by Alembic. `schema.sql` is the frozen input to
-the initial migration and must not be edited; future changes belong in new
-files under `backend/migrations/versions`. The schema keeps
-player identity, performance statistics, and contracts independent. Application
-queries or ML dataset builders should join those timelines by player and season;
-statistics ingestion must not depend on a player having a contract row.
+PostgreSQL schema managed by Alembic. `schema.sql` is the frozen input to the
+initial migration and must not be edited; changes go in new files under
+`backend/migrations/versions`. Player identity, statistics, and contracts stay
+independent: join them by player and season, and never require a contract row
+for statistics ingestion.
 
-Conventions:
+Setup, commands, and environment: see [AGENTS.md](../../AGENTS.md). Backend
+behavior: [backend/README.md](../README.md). Deployment: [infra/README.md](../../infra/README.md).
 
-- NHL seasons are identified by their starting year (`2025` means 2025-26).
-- Money is stored as integer cents.
-- Percentages are ratios (`0.10` means 10%).
-- NHL game types use `1` for preseason, `2` for regular season, and `3` for
-  playoffs.
-- Source-specific external IDs go in `player_external_ids`; names are never a
-  durable ingestion key.
-- Raw source payloads and hashes go in `source_records` so imports are auditable
-  and replayable.
-- `created_at` and `updated_at` are UTC-aware timestamps. The application or a
-  migration is responsible for updating `updated_at`.
+## Conventions
 
-## Initial setup
+- Seasons use their starting year (`2025` means 2025-26).
+- Money is integer cents; percentages are ratios (`0.10` is 10%).
+- Game types: `1` preseason, `2` regular season, `3` playoffs.
+- Source IDs go in `player_external_ids`; names are never an ingestion key.
+- Raw payloads and hashes go in `source_records`.
+- `created_at` and `updated_at` are UTC-aware; the application or migration
+  updates `updated_at`.
 
-From the repository root, install the backend dependencies and create your local
-environment file:
+## Environment
 
-```bash
-uv sync --locked --all-groups
-cp backend/.env.example backend/.env
-```
+`ENV` is required (`dev`, `nonprod`, `prod`). Dev uses the local `DB_*` settings
+or a URL. Nonprod and prod take `DATABASE_URL`, or the scoped
+`NONPROD_DATABASE_URL` / `PROD_DATABASE_URL`, which win over the shared variable.
+Copy `backend/.env.example` to `backend/.env`, then edit `backend/.env` with the
+PostgreSQL credentials for the database you intend to populate. The application never creates or
+migrates tables at startup.
 
-Edit `backend/.env` with the PostgreSQL credentials for the database you intend
-to populate. The real `.env` file is ignored by Git; `.env.example` documents the
-required settings without storing secrets.
+## Migration rules
 
-`ENV` is required and must be `dev`, `nonprod`, or `prod`. In development, use
-the local `DB_*` settings or a URL. Nonprod and prod share the deployed connection
-strategy: provide `DATABASE_URL` in each environment, or use the explicitly
-scoped `NONPROD_DATABASE_URL` and `PROD_DATABASE_URL` variables. Scoped URLs take
-precedence over the shared variable, preventing a local file containing several
-URLs from selecting the wrong database.
+- History stays linear. Implement both directions and validate on a disposable
+  PostgreSQL database.
+- Never edit an applied revision; correct it with a new forward revision.
+- Keep migrations backward-compatible with the deployed API (expand/contract for
+  renames and removals).
+- Review the `schema.snapshot.json` diff before committing. It is generated from
+  PostgreSQL catalogs and replaces Alembic autogenerate drift checks.
+- Owner-approved exception, 2026-11-01: revision `20260910_0001` may receive the
+  reviewed Python-only fixes for import-pure path metadata, typed checksum
+  validation and primary-preserving cursor cleanup. Its frozen schema SQL,
+  checksum and revision identifiers must not change, and the permission covers no
+  other applied revision.
 
-Apply all migrations from the repository root:
-
-```bash
-uv run python -m alembic -c backend/alembic.ini upgrade head
-uv run python backend/database/schema_snapshot.py
-```
-
-The application does not create or migrate tables during startup.
-
-## Migration development
-
-Migration history must remain linear. Create a revision from the repository
-root, implement both directions, and validate it on a disposable PostgreSQL
-database:
+Workflow from the repository root:
 
 ```bash
 uv run python -m alembic -c backend/alembic.ini revision -m "describe the change"
@@ -67,81 +55,37 @@ uv run python -m alembic -c backend/alembic.ini upgrade head
 uv run python backend/database/schema_snapshot.py
 ```
 
-Review the `schema.snapshot.json` diff before committing it. The snapshot is
-generated from PostgreSQL catalogs and covers tables, columns, defaults,
-identity properties, constraints, indexes, and enums. This replaces Alembic
-autogeneration drift checks because the application intentionally uses reviewed
-SQL rather than complete ORM metadata.
-
-Migrations should be backward-compatible with the currently deployed API. Use
-expand/contract changes for renamed or removed objects and correct a released
-migration with a new forward revision—never edit an applied revision. CI proves
-that an empty database upgrades to head, a second upgrade is a no-op, the entire
-history can round-trip on disposable PostgreSQL, and the resulting catalog
-matches the committed snapshot. CI also publishes the offline upgrade SQL and
-actual catalog snapshots as migration diagnostics.
-
-Owner-approved exception, 2026-11-01: revision `20260910_0001` may receive the
-reviewed Python-only fixes for import-pure path metadata, typed checksum
-validation and primary-preserving cursor cleanup. Its frozen schema SQL,
-checksum and revision identifiers must remain unchanged. This permission does
-not extend to other applied revisions or to schema/data changes.
+CI checks that an empty database upgrades to head, a second upgrade is a no-op,
+history round-trips, and the catalog matches the snapshot.
 
 ## Adopting an existing database
 
-An existing database created from the original `schema.sql` has no
-`alembic_version` row. Back it up first, then verify that
-its catalog exactly matches the baseline before stamping it:
+A database created from the original `schema.sql` has no `alembic_version` row.
+Back it up, confirm its catalog matches the baseline, then stamp:
 
 ```bash
-DATABASE_URL="$AZURE_DATABASE_URL" \
-  uv run python backend/database/schema_snapshot.py
-DATABASE_URL="$AZURE_DATABASE_URL" \
-  uv run python -m alembic -c backend/alembic.ini stamp 20260910_0001
-DATABASE_URL="$AZURE_DATABASE_URL" \
-  uv run python -m alembic -c backend/alembic.ini current --check-heads
+DATABASE_URL="$AZURE_DATABASE_URL" uv run python backend/database/schema_snapshot.py
+DATABASE_URL="$AZURE_DATABASE_URL" uv run python -m alembic -c backend/alembic.ini stamp 20260910_0001
+DATABASE_URL="$AZURE_DATABASE_URL" uv run python -m alembic -c backend/alembic.ini current --check-heads
 ```
 
-Do not stamp a database when the snapshot comparison fails. Investigate and
-reconcile the drift first. The release workflow also runs a preflight that
-refuses to migrate application tables without an Alembic revision, preventing
-an accidental attempt to replay the baseline over an existing schema.
+Do not stamp when the snapshot comparison fails; reconcile the drift first. The
+release workflow preflight refuses to migrate application tables that have no
+Alembic revision.
 
 ## Roster status
 
-The initial migration creates `players.roster_status` with these values:
+`players.roster_status` is `ACTIVE`, `MINORS`, `LTIR`, or `UNKNOWN`. NHL matching
+is by NHL player ID only; AHL matching uses a stored AHL ID, then a unique
+normalized name plus exact DOB. LTIR is a manual `ltir_overrides` row and always
+wins (null `end_date` is open-ended; close or delete it when it no longer applies).
+Absence from a roster never makes a player `MINORS`. Incomplete feeds preserve
+existing statuses that depend on the missing evidence and exit with code `2`.
 
-- `ACTIVE`: positively found on a current NHL roster.
-- `MINORS`: positively found on a current AHL roster and the NHL roster fetch
-  completed successfully.
-- `LTIR`: covered by a currently active manual `ltir_overrides` row.
-- `UNKNOWN`: complete NHL and AHL fetches found no roster evidence.
-
-LTIR overrides always take precedence. An open-ended override uses a null
-`end_date`. Close or delete the override when it no longer applies.
-
-The sync uses the free NHL current-roster API and the public AHL HockeyTech
-LeagueStat JSON feed. NHL matching is exclusively by NHL player ID. AHL matching
-first uses a stored AHL external ID, then falls back to a unique normalized-name
-plus exact-DOB match. Successful fallback matches are saved in
-`player_external_ids` for subsequent ID-based syncs.
-
-From `backend/`, run:
+From `backend/`:
 
 ```bash
 uv run python -m app.ScriptingFiles.FullDataScript.populate_roster_status
 ```
 
-`AHL_SEASON_ID` can override the AHL feed's current season when its automatic
-selection is between seasons.
-
-Limitations of the free-only approach:
-
-- LTIR is manual because neither free feed provides reliable LTIR accounting.
-- AHL IDs are not NHL IDs. Players without a stored AHL mapping require both a
-  unique name and exact DOB; ambiguous or incomplete identities remain unknown.
-- Only positively identified AHL players become `MINORS`. Absence from an NHL
-  roster is never sufficient.
-- If either feed is incomplete, existing statuses that depend on the missing
-  negative evidence are preserved. The command returns exit code `2` so a
-  scheduler can alert without corrupting roster state.
+`AHL_SEASON_ID` overrides the AHL feed's automatic season selection.
