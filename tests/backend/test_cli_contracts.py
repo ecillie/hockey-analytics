@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from pathlib import Path
 import pytest
@@ -133,19 +134,34 @@ class TestCommandBoundaries:
         assert "usage:" in captured.out
         assert captured.err == ""
 
-    @pytest.fixture
-    def help_process(self, command):
-        invocation = ["-m", command.module.__name__]
-        if command.module.__name__.startswith("backend."):
-            invocation = [command.module.__file__]
-        return subprocess.run(
+    @classmethod
+    def start_help(cls, pool, module):
+        invocation = ["-m", module.__name__]
+        if module.__name__.startswith("backend."):
+            invocation = [module.__file__]
+        return pool.submit(
+            subprocess.run,
             [sys.executable, *invocation, "--help"],
             env={**os.environ, "ENV": "", "TRADEVALUE_ENV_FILE": os.devnull},
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=60,
             check=False,
         )
+
+    @pytest.fixture(scope="class")
+    def help_processes(self):
+        with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+            modules = [
+                command.module
+                for command in (case.values[0] for case in self.cases)
+                if isinstance(command, CommandCase)
+            ]
+            yield {module.__name__: self.start_help(pool, module) for module in modules}
+
+    @pytest.fixture
+    def help_process(self, help_processes, command):
+        return help_processes[command.module.__name__].result()
 
     def test_executable_guard_supports_help_without_configuration(self, help_process):
         assert help_process.returncode == 0, help_process.stderr
