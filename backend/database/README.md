@@ -1,8 +1,12 @@
 # TradeValue database
 
-PostgreSQL schema managed by Alembic. `schema.sql` is the frozen input to the
-initial migration and must not be edited; changes go in new files under
-`backend/migrations/versions`. Player identity, statistics, and contracts stay
+PostgreSQL schema managed by Alembic. History is one baseline revision,
+`20261220_0001` (`backend/migrations/versions/20261220_0001_baseline.py`),
+generated from the SQLAlchemy models, which are the source of the schema. Changes
+go in new revisions under `backend/migrations/versions`. The old `schema.sql`,
+`schema.snapshot.json` and the `schema_snapshot` command were removed with the
+rebaseline; the old schema SQL survives only as a test fixture in
+`tests/backend/fixtures/legacy_schema/`. Player identity, statistics, and contracts stay
 independent: join them by player and season, and never require a contract row
 for statistics ingestion.
 
@@ -35,13 +39,9 @@ migrates tables at startup.
 - Never edit an applied revision; correct it with a new forward revision.
 - Keep migrations backward-compatible with the deployed API (expand/contract for
   renames and removals).
-- Review the `schema.snapshot.json` diff before committing. It is generated from
-  PostgreSQL catalogs and replaces Alembic autogenerate drift checks.
-- Owner-approved exception, 2026-11-01: revision `20260910_0001` may receive the
-  reviewed Python-only fixes for import-pure path metadata, typed checksum
-  validation and primary-preserving cursor cleanup. Its frozen schema SQL,
-  checksum and revision identifiers must not change, and the permission covers no
-  other applied revision.
+- The rebaseline (#267) replaced the original revisions with the baseline and is
+  the one owner-approved exception to the rule above. It does not permit editing
+  any later applied revision. New seasons arrive through a yearly data revision.
 
 Workflow from the repository root:
 
@@ -49,28 +49,52 @@ Workflow from the repository root:
 uv run python -m alembic -c backend/alembic.ini revision -m "describe the change"
 uv run python backend/database/verify_migrations.py
 uv run python -m alembic -c backend/alembic.ini upgrade head
-uv run python backend/database/schema_snapshot.py --update
 uv run python -m alembic -c backend/alembic.ini downgrade -1
 uv run python -m alembic -c backend/alembic.ini upgrade head
-uv run python backend/database/schema_snapshot.py
 ```
 
 CI checks that an empty database upgrades to head, a second upgrade is a no-op,
-history round-trips, and the catalog matches the snapshot.
+history round-trips, and the migrated schema matches the models.
 
-## Adopting an existing database
+## Catalog diff and baseline stamp
 
-A database created from the original `schema.sql` has no `alembic_version` row.
-Back it up, confirm its catalog matches the baseline, then stamp:
+`catalog_diff` builds a scratch database from the baseline revision and compares
+it with a target: tables, columns, types, defaults, indexes, constraints (CHECK
+definitions included), enum labels, and the `data_sources` and `seasons` rows.
+It only reads the target.
 
 ```bash
-DATABASE_URL="$AZURE_DATABASE_URL" uv run python backend/database/schema_snapshot.py
-DATABASE_URL="$AZURE_DATABASE_URL" uv run python -m alembic -c backend/alembic.ini stamp 20260910_0001
-DATABASE_URL="$AZURE_DATABASE_URL" uv run python -m alembic -c backend/alembic.ini current --check-heads
+uv run python backend/database/catalog_diff.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
 ```
 
-Do not stamp when the snapshot comparison fails; reconcile the drift first. The
-release workflow preflight refuses to migrate application tables that have no
+`--scratch-url` is required and must be a separate disposable database whose
+name starts with `tradevalue_test`; `--target-url` defaults to the standard
+database settings. Exit `0` means no differences, `1` a difference (each is
+printed), `2` invalid arguments.
+
+`stamp_baseline` takes the same flags plus `--dry-run`. It runs the catalog diff
+and, only when there is no difference, stamps the target to `20261220_0001`.
+`--dry-run` diffs and reports what it would stamp without stamping. Exit `0`
+means stamped (or a clean dry run), `1` a difference or refusal (including a
+database that already has an `alembic_version` row), `2` invalid arguments.
+
+## Owner runbook: stamping nonprod and prod
+
+Run once per hosted database, after a backup, from the repository root (#268).
+A database created from the old revisions has no matching revision row to
+migrate from; it is stamped, not migrated.
+
+```bash
+uv run python backend/database/catalog_diff.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
+uv run python backend/database/stamp_baseline.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
+DATABASE_URL="$TARGET_URL" uv run python -m alembic -c backend/alembic.ini current
+```
+
+1. Diff. Do not continue while it reports a difference; reconcile the drift first.
+2. Stamp (`--dry-run` first if you want to see the result).
+3. `alembic current` must show `20261220_0001 (head)`.
+
+The release workflow preflight refuses to migrate application tables that have no
 Alembic revision.
 
 ## Roster status
