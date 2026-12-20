@@ -70,10 +70,42 @@ jobs:
           fi
           echo "selective=$selective" >> "$GITHUB_OUTPUT"
 
+  # Release, Hotfix and Prod runs skip the test jobs when an earlier Dev push
+  # run already passed on the same git tree. Dev never reuses, and any lookup
+  # error means no reuse.
+  reuse:
+    name: Look up passing Dev run
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    outputs:
+      reuse: ${{ steps.lookup.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find a passing Dev run for this tree
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          STAGE: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+        run: |
+          set -uo pipefail
+          echo "reuse=false" >> "$GITHUB_OUTPUT"
+          case "$STAGE" in
+            Release-* | Hotfix-* | Prod) ;;
+            *) echo "Stage $STAGE never reuses a Dev result."; exit 0 ;;
+          esac
+          git fetch --no-tags origin Dev:refs/remotes/origin/Dev || { echo "Cannot fetch Dev."; exit 0; }
+          result=$(bash scripts/find-reusable-ci.sh HEAD)
+          echo "$result"
+          if [[ "$result" == reuse\ * ]]; then echo "reuse=true" >> "$GITHUB_OUTPUT"; fi
+
   ml-gate:
     name: ML correctness and evaluation gate
-    needs: [changes]
-    if: ${{ needs.changes.outputs.ml == 'true' }}
+    needs: [changes, reuse]
+    if: ${{ needs.changes.outputs.ml == 'true' && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -91,8 +123,8 @@ jobs:
 
   backend:
     name: Backend tests
-    needs: [changes]
-    if: ${{ needs.changes.outputs.backend == 'true' }}
+    needs: [changes, reuse]
+    if: ${{ needs.changes.outputs.backend == 'true' && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -287,8 +319,8 @@ jobs:
 
   frontend:
     name: Frontend tests and build
-    needs: [changes]
-    if: ${{ needs.changes.outputs.frontend == 'true' }}
+    needs: [changes, reuse]
+    if: ${{ needs.changes.outputs.frontend == 'true' && needs.reuse.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
