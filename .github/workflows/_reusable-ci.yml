@@ -210,15 +210,17 @@ jobs:
         run: uv run pytest --no-cov -q tests/backend/test_ingestion.py
       - name: Run isolated Python unit tests
         run: |
-          testmon=()
-          if [ "$SELECTIVE" = true ]; then testmon=(--testmon-forceselect --testmon-nocollect); fi
-          env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run pytest --no-cov -m unit -q tests/backend "${testmon[@]}"
+          if [ "$SELECTIVE" = true ]; then
+            env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run pytest --no-cov -m unit -q tests/backend --testmon-forceselect --testmon-nocollect
+          else
+            env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run pytest -m unit -q tests/backend -o addopts="--strict-markers --cov=app --cov=backend --cov=backend/database --cov=backend/migrations --cov=backend/migrations/versions --cov-branch --cov-fail-under=0"
+          fi
       - name: Run backend tests with coverage
         if: ${{ needs.changes.outputs.selective != 'true' }}
-        run: uv run pytest -q tests/backend -o addopts="--strict-markers --cov=app --cov=backend --cov=backend/database --cov=backend/migrations --cov=backend/migrations/versions --cov-branch --cov-report=term-missing --cov-report=html:coverage/python/html --cov-report=xml:coverage/python/coverage.xml --cov-report=lcov:coverage/python/lcov.info --cov-fail-under=58.80"
+        run: uv run pytest -q tests/backend -m "not unit" -o addopts="--strict-markers --cov-append --cov=app --cov=backend --cov=backend/database --cov=backend/migrations --cov=backend/migrations/versions --cov-branch --cov-report=term-missing --cov-report=html:coverage/python/html --cov-report=xml:coverage/python/coverage.xml --cov-report=lcov:coverage/python/lcov.info --cov-fail-under=58.80"
       - name: Run affected backend tests
         if: ${{ needs.changes.outputs.selective == 'true' }}
-        run: uv run pytest --no-cov -q tests/backend --testmon-nocollect
+        run: uv run pytest --no-cov -q tests/backend -m "not unit" --testmon-nocollect
       - name: Enforce complete service-layer coverage
         if: ${{ needs.changes.outputs.selective != 'true' }}
         run: uv run python -m coverage report --include='backend/src/app/api/service.py,backend/src/app/api/repository.py,backend/src/app/api/policy.py,backend/src/app/api/util.py,backend/src/app/api/errors.py,backend/src/app/shared/calendar.py' --fail-under=100
