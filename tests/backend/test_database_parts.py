@@ -659,10 +659,6 @@ KEY_ORDERINGS = [
 class TestSettingsIgnoreInputOrder:
     """PH-16: mapping key order is not part of the settings' identity."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: part_inputs follows input key order",
-    )
     @pytest.mark.parametrize(("first", "second"), KEY_ORDERINGS)
     def test_key_order_does_not_change_equality_or_hash_with_password(
         self, first, second
@@ -676,10 +672,6 @@ class TestSettingsIgnoreInputOrder:
     # tuple still follows input order, or fixing __eq__ but not __hash__ (the
     # hash assertion), or comparing only the URL and ignoring the other fields.
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: part_inputs follows input key order",
-    )
     def test_key_order_does_not_change_equality_or_hash_without_password(self):
         without_password = {k: v for k, v in FULL_VALUES.items() if k != "DB_PASSWORD"}
         keys = tuple(without_password)
@@ -713,10 +705,6 @@ class TestNonStringPartsReachValidation:
     # Rejects: nothing new today; characterizes the str form the int form must
     # match, so a regression there is not blamed on the non-str handling.
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
-    )
     def test_int_port_lands_in_the_url(self):
         settings = direct_settings(DEV | {"DB_PORT": 6543})
         assert settings.database_url.get_secret_value() == (
@@ -726,10 +714,6 @@ class TestNonStringPartsReachValidation:
     # Rejects: the filter that drops the int and falls back to port 5432, or an
     # implementation that keeps the int but formats it into a different port.
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
-    )
     def test_secret_password_lands_in_the_url(self):
         settings = direct_settings(DEV | {"DB_PASSWORD": SecretStr("zz")})
         assert settings.database_url.get_secret_value() == (
@@ -739,10 +723,6 @@ class TestNonStringPartsReachValidation:
     # Rejects: dropping the SecretStr (URL without credentials), or coercing it
     # with str() so the URL carries the masked text "**********".
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
-    )
     def test_secret_password_is_not_held_as_a_plain_string(self):
         settings = direct_settings(DEV | {"DB_PASSWORD": SecretStr(PASSWORD)})
         assert settings.database_url.get_secret_value() == (
@@ -753,10 +733,6 @@ class TestNonStringPartsReachValidation:
     # Rejects: storing the unwrapped password as a plain str in the settings state
     # to make the URL work; the first assertion rules out simply dropping it.
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
-    )
     def test_non_string_password_names_db_password(self):
         error = rejected_direct(DEV | {"DB_PASSWORD": 12345})
         assert error.field == "DB_PASSWORD"
@@ -765,10 +741,6 @@ class TestNonStringPartsReachValidation:
     # Rejects: the silent drop (no error, URL without credentials), or coercing
     # 12345 to "12345" so a bad value silently becomes a password.
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
-    )
     def test_non_string_user_names_db_user_without_claiming_it_is_missing(self):
         error = rejected_direct({"ENV": "dev", "DB_USER": 5, "DB_NAME": "d"})
         assert error.field == "DB_USER"

@@ -212,11 +212,16 @@ class DatabaseSettings(SettingsModel):
         if cls.url_supplied(values):
             return values
         parts = tuple(
-            (key, SecretStr(value) if key == "DB_PASSWORD" else value)
-            for key, value in values.items()
-            if key in DATABASE_PART_KEYS and isinstance(value, str)
+            (key, cls.guard_secret(key, values[key]))
+            for key in sorted(DATABASE_PART_KEYS & values.keys())
         )
         return {**values, "part_inputs": parts}
+
+    @classmethod
+    def guard_secret(cls, key: str, value: object) -> object:
+        if key == "DB_PASSWORD" and isinstance(value, str):
+            return SecretStr(value)
+        return value
 
     @classmethod
     def url_supplied(cls, values: dict[str, object]) -> bool:
