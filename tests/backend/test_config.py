@@ -524,30 +524,9 @@ class TestCleanupTimeoutVariable:
     @pytest.mark.parametrize(
         "text",
         [
-            pytest.param(
-                "inf",
-                id="infinity",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="awaiting implementation: the cleanup timeout must be finite",
-                ),
-            ),
-            pytest.param(
-                "+inf",
-                id="signed-infinity",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="awaiting implementation: the cleanup timeout must be finite",
-                ),
-            ),
-            pytest.param(
-                "1e999",
-                id="overflowing-exponent",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="awaiting implementation: the cleanup timeout must be finite",
-                ),
-            ),
+            pytest.param("inf", id="infinity"),
+            pytest.param("+inf", id="signed-infinity"),
+            pytest.param("1e999", id="overflowing-exponent"),
             pytest.param("-inf", id="negative-infinity"),
             pytest.param("nan", id="not-a-number"),
         ],

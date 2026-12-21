@@ -137,7 +137,10 @@ class DatabaseSettings(SettingsModel):
         default=300, ge=1, validation_alias="DB_POOL_RECYCLE_SECONDS"
     )
     cleanup_timeout_seconds: float = Field(
-        default=10.0, gt=0, validation_alias="DB_CLEANUP_TIMEOUT_SECONDS"
+        default=10.0,
+        gt=0,
+        allow_inf_nan=False,
+        validation_alias="DB_CLEANUP_TIMEOUT_SECONDS",
     )
 
     @field_validator("environment", mode="before")
