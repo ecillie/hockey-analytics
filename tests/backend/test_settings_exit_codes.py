@@ -30,6 +30,10 @@ class TestInvalidLogLevel:
                 "app.ScriptingFiles.FullDataScript.populate_roster_status", ()
             ),
             pytest.param("app.ScriptingFiles.FullDataScript.capspace", ()),
+            pytest.param(
+                "app.ScriptingFiles.FullDataScript.fetch_data",
+                ("--destination", "unused-destination"),
+            ),
             pytest.param("app.ScriptingFiles.FullDataScript.run_all", ()),
         ),
     )
