@@ -9,10 +9,10 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 from starlette.types import ASGIApp, Message
 
-from app.config import DatabaseSettings
+from app.util.config import DatabaseSettings
 from app.database import DatabaseResources
-from app.shared.tests.resources import ResourceProbe
-from app.shared.observability.tests.requests import CapturedRecords
+from app.util.tests.resources import ResourceProbe
+from app.util.observability.tests.requests import CapturedRecords
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

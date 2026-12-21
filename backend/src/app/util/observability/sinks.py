@@ -4,9 +4,9 @@ from dataclasses import dataclass
 import logging
 from typing import Protocol, runtime_checkable
 
-from app.shared.observability.domain import LogFormat, LogLevel, LoggingSettings
-from app.shared.observability.formatting import SafeFormatter, render_failure_diagnostic
-from app.shared.observability.policy import (
+from app.util.observability.domain import LogFormat, LogLevel, LoggingSettings
+from app.util.observability.formatting import SafeFormatter, render_failure_diagnostic
+from app.util.observability.policy import (
     EnvironmentLoggingFilter,
     find_record_limits_violation,
 )

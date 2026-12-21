@@ -6,9 +6,9 @@ from pathlib import Path
 from threading import Barrier, Lock
 import asyncio
 import pytest
-from app.config import AppEnvironment, DatabaseSettings
-from app.shared.tests.fakes import StageOutcome
-from app.shared.tests.resources import ResourceFailureScenario, ResourceProbe
+from app.util.config import AppEnvironment, DatabaseSettings
+from app.util.tests.fakes import StageOutcome
+from app.util.tests.resources import ResourceFailureScenario, ResourceProbe
 from app.ScriptingFiles.FullDataScript.contracts.tests import (
     postgres as contract_postgres,
 )

@@ -13,11 +13,11 @@ from urllib.parse import urlsplit
 from azure.identity import DefaultAzureCredential
 from azure.storage.blob import ContainerClient
 
-from app.config import ConfigurationError, load_environment
-from app.shared.cli import ExitCode
-from app.shared.observability.domain import CommandOutcome, read_logging_settings
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.config import ConfigurationError, load_environment
+from app.util.cli import ExitCode
+from app.util.observability.domain import CommandOutcome, read_logging_settings
+from app.util.observability.errors import LoggingSettingsError
+from app.util.observability.services import (
     configure_command_exceptions,
     configure_logging,
     finish_command,

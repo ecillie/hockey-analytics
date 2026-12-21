@@ -14,16 +14,16 @@ from backend.database.migrations.domain import MigrationOptions
 from backend.database.migrations.util import classify_migration_failure
 
 from app.db.models import Base
-from app.shared.cli import ExitCode
-from app.shared.cleanup import complete_cleanup
-from app.shared.environment import migration_database_url
-from app.shared.observability.domain import (
+from app.util.cli import ExitCode
+from app.util.cleanup import complete_cleanup
+from app.util.environment import migration_database_url
+from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
     read_logging_settings,
 )
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.observability.errors import LoggingSettingsError
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,

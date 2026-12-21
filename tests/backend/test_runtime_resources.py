@@ -12,7 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm import Session
 from app.api.repository import SqlApiRepository
-from app.config import (
+from app.util.config import (
     AppEnvironment,
     DatabaseSettings,
     ConfigurationError,
@@ -23,7 +23,7 @@ from app.config import (
 from app import database
 from app.database import DatabaseResources
 from app.main import create_app
-from app.shared.tests.resources import (
+from app.util.tests.resources import (
     ResourceScenario,
     ConfigurationScenario,
     EnvironmentObservation,
@@ -32,7 +32,7 @@ from app.shared.tests.resources import (
     ResourceFailureScenario,
     ResourceProbe,
 )
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 
 
 class TestApplicationResources:
@@ -93,7 +93,7 @@ class TestImportIsolation:
         from unittest.mock import patch
         before = dict(os.environ)
         with patch("dotenv.main.DotEnv.dict", side_effect=AssertionError("dotenv read")), patch("sqlalchemy.create_engine", side_effect=AssertionError("engine constructed")), patch("psycopg2.connect", side_effect=AssertionError("connection opened")):
-            import app.config
+            import app.util.config
             import app.database
             import app.api.service
             import app.ScriptingFiles.FullDataScript.capspace

@@ -8,11 +8,11 @@ from typing import Literal
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.shared.cleanup import retain_cleanup_failure
-from app.shared.observability.domain import LoggingSettings
-from app.shared.observability.formatting import collect_exceptions
-from app.shared.observability.schemas import LifecycleEvent, LifecycleReport
-from app.shared.observability.util import is_expected_cancellation
+from app.util.cleanup import retain_cleanup_failure
+from app.util.observability.domain import LoggingSettings
+from app.util.observability.formatting import collect_exceptions
+from app.util.observability.schemas import LifecycleEvent, LifecycleReport
+from app.util.observability.util import is_expected_cancellation
 
 
 logger = logging.getLogger(__name__)

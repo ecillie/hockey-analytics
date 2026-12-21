@@ -7,13 +7,13 @@ from io import BytesIO
 from urllib.error import HTTPError
 from urllib.response import addinfourl
 
-from app.shared.tests.fakes import (
+from app.util.tests.fakes import (
     DelayRecorder,
     ReadinessScenario,
     ScriptedRequest,
     StageOutcome,
 )
-from app.shared.tests.resources import HttpErrorScenario
+from app.util.tests.resources import HttpErrorScenario
 from backend.database import container_smoke
 
 

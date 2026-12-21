@@ -17,15 +17,15 @@ import logging
 from collections.abc import Sequence
 from importlib.resources import as_file, files
 
-from app.shared.cli import ExitCode
+from app.util.cli import ExitCode
 import os
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
     read_logging_settings,
 )
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.observability.errors import LoggingSettingsError
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,

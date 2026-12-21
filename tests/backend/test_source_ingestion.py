@@ -3,7 +3,7 @@
 from dataclasses import replace
 import asyncio
 import requests
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 from copy import deepcopy
 from pydantic import TypeAdapter, ValidationError
 from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (

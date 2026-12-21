@@ -1,7 +1,7 @@
 """Controlled failure stages without copying arbitrary exception messages."""
 
 from alembic.util import CommandError
-from app.config import ConfigurationError
+from app.util.config import ConfigurationError
 
 
 def classify_migration_failure(error: Exception) -> str:

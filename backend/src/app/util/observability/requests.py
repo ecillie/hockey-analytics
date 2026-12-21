@@ -9,18 +9,18 @@ from uuid import uuid4
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     LogLevel,
     RequestContext,
     RequestFailure,
     RequestOutcome,
 )
-from app.shared.observability.telemetry import (
+from app.util.observability.telemetry import (
     RequestTelemetry,
     activate_request_span,
     finish_request_span,
 )
-from app.shared.observability.util import (
+from app.util.observability.util import (
     build_request_fields,
     get_request_context as get_request_context,
 )

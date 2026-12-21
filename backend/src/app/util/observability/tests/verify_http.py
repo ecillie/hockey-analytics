@@ -14,9 +14,9 @@ import httpx
 from pydantic import StringConstraints, TypeAdapter
 from app.api.schemas import ErrorResponse, HealthResponse, SeasonInfo
 
-from app.shared.cli import ExitCode
-from app.shared.observability.domain import read_logging_settings
-from app.shared.observability.services import configure_logging
+from app.util.cli import ExitCode
+from app.util.observability.domain import read_logging_settings
+from app.util.observability.services import configure_logging
 
 
 logger = logging.getLogger(__name__)

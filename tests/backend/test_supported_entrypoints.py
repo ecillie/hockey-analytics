@@ -1,6 +1,6 @@
 """Smoke tests for every supported backend and ingestion entrypoint."""
 
-from app.shared.tests.entrypoints import (
+from app.util.tests.entrypoints import (
     ROOT,
     BACKEND,
     APP,
@@ -18,18 +18,18 @@ import py_compile
 import pytest
 import importlib.util
 from pathlib import Path
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 
 
 class TestInspectionHelperImports:
     @pytest.fixture(
         params=[
             pytest.param(
-                "backend/src/app/shared/tests/entrypoints.py",
+                "backend/src/app/util/tests/entrypoints.py",
                 id="entrypoint-inspection",
             ),
             pytest.param(
-                "backend/src/app/shared/tests/migrations.py", id="migration-inspection"
+                "backend/src/app/util/tests/migrations.py", id="migration-inspection"
             ),
             pytest.param("tests/backend/test_openapi_contract.py", id="openapi-test"),
             pytest.param("tests/ml/test_paths.py", id="model-path-test"),

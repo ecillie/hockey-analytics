@@ -59,7 +59,7 @@ def load_environment(*, env_file: Path | None = None) -> dict[str, str]:
         else Path(
             exported.get(
                 "TRADEVALUE_ENV_FILE",
-                Path(__file__).resolve().parents[2].joinpath(".env"),
+                Path(__file__).resolve().parents[3].joinpath(".env"),
             )
         )
     )

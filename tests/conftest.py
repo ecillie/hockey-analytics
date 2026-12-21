@@ -8,7 +8,7 @@ import pytest
 import sklearn
 from sqlalchemy.engine import make_url
 
-from app.shared.tests.fakes import reject_network_access
+from app.util.tests.fakes import reject_network_access
 
 
 def pytest_report_header() -> str:

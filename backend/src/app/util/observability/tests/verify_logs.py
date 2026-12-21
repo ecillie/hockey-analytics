@@ -11,11 +11,11 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 from pydantic import TypeAdapter
 
-from app.shared.cli import ExitCode
-from app.shared.observability.domain import LogLevel, read_logging_settings
-from app.shared.observability.schemas import ExceptionSnapshots, SafeIdentifier
-from app.shared.observability.tests.verify_http import ProbeReport, RequestId
-from app.shared.observability.services import configure_logging
+from app.util.cli import ExitCode
+from app.util.observability.domain import LogLevel, read_logging_settings
+from app.util.observability.schemas import ExceptionSnapshots, SafeIdentifier
+from app.util.observability.tests.verify_http import ProbeReport, RequestId
+from app.util.observability.services import configure_logging
 
 
 logger = logging.getLogger(__name__)

@@ -1,6 +1,6 @@
 """Alembic-owned bootstrap; success returns control to the framework."""
 
-from app.shared.cli import ExitCode
+from app.util.cli import ExitCode
 from backend.database.migrations.services import main
 
 

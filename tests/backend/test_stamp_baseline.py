@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from app.shared.tests.migrations import run_command
+from app.util.tests.migrations import run_command
 from backend.database import catalog_diff, stamp_baseline
 from backend.database.catalog_diff import BASELINE_REVISION, Catalog
 from tests.backend.test_catalog_diff import (

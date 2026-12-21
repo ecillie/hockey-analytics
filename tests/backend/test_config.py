@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.config import (
+from app.util.config import (
     AppEnvironment,
     ConfigurationError,
     get_api_settings,

@@ -8,8 +8,8 @@ import textwrap
 
 import pytest
 
-from app.shared.observability.domain import LogFormat
-from app.shared.tests.fakes import ProcessFieldObservation
+from app.util.observability.domain import LogFormat
+from app.util.tests.fakes import ProcessFieldObservation
 
 
 @pytest.fixture(
@@ -155,9 +155,9 @@ class TestAlembicProgrammaticOwnership:
         from alembic.config import Config
         from alembic.util import CommandError
         from backend.database.migrations import services
-        from app.shared.tests.fakes import StageOutcome
+        from app.util.tests.fakes import StageOutcome
         from contextlib import ExitStack, closing
-        from app.shared.cli import ExitCode
+        from app.util.cli import ExitCode
 
         def main() -> int:
             with ExitStack() as resources:
