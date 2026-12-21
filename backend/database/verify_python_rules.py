@@ -95,11 +95,21 @@ def may_read_environment(path: Path) -> bool:
     return path == ENVIRONMENT_READER or "tests" in path.parts
 
 
-def reads_environment(node: ast.AST) -> bool:
+def find_os_aliases(tree: ast.AST) -> frozenset[str]:
+    return frozenset(
+        name.asname or name.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for name in node.names
+        if name.name == "os"
+    )
+
+
+def reads_environment(node: ast.AST, os_names: frozenset[str]) -> bool:
     if isinstance(node, ast.Attribute):
         return (
             isinstance(node.value, ast.Name)
-            and node.value.id == "os"
+            and node.value.id in os_names
             and node.attr in ENVIRONMENT_NAMES
         )
     if isinstance(node, ast.ImportFrom):
@@ -109,21 +119,22 @@ def reads_environment(node: ast.AST) -> bool:
     return False
 
 
-def identify_rule(node: ast.AST, path: Path) -> Rule | None:
+def identify_rule(node: ast.AST, path: Path, os_names: frozenset[str]) -> Rule | None:
     if (rule := identify_forbidden_syntax(node)) is not None:
         return rule
-    if not may_read_environment(path) and reads_environment(node):
+    if not may_read_environment(path) and reads_environment(node, os_names):
         return Rule.ENVIRON_READ
     return None
 
 
 def inspect_source(source: str, path: Path) -> tuple[Violation, ...]:
     tree = ast.parse(source, filename=str(path))
+    os_names = find_os_aliases(tree)
     return tuple(
         Violation(path=path, line=node.lineno, rule=rule)
         for node in ast.walk(tree)
         if isinstance(node, (ast.stmt, ast.expr))
-        if (rule := identify_rule(node, path)) is not None
+        if (rule := identify_rule(node, path, os_names)) is not None
     )
 
 

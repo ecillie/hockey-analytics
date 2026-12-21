@@ -221,12 +221,6 @@ class TestEnvironmentReadScope:
         assert tuple(v.rule for v in violations) == (Rule.LAMBDA,)
 
 
-AWAITING_ALIASES = pytest.mark.xfail(
-    strict=True,
-    reason="awaiting implementation: environment ban ignores os module aliases",
-)
-
-
 class TestEnvironmentReadThroughAliases:
     reported_cases = (
         # Rejects an implementation that matches only the literal name "os".
@@ -237,7 +231,6 @@ class TestEnvironmentReadThroughAliases:
                 lines=(2,),
             ),
             id="short-alias-environ",
-            marks=AWAITING_ALIASES,
         ),
         pytest.param(
             SyntaxCase(
@@ -246,7 +239,6 @@ class TestEnvironmentReadThroughAliases:
                 lines=(2,),
             ),
             id="long-alias-getenv",
-            marks=AWAITING_ALIASES,
         ),
         # Rejects an implementation that handles only environ and getenv through aliases.
         pytest.param(
@@ -256,7 +248,6 @@ class TestEnvironmentReadThroughAliases:
                 lines=(2,),
             ),
             id="alias-environb",
-            marks=AWAITING_ALIASES,
         ),
         # Rejects an implementation that collects aliases from module-level imports only.
         pytest.param(
@@ -266,7 +257,6 @@ class TestEnvironmentReadThroughAliases:
                 lines=(3,),
             ),
             id="alias-imported-inside-function",
-            marks=AWAITING_ALIASES,
         ),
         # Rejects an implementation that remembers only the first or last alias.
         pytest.param(
@@ -279,7 +269,6 @@ class TestEnvironmentReadThroughAliases:
                 lines=(3, 4),
             ),
             id="two-aliases-in-one-file",
-            marks=AWAITING_ALIASES,
         ),
         # Characterization: the name form stays caught once aliases are supported.
         pytest.param(
