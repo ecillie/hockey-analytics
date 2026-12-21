@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 import json
 import logging
-import os
 from pathlib import Path
 from typing import NotRequired, TypedDict
 from pydantic import TypeAdapter
 
 from app.util.cli import ExitCode
-from app.util.observability.domain import LogLevel, read_logging_settings
+from app.util.environment import load_logging_settings
+from app.util.observability.domain import LogLevel
 from app.util.observability.schemas import ExceptionSnapshots, SafeIdentifier
 from app.util.observability.tests.verify_http import ProbeReport, RequestId
 from app.util.observability.services import configure_logging
@@ -159,7 +159,7 @@ def verify_mode(
 
 def main(argv: Sequence[str] | None = None) -> int:
     options = ProbeOptions(**vars(build_parser().parse_args(argv)))
-    configure_logging(read_logging_settings(os.environ))
+    configure_logging(load_logging_settings())
     try:
         reports = TypeAdapter(list[ProbeReport]).validate_json(
             options.results.read_text(encoding="utf-8"), strict=True

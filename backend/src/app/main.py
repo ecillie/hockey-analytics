@@ -19,16 +19,16 @@ from app.util.config import (
     ApiSettings,
     DatabaseSettings,
     DatabaseEnvironment,
-    get_api_settings,
-    get_database_settings,
-    load_environment,
-)
-from app.database import DatabaseResources, create_database_resources
-from app.util.observability.domain import (
     LoggingSettings,
     TelemetrySettings,
-    read_logging_settings,
-    read_telemetry_settings,
+)
+from app.database import DatabaseResources, create_database_resources
+from app.util.environment import (
+    load_api_settings,
+    load_database_settings,
+    load_logging_settings,
+    load_telemetry_settings,
+    snapshot_environment,
 )
 from app.util.observability.services import (
     configure_api_host_logging,
@@ -123,7 +123,7 @@ def create_app(
             if telemetry is not None:
                 application.state.request_telemetry.tracer = telemetry.tracer
         selected_database = (
-            get_database_settings(dict(database_settings.values))
+            load_database_settings(dict(database_settings.values))
             if isinstance(database_settings, DatabaseEnvironment)
             else database_settings
         )
@@ -194,11 +194,11 @@ def create_app(
 
 
 def create_runtime_app() -> FastAPI:
-    values = load_environment()
-    logging_settings = read_logging_settings(values)
+    values = snapshot_environment()
+    logging_settings = load_logging_settings(values)
     return create_app(
-        get_api_settings(values),
+        load_api_settings(values),
         database_settings=DatabaseEnvironment(values=tuple(values.items())),
         logging_settings=logging_settings,
-        telemetry_settings=read_telemetry_settings(values),
+        telemetry_settings=load_telemetry_settings(values),
     )

@@ -48,6 +48,7 @@ class TestOpenApiLogging:
     script = textwrap.dedent("""
         import sys
         from backend import export_openapi
+        from unittest.mock import Mock
         from app.util.tests.fakes import FailingAction
 
         def main() -> int:
@@ -175,12 +176,15 @@ class TestOperationalFailureLogging:
     script = textwrap.dedent("""
         import importlib
         import sys
+        from unittest.mock import Mock
         from app.util.tests.fakes import FailingAction
 
         def main() -> int:
             module_name, action = sys.argv[1:]
             command = importlib.import_module(module_name)
             setattr(command, action, FailingAction())
+            if module_name == 'backend.database.migration_smoke':
+                command.load_database_settings = Mock()
             return command.main([])
         if __name__ == '__main__':
             raise SystemExit(main())

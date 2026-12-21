@@ -93,6 +93,8 @@ checks both.
 - The approved framework exceptions (Alembic `env.py` calling `main()`,
   native-fault test support, the initial migration repair) do not permit
   import-time bootstrap in ordinary libraries or additional logging owners.
+- Validate at boundaries with pydantic (settings, payloads, feeds); inside the
+  application use frozen dataclasses; `ty` covers static types.
 
 ## Verification
 

@@ -2,9 +2,10 @@
 
 import argparse
 import logging
+import sys
 from collections.abc import Sequence
 
-from app.util.config import get_database_settings
+from app.util.config import ConfigurationError, DatabaseSettings
 from app.database import open_database_resources
 from app.main import create_runtime_app
 from app.util.smoke import (
@@ -13,10 +14,9 @@ from app.util.smoke import (
     SmokeResponseError,
     ReferenceDataError,
 )
-from app.util.cli import ExitCode
-from app.util.config import load_environment
-from app.util.observability.domain import CommandOutcome, read_logging_settings
-from app.util.observability.errors import LoggingSettingsError
+from app.util.cli import ExitCode, handle_configuration_error
+from app.util.environment import load_database_settings, load_logging_settings
+from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -82,14 +82,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
     try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+        database_settings = load_database_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("migration_smoke")
     configure_command_exceptions(context)
     try:
-        result = execute_command()
+        result = execute_command(database_settings)
     except Exception:
         logger.exception(
             "Database check failed", extra=context.fields | {"event": "command.failed"}
@@ -100,9 +101,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     return result
 
 
-def execute_command() -> int:
+def execute_command(database_settings: DatabaseSettings) -> int:
     with (
-        open_database_resources(get_database_settings()) as resources,
+        open_database_resources(database_settings) as resources,
         resources.sessions() as session,
     ):
         validate_reference_data(session)

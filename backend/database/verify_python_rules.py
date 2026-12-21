@@ -3,15 +3,16 @@
 import argparse
 import ast
 import logging
-import os
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum, auto
 from pathlib import Path
 
-from app.util.cli import ExitCode
-from app.util.observability.domain import CommandOutcome, read_logging_settings
-from app.util.observability.errors import LoggingSettingsError
+from app.util.cli import ExitCode, handle_configuration_error
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings
+from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -30,6 +31,7 @@ class Rule(StrEnum):
     POST_INIT = auto()
     FROZEN_MUTATION = auto()
     DELETE = auto()
+    ENVIRON_READ = auto()
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -86,13 +88,43 @@ def identify_forbidden_syntax(node: ast.AST) -> Rule | None:
     return None
 
 
+ENVIRONMENT_NAMES = frozenset({"environ", "getenv", "environb"})
+ENVIRONMENT_READER = Path("backend/src/app/util/environment.py")
+
+
+def may_read_environment(path: Path) -> bool:
+    return path == ENVIRONMENT_READER or "tests" in path.parts
+
+
+def reads_environment(node: ast.AST) -> bool:
+    if isinstance(node, ast.Attribute):
+        return (
+            isinstance(node.value, ast.Name)
+            and node.value.id == "os"
+            and node.attr in ENVIRONMENT_NAMES
+        )
+    if isinstance(node, ast.ImportFrom):
+        return node.module == "os" and any(
+            name.name in ENVIRONMENT_NAMES for name in node.names
+        )
+    return False
+
+
+def identify_rule(node: ast.AST, path: Path) -> Rule | None:
+    if (rule := identify_forbidden_syntax(node)) is not None:
+        return rule
+    if not may_read_environment(path) and reads_environment(node):
+        return Rule.ENVIRON_READ
+    return None
+
+
 def inspect_source(source: str, path: Path) -> tuple[Violation, ...]:
     tree = ast.parse(source, filename=str(path))
     return tuple(
         Violation(path=path, line=node.lineno, rule=rule)
         for node in ast.walk(tree)
         if isinstance(node, (ast.stmt, ast.expr))
-        if (rule := identify_forbidden_syntax(node)) is not None
+        if (rule := identify_rule(node, path)) is not None
     )
 
 
@@ -149,9 +181,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     options = CommandOptions(**vars(parser.parse_args(argv)))
     try:
-        settings = read_logging_settings(os.environ)
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("verify_python_rules")
     configure_command_exceptions(context)

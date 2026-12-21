@@ -1,19 +1,31 @@
 """Configuration precedence, escaping, and validation at explicit boundaries."""
 
+from pathlib import Path
+
 import pytest
+from pydantic import ValidationError
 
 from app.util.config import (
+    LogFormat,
+    LogLevel,
+    RecordLimits,
+    ApiSettings,
     AppEnvironment,
     ConfigurationError,
-    get_api_settings,
-    get_database_settings,
+    AhlFeedSettings,
+    DatabaseSettings,
+    IngestionSettings,
+    LoggingSettings,
+    MlPathSettings,
+    TelemetrySettings,
 )
+from app.util.environment import load_api_settings, load_database_settings
 
 
 class TestDatabaseSettings:
     @pytest.fixture
     def url_settings(self):
-        return get_database_settings(
+        return load_database_settings(
             {
                 "DATABASE_URL": "postgresql://example.test/tradevalue",
                 "ENV": "nonprod",
@@ -24,7 +36,10 @@ class TestDatabaseSettings:
         )
 
     def test_database_url_takes_precedence(self, url_settings):
-        assert url_settings.database_url == "postgresql://example.test/tradevalue"
+        assert (
+            url_settings.database_url.get_secret_value()
+            == "postgresql://example.test/tradevalue"
+        )
         assert url_settings.environment == AppEnvironment.NONPROD
         assert url_settings.connect_timeout_seconds == 7
         assert url_settings.pool_size == 2
@@ -33,7 +48,7 @@ class TestDatabaseSettings:
 
     @pytest.fixture
     def component_settings(self):
-        return get_database_settings(
+        return load_database_settings(
             {
                 "ENV": "dev",
                 "DB_USER": "trade value",
@@ -45,13 +60,13 @@ class TestDatabaseSettings:
         )
 
     def test_component_settings_are_url_encoded(self, component_settings):
-        assert component_settings.database_url == (
+        assert component_settings.database_url.get_secret_value() == (
             "postgresql://trade%20value:secret%2F%40word@localhost:5433/hockey%20data"
         )
 
     @pytest.fixture
     def scoped_settings(self):
-        return get_database_settings(
+        return load_database_settings(
             {
                 "ENV": "prod",
                 "PROD_DATABASE_URL": "postgresql://prod.test/tradevalue",
@@ -61,7 +76,10 @@ class TestDatabaseSettings:
         )
 
     def test_scoped_url_matches_selected_environment(self, scoped_settings):
-        assert scoped_settings.database_url == "postgresql://prod.test/tradevalue"
+        assert (
+            scoped_settings.database_url.get_secret_value()
+            == "postgresql://prod.test/tradevalue"
+        )
 
     @pytest.fixture(
         params=[
@@ -69,7 +87,7 @@ class TestDatabaseSettings:
             pytest.param(
                 (
                     {"DATABASE_URL": "postgresql://example.test/db"},
-                    "ENV must be one of",
+                    "ENV",
                 ),
                 id="missing-environment",
             ),
@@ -92,7 +110,7 @@ class TestDatabaseSettings:
     def test_invalid_database_settings_are_rejected(self, invalid_settings):
         environment, message = invalid_settings
         with pytest.raises(ConfigurationError, match=message):
-            get_database_settings(environment)
+            load_database_settings(environment)
 
 
 class TestApiSettings:
@@ -100,7 +118,7 @@ class TestApiSettings:
 
     @pytest.fixture
     def cors_settings(self):
-        return get_api_settings(
+        return load_api_settings(
             {"CORS_ORIGINS": "https://trade.example, https://preview.example"}
         )
 
@@ -113,9 +131,213 @@ class TestApiSettings:
 
     @pytest.fixture
     def preview_settings(self):
-        return get_api_settings(
+        return load_api_settings(
             {"CORS_ORIGINS": "https://trade.example", "CORS_ORIGIN_REGEX": self.pattern}
         )
 
     def test_api_cors_preview_regex_is_optional(self, preview_settings):
         assert preview_settings.cors_origin_regex == self.pattern
+
+
+class TestSettingsModels:
+    @pytest.fixture
+    def mapping(self):
+        return {
+            "ENV": "dev",
+            "DATABASE_URL": "postgresql://user:hidden-word@example.test/tradevalue",
+        }
+
+    def test_database_url_is_secret(self, mapping):
+        settings = DatabaseSettings(**mapping)
+        assert "hidden-word" not in repr(settings)
+        assert "hidden-word" not in str(settings.model_dump())
+
+    def test_settings_are_frozen(self, mapping):
+        with pytest.raises(ValidationError):
+            DatabaseSettings(**mapping).pool_size = 5
+
+    @pytest.fixture(
+        params=[
+            pytest.param(("DB_POOL_SIZE", "0"), id="pool-below-minimum"),
+            pytest.param(("ENV", "staging"), id="unknown-environment"),
+        ]
+    )
+    def invalid_entry(self, request):
+        return request.param
+
+    def test_validation_error_names_field(self, mapping, invalid_entry):
+        name, value = invalid_entry
+        with pytest.raises(ValidationError) as failure:
+            DatabaseSettings(**(mapping | {name: value}))
+        assert failure.value.errors()[0]["loc"] == (name,)
+
+    def test_bad_component_port_is_rejected(self):
+        with pytest.raises(ConfigurationError) as failure:
+            load_database_settings(
+                {"ENV": "dev", "DB_USER": "u", "DB_NAME": "d", "DB_PORT": "70000"}
+            )
+        assert failure.value.field == "DB_PORT"
+
+    def test_empty_string_means_unset(self, mapping):
+        settings = DatabaseSettings(**(mapping | {"DB_POOL_SIZE": ""}))
+        assert settings.pool_size == 2
+
+    def test_process_environment_is_ignored(self, mapping, monkeypatch):
+        monkeypatch.setenv("DB_POOL_SIZE", "9")
+        monkeypatch.setenv("CORS_ORIGINS", "https://stray.example")
+        assert DatabaseSettings(**mapping).pool_size == 2
+        assert ApiSettings().cors_origins == (
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        )
+
+
+class TestDiagnosticSettings:
+    sha = "0123456789abcdef0123456789abcdef01234567"
+
+    def test_logging_defaults(self):
+        settings = LoggingSettings()
+        assert (settings.level, settings.format) == (LogLevel.INFO, LogFormat.JSON)
+        assert settings.environment is None
+        assert settings.release is None
+
+    def test_logging_values_are_parsed(self):
+        settings = LoggingSettings(
+            LOG_LEVEL="debug",
+            LOG_FORMAT="TEXT",
+            ENV="Prod",
+            GIT_COMMIT_SHA=self.sha,
+        )
+        assert settings.level is LogLevel.DEBUG
+        assert settings.format is LogFormat.TEXT
+        assert settings.environment is AppEnvironment.PROD
+        assert settings.release == self.sha
+
+    @pytest.fixture(
+        params=["LOG_LEVEL", "LOG_FORMAT", "ENV", "GIT_COMMIT_SHA"],
+    )
+    def bad_name(self, request):
+        return request.param
+
+    def test_bad_logging_value_names_field(self, bad_name):
+        with pytest.raises(ValidationError) as failure:
+            LoggingSettings.model_validate({bad_name: "not-valid"})
+        assert failure.value.errors()[0]["loc"] == (bad_name,)
+
+    def test_empty_logging_values_take_defaults(self):
+        settings = LoggingSettings(
+            LOG_LEVEL="", LOG_FORMAT="", ENV="", GIT_COMMIT_SHA=""
+        )
+        assert settings == LoggingSettings()
+
+    def test_empty_values_take_defaults_for_other_models(self):
+        assert TelemetrySettings(APPLICATIONINSIGHTS_CONNECTION_STRING="") == (
+            TelemetrySettings()
+        )
+        assert (
+            IngestionSettings(TRADEVALUE_DATA_DIR="", TRADEVALUE_DATA_BLOB_URL="")
+            == IngestionSettings()
+        )
+        assert AhlFeedSettings(AHL_FEED_KEY="", AHL_SEASON_ID="") == AhlFeedSettings()
+        assert (
+            MlPathSettings(TRADEVALUE_MODEL_DIR="", TRADEVALUE_EVALUATION_DIR="")
+            == MlPathSettings()
+        )
+
+    def test_secret_values_are_hidden(self):
+        telemetry = TelemetrySettings(
+            APPLICATIONINSIGHTS_CONNECTION_STRING="InstrumentationKey=secret-ikey"
+        )
+        ingestion = IngestionSettings(
+            TRADEVALUE_DATA_BLOB_URL="https://acct.example/container?sig=secret-sig"
+        )
+        feed = AhlFeedSettings(AHL_FEED_KEY="secret-feed")
+        database = DatabaseSettings(
+            ENV="dev", DATABASE_URL="postgresql://user:secret-word@example.test/db"
+        )
+        for settings in (telemetry, ingestion, feed, database):
+            shown = (
+                repr(settings)
+                + str(settings)
+                + str(settings.model_dump())
+                + settings.model_dump_json()
+            )
+            assert "secret-" not in shown
+        assert telemetry.enabled
+
+    @pytest.fixture(
+        params=[
+            pytest.param(
+                (TelemetrySettings, "APPLICATIONINSIGHTS_CONNECTION_STRING"),
+                id="telemetry",
+            ),
+            pytest.param((IngestionSettings, "TRADEVALUE_DATA_BLOB_URL"), id="blob"),
+            pytest.param((DatabaseSettings, "DATABASE_URL"), id="database"),
+        ]
+    )
+    def malformed(self, request):
+        model, name = request.param
+        values = {name: "secret-leak"}
+        if model is DatabaseSettings:
+            values["ENV"] = "dev"
+            values[name] = "secret-leak:::[bad"
+        return model, name, values
+
+    def test_validation_error_hides_secret_input(self, malformed):
+        model, name, values = malformed
+        with pytest.raises(ValidationError) as failure:
+            model(**values)
+        assert failure.value.errors()[0]["loc"] == (name,)
+        assert "secret-leak" not in str(failure.value)
+
+    def test_blob_url_must_be_https_with_path(self):
+        for bad in ("http://a.example/c", "https://a.example", "https:///c"):
+            with pytest.raises(ValidationError):
+                IngestionSettings(TRADEVALUE_DATA_BLOB_URL=bad)
+
+    def test_paths_default_to_none(self):
+        assert IngestionSettings().data_dir is None
+        assert IngestionSettings().blob_url is None
+        assert MlPathSettings().model_dir is None
+        assert MlPathSettings().evaluation_dir is None
+
+    def test_paths_are_plain_and_need_not_exist(self):
+        assert IngestionSettings(TRADEVALUE_DATA_DIR="nope/data").data_dir == Path(
+            "nope/data"
+        )
+        ml = MlPathSettings(TRADEVALUE_MODEL_DIR="m", TRADEVALUE_EVALUATION_DIR="e")
+        assert (ml.model_dir, ml.evaluation_dir) == (Path("m"), Path("e"))
+
+    def test_stray_environment_never_changes_models(self, monkeypatch):
+        for name, value in {
+            "LOG_LEVEL": "debug",
+            "TRADEVALUE_DATA_DIR": "/stray",
+            "TRADEVALUE_MODEL_DIR": "/stray",
+            "TRADEVALUE_EVALUATION_DIR": "/stray",
+            "AHL_SEASON_ID": "9",
+            "CORS_ORIGINS": "https://stray.example",
+        }.items():
+            monkeypatch.setenv(name, value)
+        assert LoggingSettings.model_validate({}).level is LogLevel.INFO
+        assert IngestionSettings.model_validate({}).data_dir is None
+        assert MlPathSettings.model_validate({}).model_dir is None
+        assert MlPathSettings.model_validate({}).evaluation_dir is None
+        assert AhlFeedSettings.model_validate({}).season_id is None
+        assert ApiSettings.model_validate({}).cors_origins == (
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        )
+
+
+class TestLoggingEnabledAndLimits:
+    @pytest.mark.parametrize(
+        ("environment", "enabled"),
+        [(None, True), ("dev", True), ("nonprod", False), ("prod", False)],
+    )
+    def test_enabled_follows_environment(self, environment, enabled):
+        values = {} if environment is None else {"ENV": environment}
+        assert LoggingSettings.model_validate(values).enabled is enabled
+
+    def test_limits_use_defaults(self):
+        settings = LoggingSettings.model_validate({"RECORD_BYTES": "1"})
+        assert settings.limits == RecordLimits()

@@ -6,7 +6,6 @@ each source stage transactional and repeatable.
 """
 
 import logging
-import os
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
@@ -28,6 +27,7 @@ from app.database import (
     init_db,
 )
 from app.database import open_database_cursor as open_database_cursor
+from app.util.environment import load_ingestion_settings
 from app.ScriptingFiles.FullDataScript import capspace
 from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
     ContextualActiveRepositoryFactory,
@@ -219,10 +219,11 @@ def build_moneypuck_options(
     minimum_rows_per_kind: int = 100,
     maximum_duplicate_ratio: float = 0.01,
 ) -> MoneyPuckOptions:
-    data_dir = Path(
-        os.environ.get(
-            "TRADEVALUE_DATA_DIR", Path(__file__).resolve().parents[4].joinpath("data")
-        )
+    configured = load_ingestion_settings().data_dir
+    data_dir = (
+        Path(__file__).resolve().parents[4].joinpath("data")
+        if configured is None
+        else configured
     )
     return MoneyPuckOptions(
         skater_file=data_dir.joinpath("skater advanced", "skaters_2008_to_2024.csv"),

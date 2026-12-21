@@ -8,18 +8,18 @@ from ml.evaluation.services import (
 
 import argparse
 import logging
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
-from app.util.cli import ExitCode
-from app.util.config import load_environment
+from app.util.config import ConfigurationError, MlPathSettings
+from app.util.environment import load_logging_settings, load_ml_path_settings
+from app.util.cli import ExitCode, handle_configuration_error
 from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
-    read_logging_settings,
 )
-from app.util.observability.errors import LoggingSettingsError
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -86,14 +86,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
     try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+        path_settings = load_ml_path_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("ml.evaluate_skater_model")
     configure_command_exceptions(context)
     try:
-        execute_command(context=context)
+        execute_command(path_settings, context=context)
     except Exception:
         logger.exception(
             "Command failed", extra=context.fields | {"event": "command.failed"}
@@ -104,10 +105,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     return ExitCode.SUCCESS
 
 
-def execute_command(*, context: InvocationContext | None = None) -> None:
-    directory = resolve_artifact_directory("TRADEVALUE_MODEL_DIR", Path("models"))
+def execute_command(
+    path_settings: MlPathSettings, *, context: InvocationContext | None = None
+) -> None:
+    directory = resolve_artifact_directory(path_settings.model_dir, Path("models"))
     output = resolve_artifact_directory(
-        "TRADEVALUE_EVALUATION_DIR", Path("evaluation/outputs")
+        path_settings.evaluation_dir, Path("evaluation/outputs")
     )
     paths = ArtifactPaths(
         model=directory.joinpath("skater_value_model.joblib"),

@@ -16,9 +16,11 @@ from app.util.config import (
     AppEnvironment,
     DatabaseSettings,
     ConfigurationError,
-    get_database_settings,
-    get_api_settings,
-    load_environment,
+)
+from app.util.environment import (
+    load_api_settings,
+    load_database_settings,
+    snapshot_environment,
 )
 from app import database
 from app.database import DatabaseResources
@@ -135,7 +137,7 @@ class TestEnvironmentLoading:
     @pytest.fixture
     def observed_environment(self, environment_file):
         before = dict(os.environ)
-        values = load_environment(env_file=environment_file)
+        values = snapshot_environment(env_file=environment_file)
         return EnvironmentObservation(
             user=values["DB_USER"],
             host=values["DB_HOST"],
@@ -198,7 +200,7 @@ class TestStructuredConfigurationErrors:
         self, invalid_database_values
     ):
         with pytest.raises(ConfigurationError) as failure:
-            get_database_settings(invalid_database_values.values)
+            load_database_settings(invalid_database_values.values)
         assert failure.value.field == invalid_database_values.name
 
     @pytest.fixture(
@@ -212,7 +214,7 @@ class TestStructuredConfigurationErrors:
 
     def test_http_configuration_error_is_structured(self, invalid_http_values):
         with pytest.raises(ConfigurationError) as failure:
-            get_api_settings(invalid_http_values)
+            load_api_settings(invalid_http_values)
         assert failure.value.field in invalid_http_values
 
 
@@ -261,7 +263,7 @@ class TestConfigurationRedaction:
 
     def test_invalid_database_url_does_not_appear_in_error(self, invalid_url):
         with pytest.raises(ConfigurationError) as failure:
-            get_database_settings(invalid_url)
+            load_database_settings(invalid_url)
         assert failure.value.field == "DATABASE_URL"
         assert "fixture-password" not in str(failure.value)
 

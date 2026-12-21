@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from collections.abc import Collection, Mapping
 import logging
-import os
 
 from alembic import context
 from alembic.runtime.migration import MigrationContext, MigrationInfo
@@ -16,13 +15,12 @@ from backend.database.migrations.util import classify_migration_failure
 from app.db.models import Base
 from app.util.cli import ExitCode
 from app.util.cleanup import complete_cleanup
-from app.util.environment import migration_database_url
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings, migration_database_url
 from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
-    read_logging_settings,
 )
-from app.util.observability.errors import LoggingSettingsError
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -138,8 +136,8 @@ def main() -> int:
         raise_errors=getattr(config.cmd_opts, "raiseerr", False) is True,
     )
     try:
-        settings = read_logging_settings(os.environ)
-    except LoggingSettingsError as error:
+        settings = load_logging_settings()
+    except ConfigurationError as error:
         if not options.command_line:
             raise
         raise CommandError(str(error)) from error

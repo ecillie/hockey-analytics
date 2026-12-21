@@ -80,7 +80,7 @@ class TestDataBoundaries:
             calls.append(("closed", connection))
 
         monkeypatch.setenv("ENV", "")
-        monkeypatch.setattr(module, "get_database_settings", read_settings)
+        monkeypatch.setattr(module, "load_database_settings", read_settings)
         monkeypatch.setattr(module, "open_database_resources", resources)
         monkeypatch.setattr(module, "load_player_stats", read_players)
         monkeypatch.setattr(module, "load_salary_cap", read_caps)

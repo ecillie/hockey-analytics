@@ -2,13 +2,14 @@
 
 import argparse
 import logging
+import sys
 from collections.abc import Sequence
 
 import pandas as pd
-from app.util.cli import ExitCode
-from app.util.config import load_environment
-from app.util.observability.domain import CommandOutcome, read_logging_settings
-from app.util.observability.errors import LoggingSettingsError
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings
+from app.util.cli import ExitCode, handle_configuration_error
+from app.util.observability.domain import CommandOutcome
 from ml.observability.services import report_ml_progress
 from app.util.observability.services import (
     configure_logging,
@@ -86,9 +87,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
     try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("ml.load_player_stats")
     configure_command_exceptions(context)

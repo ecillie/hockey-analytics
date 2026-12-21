@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from pathlib import Path
 import pytest
+from unittest.mock import Mock
 from app.ScriptingFiles.FullDataScript import capspace, populate_roster_status, run_all
 from app.ScriptingFiles.FullDataScript.roster_status.errors import (
     IncompleteRosterFeedError,
@@ -75,7 +76,7 @@ class TestCommandBoundaries:
             id="preflight",
         ),
         pytest.param(
-            CommandCase(module=migration_smoke, action="get_database_settings"),
+            CommandCase(module=migration_smoke, action="execute_command"),
             id="migration-smoke",
         ),
         pytest.param(
@@ -121,6 +122,8 @@ class TestCommandBoundaries:
     def command(self, request, monkeypatch) -> CommandCase:
         case = request.param
         monkeypatch.setattr(case.module, case.action, FailingAction())
+        if case.module is migration_smoke:
+            monkeypatch.setattr(migration_smoke, "load_database_settings", Mock())
         return case
 
     def test_help_exits_before_opening_resources(self, command, capsys):
@@ -595,3 +598,22 @@ class TestReadinessFailure:
         assert "after 3 attempts" in caplog.text
         assert "status=503 body=starting" in caplog.text
         assert capsys.readouterr().out == ""
+
+
+class TestMigrationSmokeSettings:
+    def test_invalid_database_setting_exits_two_naming_the_field(
+        self, monkeypatch, capsys
+    ):
+        for name in ("DATABASE_URL", "DEV_DATABASE_URL", "TEST_DATABASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+        monkeypatch.setenv("ENV", "dev")
+        monkeypatch.setenv("DB_PORT", "bogus")
+        monkeypatch.setenv("DB_USER", "u")
+        monkeypatch.setenv("DB_NAME", "n")
+        monkeypatch.setenv("DB_PASSWORD", "p")
+        monkeypatch.setattr(migration_smoke, "execute_command", FailingAction())
+        assert migration_smoke.main(()) == 2
+        captured = capsys.readouterr()
+        assert "DB_PORT" in captured.err
+        assert captured.out == ""
