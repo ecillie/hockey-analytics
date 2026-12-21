@@ -1,7 +1,7 @@
 import logging
 from datetime import date
 from pathlib import Path
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
     SavedJsonSession,
     MoneyPuckSession,
@@ -13,7 +13,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
 )
 import pytest
 import requests
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_cursor, open_database_transaction
 from psycopg2.errors import lookup
 from app.ScriptingFiles.FullDataScript import ingestion_tracking

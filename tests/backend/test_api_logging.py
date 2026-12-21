@@ -15,16 +15,16 @@ from starlette.routing import Route
 
 from app.api.routes import get_service
 from app.main import create_app
-from app.shared.observability.domain import LogLevel
-from app.shared.observability.formatting import SafeFormatter
-from app.shared.observability.tests.requests import (
+from app.util.observability.domain import LogLevel
+from app.util.observability.formatting import SafeFormatter
+from app.util.observability.tests.requests import (
     RecordingTransport,
     RequestApplication,
     parse_probe_number,
     HttpObservation,
     StreamingObservation,
 )
-from app.shared.observability.tests.fakes import capture_source_failure
+from app.util.observability.tests.fakes import capture_source_failure
 
 
 @pytest.fixture
@@ -214,7 +214,7 @@ class TestObservedStreamingFailure:
 class TestHostDiagnostics:
     script = """
 from contextlib import ExitStack, closing
-from app.shared.cli import ExitCode
+from app.util.cli import ExitCode
 import asyncio
 import json
 import logging
@@ -222,10 +222,10 @@ import os
 from io import StringIO
 import httpx
 from app.main import create_app
-from app.shared.observability.domain import read_logging_settings
-from app.shared.observability.services import configure_logging, configure_api_host_logging
-from app.shared.observability.lifecycle import serialize_lifecycle_failure
-from app.shared.observability.tests.requests import parse_probe_number
+from app.util.observability.domain import read_logging_settings
+from app.util.observability.services import configure_logging, configure_api_host_logging
+from app.util.observability.lifecycle import serialize_lifecycle_failure
+from app.util.observability.tests.requests import parse_probe_number
 
 async def exercise(application):
     async with asyncio.timeout(10):

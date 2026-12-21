@@ -12,12 +12,12 @@ from starlette.responses import Response
 from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
-from app.shared.observability.domain import RequestContext
-from app.shared.observability.requests import (
+from app.util.observability.domain import RequestContext
+from app.util.observability.requests import (
     RequestLoggingMiddleware,
     get_request_context,
 )
-from app.shared.observability.policy import RequestFailureFilter, ReportedRequestFilter
+from app.util.observability.policy import RequestFailureFilter, ReportedRequestFilter
 
 
 type CapturedRecords = tuple[logging.LogRecord, ...]

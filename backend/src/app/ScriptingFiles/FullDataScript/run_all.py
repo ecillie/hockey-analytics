@@ -13,24 +13,24 @@ from app.ScriptingFiles.FullDataScript.populate_roster_status import (
 from app.ScriptingFiles.FullDataScript.roster_status.errors import (
     IncompleteRosterFeedError,
 )
-from app.shared.cli import ExitCode
-from app.config import load_environment
-from app.shared.observability.domain import (
+from app.util.cli import ExitCode
+from app.util.config import load_environment
+from app.util.observability.domain import (
     CommandOutcome,
     read_logging_settings,
     read_telemetry_settings,
 )
-from app.shared.observability.errors import (
+from app.util.observability.errors import (
     LoggingSettingsError,
     TelemetrySettingsError,
 )
-from app.shared.observability.services import (
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,
     finish_command,
 )
-from app.shared.observability.telemetry import configure_telemetry
+from app.util.observability.telemetry import configure_telemetry
 from app.ScriptingFiles.FullDataScript.tracking.services import build_ingestion_context
 
 logger = logging.getLogger(__name__)

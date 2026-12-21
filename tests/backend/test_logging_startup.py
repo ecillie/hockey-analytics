@@ -16,9 +16,9 @@ class TestLoggingBootstrap:
         import os
         from contextlib import ExitStack, closing
         from io import StringIO
-        from app.shared.cli import ExitCode
-        from app.shared.observability.domain import read_logging_settings
-        from app.shared.observability.services import configure_logging
+        from app.util.cli import ExitCode
+        from app.util.observability.domain import read_logging_settings
+        from app.util.observability.services import configure_logging
 
         def main() -> int:
             with ExitStack() as resources:
@@ -66,9 +66,9 @@ class TestLoggingBootstrap:
         from sqlalchemy.orm import sessionmaker
         import app.main
         from app.database import DatabaseResources
-        from app.shared.cli import ExitCode
-        from app.shared.tests.resources import open_sqlite_engine
-        from app.shared.observability.tests.requests import parse_probe_number
+        from app.util.cli import ExitCode
+        from app.util.tests.resources import open_sqlite_engine
+        from app.util.observability.tests.requests import parse_probe_number
 
         async def request_failure(application):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application, raise_app_exceptions=False), base_url="http://probe") as client:
@@ -233,8 +233,8 @@ class TestInvalidLoggingStartup:
         import logging
         from unittest.mock import patch
         from app.main import create_runtime_app
-        from app.shared.cli import ExitCode
-        from app.shared.observability.domain import LoggingSettingsError
+        from app.util.cli import ExitCode
+        from app.util.observability.domain import LoggingSettingsError
 
         def main() -> int:
             with patch("app.main.get_database_settings", side_effect=AssertionError("database settings read")):
@@ -292,9 +292,9 @@ class TestConfigurationOwnershipFailures:
         import logging
         from contextlib import closing
         from io import StringIO
-        from app.shared.cli import ExitCode
-        from app.shared.observability.domain import LogLevel, LoggingSettings
-        from app.shared.observability.services import configure_logging, LoggingOwnershipError, LoggingConfigurationConflictError
+        from app.util.cli import ExitCode
+        from app.util.observability.domain import LogLevel, LoggingSettings
+        from app.util.observability.services import configure_logging, LoggingOwnershipError, LoggingConfigurationConflictError
 
         def main() -> int:
             with StringIO() as foreign_output, closing(logging.StreamHandler(foreign_output)) as foreign:

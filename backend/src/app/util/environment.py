@@ -3,7 +3,7 @@
 import os
 from collections.abc import Mapping
 
-from app.config import ConfigurationError
+from app.util.config import ConfigurationError
 
 
 def resolve_database_url(values: Mapping[str, str] | None = None) -> str:

@@ -5,21 +5,21 @@ import logging
 import os
 from collections.abc import Sequence
 
-from app.shared.cli import ExitCode
-from app.shared.observability.domain import (
+from app.util.cli import ExitCode
+from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
     read_logging_settings,
 )
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.observability.errors import LoggingSettingsError
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,
     finish_command,
 )
-from app.shared.environment import resolve_database_url
-from app.shared.cleanup import complete_cleanup
+from app.util.environment import resolve_database_url
+from app.util.cleanup import complete_cleanup
 from sqlalchemy import create_engine, text
 
 

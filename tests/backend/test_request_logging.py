@@ -6,11 +6,11 @@ import logging
 
 import pytest
 
-from app.shared.observability.formatting import SafeFormatter
-from app.shared.observability.policy import ReportedRequestFilter, RequestFailureFilter
-from app.shared.observability.domain import RequestFailure, RequestOutcome
-from app.shared.observability.requests import get_request_context
-from app.shared.observability.tests.requests import (
+from app.util.observability.formatting import SafeFormatter
+from app.util.observability.policy import ReportedRequestFilter, RequestFailureFilter
+from app.util.observability.domain import RequestFailure, RequestOutcome
+from app.util.observability.requests import get_request_context
+from app.util.observability.tests.requests import (
     RecordingTransport,
     RequestApplication,
     RequestScenario,
@@ -20,7 +20,7 @@ from app.shared.observability.tests.requests import (
     HostFilters,
     HostObservation,
 )
-from app.shared.observability.tests.fakes import MetadataAccessError
+from app.util.observability.tests.fakes import MetadataAccessError
 
 
 @pytest.fixture
@@ -50,7 +50,7 @@ class TestHostileRequestMetadata:
 
     @pytest.fixture
     def scenario(self, primary, caplog):
-        caplog.set_level(logging.INFO, logger="app.shared.observability.requests")
+        caplog.set_level(logging.INFO, logger="app.util.observability.requests")
         return RequestScenario(
             application=RequestApplication(
                 transport=RecordingTransport(), failure=primary
@@ -91,7 +91,7 @@ class TestHostileRequestMetadata:
 class TestRequestCorrelation:
     @pytest.fixture
     def scenario(self, caplog):
-        caplog.set_level(logging.DEBUG, logger="app.shared.observability.requests")
+        caplog.set_level(logging.DEBUG, logger="app.util.observability.requests")
         return RequestScenario(
             application=RequestApplication(transport=RecordingTransport()),
             scope=build_request_scope(),
@@ -131,7 +131,7 @@ class TestRequestCorrelation:
 
     @pytest.fixture
     def failed_scenario(self, failure, caplog):
-        caplog.set_level(logging.DEBUG, logger="app.shared.observability.requests")
+        caplog.set_level(logging.DEBUG, logger="app.util.observability.requests")
         return RequestScenario(
             application=RequestApplication(
                 transport=RecordingTransport(), failure=failure
@@ -197,7 +197,7 @@ class TestRequestCorrelation:
         params=[pytest.param(200, id="healthy"), pytest.param(503, id="unhealthy")]
     )
     def health_scenario(self, request, caplog):
-        caplog.set_level(logging.INFO, logger="app.shared.observability.requests")
+        caplog.set_level(logging.INFO, logger="app.util.observability.requests")
         return RequestScenario(
             application=RequestApplication(
                 transport=RecordingTransport(),
@@ -219,7 +219,7 @@ class TestRequestCorrelation:
 class TestConcurrentRequestContext:
     @pytest.fixture
     def scenario(self, caplog):
-        caplog.set_level(logging.INFO, logger="app.shared.observability.requests")
+        caplog.set_level(logging.INFO, logger="app.util.observability.requests")
         shared_state = {"existing": "preserved"}
         scopes = (build_request_scope(), build_request_scope())
         for scope in scopes:

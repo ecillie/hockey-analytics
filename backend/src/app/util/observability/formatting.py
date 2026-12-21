@@ -10,20 +10,20 @@ from collections.abc import Mapping
 from types import TracebackType
 from typing import Literal
 
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     LogFormat,
     LogLevel,
     LoggingSettings,
     RecordLimits,
 )
-from app.shared.observability.policy import find_record_limits_violation
-from app.shared.observability.schemas import (
+from app.util.observability.policy import find_record_limits_violation
+from app.util.observability.schemas import (
     ExceptionSnapshot,
     LifecycleReport,
     StackFrame,
     read_lifecycle_report,
 )
-from app.shared.observability.util import (
+from app.util.observability.util import (
     has_truncated_cleanup,
     read_cleanup_failure,
     read_request_failure,
@@ -326,7 +326,7 @@ class SafeFormatter(logging.Formatter):
                 {
                     "event": report.event,
                     "severity": report.level.name,
-                    "logger": "app.shared.observability.lifecycle",
+                    "logger": "app.util.observability.lifecycle",
                     "message": report.event.replace(".", " ").replace("_", " "),
                     "exceptions": tuple(
                         item.model_dump() for item in report.exceptions

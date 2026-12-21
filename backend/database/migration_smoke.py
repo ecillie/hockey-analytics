@@ -4,20 +4,20 @@ import argparse
 import logging
 from collections.abc import Sequence
 
-from app.config import get_database_settings
+from app.util.config import get_database_settings
 from app.database import open_database_resources
 from app.main import create_runtime_app
-from app.shared.smoke import (
+from app.util.smoke import (
     is_valid_health_response,
     is_valid_seasons_response as valid_season_payload,
     SmokeResponseError,
     ReferenceDataError,
 )
-from app.shared.cli import ExitCode
-from app.config import load_environment
-from app.shared.observability.domain import CommandOutcome, read_logging_settings
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.cli import ExitCode
+from app.util.config import load_environment
+from app.util.observability.domain import CommandOutcome, read_logging_settings
+from app.util.observability.errors import LoggingSettingsError
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,

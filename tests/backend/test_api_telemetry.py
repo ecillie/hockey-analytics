@@ -13,19 +13,19 @@ import pytest
 
 from app.api.routes import get_service
 from app.main import create_app
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     LoggingSettings,
     TelemetrySettings,
     read_telemetry_settings,
 )
-from app.shared.observability.errors import TelemetrySettingsError
-from app.shared.observability.telemetry import (
+from app.util.observability.errors import TelemetrySettingsError
+from app.util.observability.telemetry import (
     TELEMETRY_HANDLER_NAME,
     TelemetryExporters,
     TelemetryHandler,
     build_azure_exporters,
 )
-from app.shared.observability.tests.requests import parse_probe_number
+from app.util.observability.tests.requests import parse_probe_number
 
 
 CONNECTION_STRING = (
@@ -213,7 +213,7 @@ class TestIngestionTelemetry:
 
         monkeypatch.setattr(run_all, "load_environment", prod_environment)
         monkeypatch.setattr(
-            "app.shared.observability.telemetry.build_azure_exporters",
+            "app.util.observability.telemetry.build_azure_exporters",
             in_memory_exporters,
         )
 

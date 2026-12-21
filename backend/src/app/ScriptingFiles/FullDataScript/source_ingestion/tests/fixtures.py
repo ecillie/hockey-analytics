@@ -12,7 +12,7 @@ from app.ScriptingFiles.FullDataScript import (
     ingestion,
 )
 from sqlalchemy import text
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_resources, open_database_transaction
 
 

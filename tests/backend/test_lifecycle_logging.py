@@ -7,21 +7,21 @@ import logging
 import pytest
 from sqlalchemy import event
 
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.main import create_app
-from app.shared.observability.domain import LogFormat, LoggingSettings
-from app.shared.observability.formatting import SafeFormatter
-from app.shared.observability.schemas import read_lifecycle_report
-from app.shared.observability.policy import LifecycleReportFilter
-from app.shared.observability.tests.lifecycle import (
+from app.util.observability.domain import LogFormat, LoggingSettings
+from app.util.observability.formatting import SafeFormatter
+from app.util.observability.schemas import read_lifecycle_report
+from app.util.observability.policy import LifecycleReportFilter
+from app.util.observability.tests.lifecycle import (
     LifecycleResources,
     LifecycleScenario,
     LifecycleObservation,
     LifecycleTransport,
     exercise_lifespan,
 )
-from app.shared.tests.resources import ResourceProbe, open_sqlite_engine
-from app.shared.observability.tests.fakes import MetadataAccessError
+from app.util.tests.resources import ResourceProbe, open_sqlite_engine
+from app.util.observability.tests.fakes import MetadataAccessError
 
 
 @pytest.fixture

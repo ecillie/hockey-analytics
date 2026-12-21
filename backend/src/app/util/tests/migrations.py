@@ -12,9 +12,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import make_url
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_resources
-from app.shared.cleanup import complete_cleanup
+from app.util.cleanup import complete_cleanup
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

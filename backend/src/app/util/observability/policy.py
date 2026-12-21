@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 import logging
 
-from app.shared.observability.domain import LoggingSettings, RecordLimits
-from app.shared.observability.errors import RecordLimitsError
-from app.shared.observability.schemas import read_lifecycle_report
-from app.shared.observability.util import read_request_failure
+from app.util.observability.domain import LoggingSettings, RecordLimits
+from app.util.observability.errors import RecordLimitsError
+from app.util.observability.schemas import read_lifecycle_report
+from app.util.observability.util import read_request_failure
 
 
 def find_record_limits_violation(limits: RecordLimits) -> RecordLimitsError | None:

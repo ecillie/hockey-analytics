@@ -5,7 +5,7 @@ from sqlalchemy import CheckConstraint, PrimaryKeyConstraint, UniqueConstraint
 from sqlalchemy import create_engine, text
 
 from app.db.models import Base
-from app.shared.tests.migrations import (
+from app.util.tests.migrations import (
     ROOT,
     open_migration_database,
     run_command,

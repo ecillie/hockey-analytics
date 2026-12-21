@@ -7,7 +7,7 @@ from typing import Protocol, runtime_checkable
 
 import pandas as pd
 from sqlalchemy import Connection, text
-from app.config import get_database_settings
+from app.util.config import get_database_settings
 from app.database import open_database_resources
 from ml.errors import MinimumGamesError
 

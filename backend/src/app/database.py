@@ -10,11 +10,11 @@ from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.shared.cleanup import complete_cleanup, retain_cleanup_failure
-from app.shared.observability.domain import DiagnosticContext, TransactionOutcome
-from app.shared.observability.services import report_transaction_outcome
-from app.shared.errors import MissingDatabaseSchemaError
-from app.config import DatabaseSettings, get_database_settings
+from app.util.cleanup import complete_cleanup, retain_cleanup_failure
+from app.util.observability.domain import DiagnosticContext, TransactionOutcome
+from app.util.observability.services import report_transaction_outcome
+from app.util.errors import MissingDatabaseSchemaError
+from app.util.config import DatabaseSettings, get_database_settings
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

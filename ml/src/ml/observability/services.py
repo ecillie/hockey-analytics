@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 import logging
 
-from app.shared.observability.domain import InvocationContext, LogLevel
+from app.util.observability.domain import InvocationContext, LogLevel
 
 
 logger = logging.getLogger(__name__)

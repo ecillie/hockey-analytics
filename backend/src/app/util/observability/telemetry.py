@@ -16,13 +16,13 @@ from opentelemetry.trace import SpanKind, Status, StatusCode, Tracer, use_span
 from starlette.routing import Route
 from starlette.types import Scope
 
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     LogLevel,
     LoggingSettings,
     RequestOutcome,
     TelemetrySettings,
 )
-from app.shared.observability.formatting import (
+from app.util.observability.formatting import (
     DiagnosticFields,
     SafeFormatter,
     is_application_record,
@@ -142,7 +142,7 @@ class TelemetryHandler(logging.Handler):
 
     @property
     def tracer(self) -> Tracer:
-        return self.tracer_provider.get_tracer("app.shared.observability.requests")
+        return self.tracer_provider.get_tracer("app.util.observability.requests")
 
     def emit(self, record: logging.LogRecord) -> None:
         if not is_application_record(record) and record.levelno < logging.WARNING:

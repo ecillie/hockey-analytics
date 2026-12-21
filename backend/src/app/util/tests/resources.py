@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Self
 from io import BytesIO
 from urllib.error import HTTPError
-from app.config import DatabaseSettings
+from app.util.config import DatabaseSettings
 from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -16,7 +16,7 @@ from app.api.routes import get_service
 from app.api.repository import SqlApiRepository
 from app.api.service import TradeValueService
 from app.main import create_app
-from app.shared.cleanup import complete_cleanup
+from app.util.cleanup import complete_cleanup
 from app.database import (
     DatabaseResources,
     open_database_cursor,

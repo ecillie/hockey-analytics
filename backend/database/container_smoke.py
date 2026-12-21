@@ -12,17 +12,17 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
-from app.shared.smoke import (
+from app.util.smoke import (
     is_valid_health_response,
     is_valid_seasons_response,
     SmokeResponseError,
     ContainerReadinessError,
 )
-from app.shared.cli import CommandOptionError, ExitCode
-from app.shared.cleanup import complete_cleanup
-from app.shared.observability.domain import CommandOutcome, read_logging_settings
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.cli import CommandOptionError, ExitCode
+from app.util.cleanup import complete_cleanup
+from app.util.observability.domain import CommandOutcome, read_logging_settings
+from app.util.observability.errors import LoggingSettingsError
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,

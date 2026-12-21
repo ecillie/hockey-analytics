@@ -9,7 +9,7 @@ from ml.tests.fakes import PipelineResources, ReadScenario, DatasetScenario, Fra
 import numpy as np
 import pandas as pd
 import pytest
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from ml.artifacts import ArtifactPaths, load_model, save_model, save_predictions
 from ml.configuration import (
     CATEGORICAL_FEATURES,

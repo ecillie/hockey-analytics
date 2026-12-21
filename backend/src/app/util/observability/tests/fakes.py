@@ -8,10 +8,10 @@ from urllib.error import HTTPError
 from sqlalchemy.exc import OperationalError
 from hypothesis import strategies as st
 from hypothesis.strategies import SearchStrategy
-from app.shared.observability.domain import LogFormat, LoggingSettings
-from app.shared.observability.formatting import SafeFormatter
-from app.shared.observability.tests.verify_http import ProbeReport
-from app.shared.observability.tests.verify_logs import ProbeMode, ProbeOptions
+from app.util.observability.domain import LogFormat, LoggingSettings
+from app.util.observability.formatting import SafeFormatter
+from app.util.observability.tests.verify_http import ProbeReport
+from app.util.observability.tests.verify_logs import ProbeMode, ProbeOptions
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

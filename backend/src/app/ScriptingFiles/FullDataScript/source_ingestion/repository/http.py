@@ -8,7 +8,7 @@ from _thread import LockType
 from threading import Lock
 
 import requests
-from app.shared.cleanup import complete_cleanup
+from app.util.cleanup import complete_cleanup
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from urllib3.response import HTTPResponse
@@ -16,7 +16,7 @@ from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
 from app.ScriptingFiles.FullDataScript.tracking.services import (
     report_ingestion_progress,
 )
-from app.shared.observability.domain import LogLevel
+from app.util.observability.domain import LogLevel
 
 
 from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (

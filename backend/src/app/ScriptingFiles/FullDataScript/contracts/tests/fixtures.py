@@ -6,7 +6,7 @@ import requests
 from pathlib import Path
 import pytest
 from sqlalchemy import text
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_resources
 
 
