@@ -21,13 +21,13 @@ from app.util.observability.domain import (
 )
 from app.util.observability.sinks import build_diagnostic_handler
 from app.ScriptingFiles.FullDataScript import capspace, ingestion, ingestion_tracking
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.ingestor.pipeline.tests.responses import (
     SessionLifecycle,
 )
 from app.ingestor.pipeline.repository.http import (
     SessionSourceClient,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     ManagedSession,
 )
 from app.util.tests.fakes import StageOutcome
@@ -39,7 +39,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
 from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
     NhlStatsService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemoryNhlStatsRepository,
     MemorySourceClient,
     OwnedClientFactory,

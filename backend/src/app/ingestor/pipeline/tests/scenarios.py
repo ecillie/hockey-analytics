@@ -18,7 +18,7 @@ from app.ingestor.pipeline.domain import DataQualityReport
 from app.ingestor.pipeline.errors import (
     IngestionValidationError,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     ManagedSession,
 )

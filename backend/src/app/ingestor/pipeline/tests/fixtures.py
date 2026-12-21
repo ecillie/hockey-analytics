@@ -116,7 +116,7 @@ def migrated_database(monkeypatch, tmp_path, disposable_database_url):
             destination.write_text(
                 Path(__file__)
                 .resolve()
-                .parents[7]
+                .parents[6]
                 .joinpath("tests", "backend", "fixtures", "ingestion", fixture_name)
                 .read_text()
             )

@@ -31,11 +31,11 @@ from app.ingestor.pipeline.policy import (
     RowPolicy,
     validate_rows,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     IdentityPersistence,
     IdentityRepositories,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.identities import (
+from app.ingestor.pipeline.tests.identities import (
     build_identity_rows,
 )
 

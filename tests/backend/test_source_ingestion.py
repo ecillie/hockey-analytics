@@ -12,7 +12,7 @@ from app.ingestor.pipeline.schemas import (
     StatsPage,
     TeamAbbreviation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     RepositoryStage,
     ClientStage,
     BorrowedTransport,
@@ -29,7 +29,7 @@ from threading import Barrier, Lock
 import json
 from math import isfinite
 from hypothesis import given
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.strategies import (
+from app.ingestor.pipeline.tests.strategies import (
     generate_optional_numbers,
 )
 import pytest
@@ -74,7 +74,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.services import
     ScheduleService,
     parse_schedule_page,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     OwnedClientFactory,
     ManagedResponse,

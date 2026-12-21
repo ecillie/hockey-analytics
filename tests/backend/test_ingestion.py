@@ -2,7 +2,7 @@ import logging
 from datetime import date
 from pathlib import Path
 from app.util.tests.fakes import StageOutcome
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.ingestor.pipeline.tests.responses import (
     SavedJsonSession,
     MoneyPuckSession,
     CapWagesSession,
@@ -50,14 +50,14 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository imp
 from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
 )
 from sqlalchemy import text
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.ingestor.pipeline.tests.responses import (
     FixtureStatsFactory,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     RosterFeedScenario,
     MoneyPuckFixtureOptions,
     RetainedStageScenario,

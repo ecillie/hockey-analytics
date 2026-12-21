@@ -20,11 +20,11 @@ from app.ingestor.pipeline.policy import (
     find_quality_violation,
     validate_rows,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.identities import (
+from app.ingestor.pipeline.tests.identities import (
     IdentityRows,
     build_equivalent_identity_rows,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     QualityScenario,
 )
 from app.ingestor.pipeline.util import hash_source_row
