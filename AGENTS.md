@@ -86,6 +86,9 @@ checks both.
 - Tests carry `unit` or `integration` markers (strict). A test using the
   disposable-database fixture without `integration` fails collection.
 - Do not edit applied Alembic revisions. Follow `backend/database/README.md`.
+  The rebaseline (#267), which replaced the original revisions with one baseline,
+  was the single owner-approved exception; the rule itself stays. New seasons
+  arrive by a yearly data revision.
 - Test-support packages (`*/tests/`) are excluded from built wheels.
 - The approved framework exceptions (Alembic `env.py` calling `main()`,
   native-fault test support, the initial migration repair) do not permit

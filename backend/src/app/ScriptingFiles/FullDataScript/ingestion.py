@@ -1,7 +1,7 @@
 """Schema-native ingestion for the TradeValue data sources.
 
 The older scripts in this directory target a retired ORM schema.  This module
-loads the same sources directly into ``backend/database/schema.sql`` and keeps
+loads the same sources directly into the migrated database schema and keeps
 each source stage transactional and repeatable.
 """
 

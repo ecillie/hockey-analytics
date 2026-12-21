@@ -194,8 +194,10 @@ jobs:
         run: uv run python backend/database/migration_preflight.py
       - name: Upgrade empty database to head
         run: uv run python -m alembic -c backend/alembic.ini upgrade head
-      - name: Verify migrated schema snapshot
-        run: uv run python backend/database/schema_snapshot.py --actual coverage/migrations/schema.actual.json
+      - name: Create scratch database for the catalog comparison
+        run: psql -h localhost -U postgres -d postgres -c 'CREATE DATABASE tradevalue_test_scratch'
+      - name: Verify migrated schema against the baseline
+        run: uv run python backend/database/catalog_diff.py --target-url "$DATABASE_URL" --scratch-url postgresql://postgres:postgres@localhost:5432/tradevalue_test_scratch
       - name: Verify repeated upgrade is a no-op
         run: |
           uv run python -m alembic -c backend/alembic.ini upgrade head
@@ -204,7 +206,7 @@ jobs:
         run: |
           uv run python -m alembic -c backend/alembic.ini downgrade base
           uv run python -m alembic -c backend/alembic.ini upgrade head
-          uv run python backend/database/schema_snapshot.py --actual coverage/migrations/schema.round-trip.json
+          uv run python backend/database/catalog_diff.py --target-url "$DATABASE_URL" --scratch-url postgresql://postgres:postgres@localhost:5432/tradevalue_test_scratch
       - name: Smoke-test migrated API
         run: uv run python backend/database/migration_smoke.py
       - name: Run deterministic ingestion and data-quality gate

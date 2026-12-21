@@ -92,15 +92,12 @@ class TestAlembicCommandLogging:
         )
         if mode == "offline":
             assert "CREATE TABLE players" in completed.stdout
-            assert "20260910_0001" in completed.stdout
+            assert "20261220_0001" in completed.stdout
             rendered = [
                 item for item in events if item["event"] == "migration.step_rendered"
             ]
-            assert len(rendered) == (2 if level == "DEBUG" else 0)
-            assert {item["revision"] for item in rendered} <= {
-                "20260910_0001",
-                "20260920_0002",
-            }
+            assert len(rendered) == (1 if level == "DEBUG" else 0)
+            assert {item["revision"] for item in rendered} <= {"20261220_0001"}
         if level == "INFO":
             assert not any(item["severity"] == "DEBUG" for item in events)
 

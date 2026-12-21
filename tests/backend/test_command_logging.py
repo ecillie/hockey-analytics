@@ -191,9 +191,6 @@ class TestOperationalFailureLogging:
             ("backend.database.container_smoke", "execute_command"), id="container"
         ),
         pytest.param(
-            ("backend.database.schema_snapshot", "execute_command"), id="snapshot"
-        ),
-        pytest.param(
             ("backend.database.verify_migrations", "execute_command"), id="history"
         ),
         pytest.param(
@@ -355,3 +352,63 @@ class TestOperationalFailureLogging:
         assert "invalid_secret" not in completed.stderr
         assert "source unavailable" not in completed.stderr
         assert "Traceback" not in completed.stderr
+
+
+class TestCatalogDiffFailureLogging(TestOperationalFailureLogging):
+    script = textwrap.dedent("""
+        import importlib
+        import sys
+        from app.shared.tests.fakes import FailingAction
+
+        def main() -> int:
+            module_name, action, *arguments = sys.argv[1:]
+            command = importlib.import_module(module_name)
+            setattr(command, action, FailingAction())
+            return command.main(arguments)
+        if __name__ == '__main__':
+            raise SystemExit(main())
+    """)
+
+    commands = (
+        pytest.param(
+            (
+                "backend.database.catalog_diff",
+                "build_scratch_catalog",
+                "--target-url",
+                "postgresql://u:p@localhost/target",
+                "--scratch-url",
+                "postgresql://u:p@localhost/tradevalue_test_scratch",
+            ),
+            id="catalog-diff",
+        ),
+    )
+
+
+class TestStampBaselineFailureLogging(TestOperationalFailureLogging):
+    script = textwrap.dedent("""
+        import importlib
+        import sys
+        from app.shared.tests.fakes import FailingAction
+
+        def main() -> int:
+            module_name, action, *arguments = sys.argv[1:]
+            command = importlib.import_module(module_name)
+            setattr(command, action, FailingAction())
+            return command.main(arguments)
+        if __name__ == '__main__':
+            raise SystemExit(main())
+    """)
+
+    commands = (
+        pytest.param(
+            (
+                "backend.database.stamp_baseline",
+                "build_scratch_catalog",
+                "--target-url",
+                "postgresql://u:p@localhost/target",
+                "--scratch-url",
+                "postgresql://u:p@localhost/tradevalue_test_scratch",
+            ),
+            id="stamp-baseline",
+        ),
+    )
