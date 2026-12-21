@@ -24,15 +24,15 @@ from app.ScriptingFiles.FullDataScript import capspace, ingestion, ingestion_tra
 from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
     SessionLifecycle,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SessionSourceClient,
 )
 from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
     ManagedSession,
 )
 from app.util.tests.fakes import StageOutcome
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import PlayerKind
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import PayloadViolation
+from app.ingestor.pipeline.domain import PlayerKind
+from app.ingestor.pipeline.errors import PayloadViolation
 from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
     NhlStatsOptions,
 )

@@ -9,18 +9,18 @@ from app.ScriptingFiles.FullDataScript.tracking.services import (
 )
 from app.util.observability.domain import LogLevel
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     Game,
     ScheduleSummary,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import CountPolicy
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.policy import CountPolicy
+from app.ingestor.pipeline.errors import (
     PaginationViolation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SourceClient,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (
+from app.ingestor.pipeline.schemas import (
     SchedulePage,
     ScheduleGame,
     validate_payload,

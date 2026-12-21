@@ -10,7 +10,7 @@ from typing import Protocol, runtime_checkable
 
 from app.database import open_database_transaction
 from app.util.observability.domain import DiagnosticContext
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
 )
 from app.ScriptingFiles.FullDataScript.contracts.domain import (
@@ -20,29 +20,29 @@ from app.ScriptingFiles.FullDataScript.contracts.domain import (
     ActiveContractWrite,
 )
 from app.ScriptingFiles.FullDataScript.contracts.policy import ActiveSeasonCapPolicy
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import Player
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.domain import Player
+from app.ingestor.pipeline.repository import (
     ensure_seasons as _ensure_seasons,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.repository import (
     ensure_teams as _ensure_teams,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.repository import (
     link_external_id as _link_external_id,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.repository import (
     load_source_ids as _source_ids,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.repository import (
     upsert_player,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     normalize_nationality as _nationality,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     normalize_position as _position,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     split_name as _split_name,
 )
 from psycopg2.extensions import cursor as PgCursor

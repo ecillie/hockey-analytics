@@ -2,18 +2,18 @@
 
 from dataclasses import dataclass
 from app.database import open_database_cursor
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     Player,
     PlayerKind,
     StatRow,
     WriteCounts,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import select_stat_layout
+from app.ingestor.pipeline.domain import select_stat_layout
 from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
     MoneyPuckSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.repository import (
     TransactionFactory,
     load_source_ids,
     ensure_teams,

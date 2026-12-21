@@ -5,14 +5,14 @@ from dataclasses import dataclass
 from hypothesis import strategies as st
 from hypothesis.strategies import SearchStrategy
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import hash_source_row
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.util import hash_source_row
+from app.ingestor.pipeline.domain import (
     PlayerKind,
     StatLayout,
     select_stat_layout,
 )
 from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import StatsJob
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import RowPolicy
+from app.ingestor.pipeline.policy import RowPolicy
 
 type SourceRows = tuple[dict[str, object], ...]
 

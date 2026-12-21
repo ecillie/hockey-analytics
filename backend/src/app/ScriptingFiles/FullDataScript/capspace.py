@@ -76,10 +76,10 @@ from app.ScriptingFiles.FullDataScript.contracts.repository import (
 from app.ScriptingFiles.FullDataScript.contracts.repository import (
     load_current_contract_summary as load_current_contract_snapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     parse_season_start_year as current_season_start_year,
 )
 from app.ScriptingFiles.FullDataScript.contracts.repository import (

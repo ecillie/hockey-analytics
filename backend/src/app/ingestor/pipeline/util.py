@@ -1,6 +1,6 @@
 """Shared source normalization and stable snapshot serialization."""
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     NhlStatsSummary,
     RosterSummary,
@@ -18,7 +18,7 @@ import json
 import re
 import unicodedata
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     PayloadViolation,
 )
 

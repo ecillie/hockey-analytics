@@ -3,10 +3,10 @@
 import pytest
 from hypothesis import given
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     DataQualityReport,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     DuplicateRatioViolation,
     RowCountViolation,
 )
@@ -16,7 +16,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services impor
 from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
     normalize_stat_row,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.pipeline.policy import (
     find_quality_violation,
     validate_rows,
 )
@@ -27,7 +27,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.tests.identities import 
 from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
     QualityScenario,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import hash_source_row
+from app.ingestor.pipeline.util import hash_source_row
 
 
 @given(build_equivalent_identity_rows())

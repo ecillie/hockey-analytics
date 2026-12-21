@@ -1,7 +1,7 @@
 """Schedule fetch options and immutable game snapshots."""
 
 from dataclasses import dataclass
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import Game
+from app.ingestor.pipeline.domain import Game
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

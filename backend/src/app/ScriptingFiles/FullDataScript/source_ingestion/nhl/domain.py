@@ -1,7 +1,7 @@
 """NHL source options and immutable snapshots."""
 
 from dataclasses import dataclass
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     PlayerKind,
     RosterPlayer,
     StatRow,

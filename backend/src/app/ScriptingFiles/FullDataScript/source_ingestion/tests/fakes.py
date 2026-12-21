@@ -6,14 +6,14 @@ from threading import Barrier, Lock
 from _thread import LockType
 from typing import Self
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SourceClient,
     SourceResponse,
     SourceHttpOptions,
 )
 from dataclasses import dataclass, field
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     NhlStatsSummary,
     RosterSummary,

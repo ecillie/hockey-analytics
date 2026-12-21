@@ -4,7 +4,7 @@ import pytest
 
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_cursor, open_database_transaction
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     PlayerKind,
     select_stat_layout,
 )
@@ -27,7 +27,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.repository import (
 from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
     normalize_stat_row,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.pipeline.policy import (
     RowPolicy,
     validate_rows,
 )

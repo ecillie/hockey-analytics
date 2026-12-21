@@ -14,11 +14,11 @@ from pathlib import Path
 from typing import Iterable
 
 import requests
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import serialize_summary
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.util import serialize_summary
+from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError as MissingSourceSnapshotError,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     PlayerKindViolation,
 )
 from app.database import (
@@ -53,16 +53,16 @@ from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
 from app.ScriptingFiles.FullDataScript.tracking.services import build_ingestion_context
 from app.util.observability.domain import InvocationContext
 from app.util.cleanup import complete_cleanup
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     DataQualityReport as DataQualityReport,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     PlayerKind,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     IngestionValidationError as IngestionValidationError,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SessionSourceClient,
     SourceClient,
     SourceSession,
@@ -70,7 +70,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
     open_source_client as open_source_client,
     ContextualSourceClientFactory,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     open_http_session as http_session,
 )
 from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
@@ -100,7 +100,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
     SourceClientFactory,
     fetch_stats_pages,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.pipeline.policy import (
     find_quality_violation,
     RowPolicy,
     find_stat_violation,
@@ -116,7 +116,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.services import
     ScheduleRepository,
     ScheduleService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     parse_season_start_year as _season_start_year,
 )
 

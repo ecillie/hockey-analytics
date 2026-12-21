@@ -6,7 +6,7 @@ import requests
 from app.util.tests.fakes import StageOutcome
 from copy import deepcopy
 from pydantic import TypeAdapter, ValidationError
-from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (
+from app.ingestor.pipeline.schemas import (
     Integer,
     SchedulePage,
     StatsPage,
@@ -33,22 +33,22 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.tests.strategies import 
     generate_optional_numbers,
 )
 import pytest
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     PlayerKind,
     serialize_summary,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     IngestionValidationError,
     IntegerValueViolation,
     TeamAbbreviationViolation,
     OptionsViolation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion import util as source_utils
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline import util as source_utils
+from app.ingestor.pipeline.repository import (
     http as source_http,
 )
 from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SourceHttpOptions,
     SessionSourceClient,
     SynchronizedSourceClient,

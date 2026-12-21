@@ -13,7 +13,7 @@ from app.ScriptingFiles.FullDataScript.tracking.services import (
 )
 from app.util.observability.domain import LogLevel
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     NhlStatsSummary,
     PlayerKind,
     Player,
@@ -23,14 +23,14 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
     StatLayout,
     Team,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     PaginationViolation,
     PayloadViolation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SourceClient,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import select_stat_layout
+from app.ingestor.pipeline.domain import select_stat_layout
 from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
     NhlRosterOptions,
     NhlRosterSnapshot,
@@ -41,11 +41,11 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
 from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.policy import (
     NhlStatsOptionsPolicy,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.pipeline.policy import (
     find_stat_violation,
     CountPolicy,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (
+from app.ingestor.pipeline.schemas import (
     GoalieStatRow,
     SkaterStatRow,
     StatsPage,
@@ -53,7 +53,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (
     Roster,
     validate_payload,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     normalize_nationality,
     parse_number,
     order_team_abbreviations,

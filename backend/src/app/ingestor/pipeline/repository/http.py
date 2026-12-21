@@ -19,7 +19,7 @@ from app.ScriptingFiles.FullDataScript.tracking.services import (
 from app.util.observability.domain import LogLevel
 
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     SourceHttpOptions as SourceHttpOptions,
 )
 
