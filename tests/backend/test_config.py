@@ -372,14 +372,6 @@ class TestSingleFieldErrorMessage:
                 ),
                 id="database-pydantic-reason",
             ),
-            pytest.param(
-                (
-                    load_database_settings,
-                    {"ENV": "dev", "DB_USER": "u", "DB_NAME": "d", "DB_PORT": "70000"},
-                    "DB_PORT must be between 1 and 65535",
-                ),
-                id="database-configuration-failure",
-            ),
         ]
     )
     def single_failure(self, request):
@@ -393,6 +385,15 @@ class TestSingleFieldErrorMessage:
 
     # Rejects: a multi-field formatter that adds a prefix, a count, or a trailing
     # separator to the one-field message, changing what callers print today.
+
+    def test_bad_database_port_message_names_the_variable(self):
+        values = {"ENV": "dev", "DB_USER": "u", "DB_NAME": "d", "DB_PORT": "70000"}
+        with pytest.raises(ConfigurationError) as failure:
+            load_database_settings(values)
+        assert "DB_PORT" in str(failure.value)
+
+    # Rejects: a bad port reported under another name. The reason wording is
+    # pydantic's own since the typed DatabaseParts model (R8).
 
 
 class TestMultiFieldErrorMessage:

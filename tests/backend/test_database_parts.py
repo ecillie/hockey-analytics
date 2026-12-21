@@ -1,7 +1,7 @@
 """Typed development-URL inputs: DB_* parts, URL assembly and error naming.
 
-Plain tests characterize behavior that holds today through `load_database_settings`.
-Strict XFAIL tests await `DatabaseParts` / `assemble_database_url` (review F4, PH-9).
+Characterization tests pin the behavior through `load_database_settings`; the
+rest exercise `DatabaseParts` / `assemble_database_url` directly (review F4, PH-9).
 """
 
 import pytest
@@ -12,11 +12,6 @@ from app.util.config import ConfigurationError
 from app.util.environment import load_database_settings
 
 pytestmark = pytest.mark.unit
-
-awaiting_parts = pytest.mark.xfail(
-    strict=True,
-    reason="awaiting implementation: DatabaseParts is not in place yet",
-)
 
 DEV = {"ENV": "dev", "DB_USER": "u", "DB_NAME": "d"}
 SECRET_PASSWORD = " p@ss: w/d "
@@ -202,7 +197,6 @@ class TestDevelopmentUrlCharacterization:
     # process variables override the given mapping.
 
 
-@awaiting_parts
 class TestDatabasePartsValidation:
     """DatabaseParts validated directly from a plain mapping."""
 
@@ -297,7 +291,6 @@ class TestDatabasePartsValidation:
     # Rejects: a mutable parts model whose URL inputs change after validation.
 
 
-@awaiting_parts
 class TestAssembleDatabaseUrl:
     """assemble_database_url is a pure function of the validated parts."""
 
@@ -368,9 +361,6 @@ class TestAssembleDatabaseUrl:
 class TestDatabaseSettingsErrorNaming:
     """Through the loader: every failing DB_* variable is named, and only those."""
 
-    @pytest.mark.xfail(
-        strict=True, reason="awaiting implementation: DatabaseParts is not in place yet"
-    )
     def test_missing_user_and_name_are_both_named(self):
         error = rejected({"ENV": "dev"})
         assert failing_names(error) == {"DB_USER", "DB_NAME"}
@@ -378,9 +368,6 @@ class TestDatabaseSettingsErrorNaming:
     # Rejects: today's single "DATABASE_URL requires ..." failure, which names
     # neither variable as its own failing field.
 
-    @pytest.mark.xfail(
-        strict=True, reason="awaiting implementation: DatabaseParts is not in place yet"
-    )
     def test_only_the_missing_part_is_named(self):
         error = rejected({"ENV": "dev", "DB_NAME": "d"})
         assert failing_names(error) == {"DB_USER"}
@@ -389,9 +376,6 @@ class TestDatabaseSettingsErrorNaming:
     # Rejects: a combined message that always lists both DB_USER and DB_NAME even
     # when only one is missing.
 
-    @pytest.mark.xfail(
-        strict=True, reason="awaiting implementation: DatabaseParts is not in place yet"
-    )
     def test_bad_port_and_bad_pool_size_are_both_named(self):
         error = rejected(DEV | {"DB_PORT": "abc", "DB_POOL_SIZE": "0"})
         message = str(error)
