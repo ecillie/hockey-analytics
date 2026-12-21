@@ -16,6 +16,7 @@ saved source pages can be regression-tested without network access.
 import argparse
 import json
 import logging
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum, auto
@@ -106,9 +107,10 @@ from app.ScriptingFiles.FullDataScript.contracts.repository import (
     ContextualContractRepositoryFactory,
 )
 from app.ScriptingFiles.FullDataScript.tracking.services import build_ingestion_context
-from app.util.config import load_environment
-from app.util.observability.domain import CommandOutcome, read_logging_settings
-from app.util.observability.errors import LoggingSettingsError
+from app.util.cli import handle_configuration_error
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings
+from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -424,9 +426,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if violation := find_option_violation(options.ingestion):
         parser.error(str(violation))
     try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("historical_contracts")
     configure_command_exceptions(context)

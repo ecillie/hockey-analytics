@@ -7,7 +7,7 @@ Usage from the repository root:
 import argparse
 import json
 import logging
-import os
+import sys
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import date
@@ -35,9 +35,10 @@ from app.ScriptingFiles.FullDataScript.roster_status.services import (
     RosterStatusService,
 )
 from app.util.cli import ExitCode
-from app.util.config import load_environment
-from app.util.observability.domain import CommandOutcome, read_logging_settings
-from app.util.observability.errors import LoggingSettingsError
+from app.util.cli import handle_configuration_error
+from app.util.config import ConfigurationError
+from app.util.environment import load_ahl_settings, load_logging_settings
+from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -64,9 +65,14 @@ def sync_roster_status(
         else nhl_service
     )
     if ahl_service is None:
+        ahl_settings = load_ahl_settings()
         options = AhlFeedOptions(
-            feed_key=os.environ.get("AHL_FEED_KEY", AhlFeedOptions().feed_key),
-            season_id=os.environ.get("AHL_SEASON_ID"),
+            feed_key=(
+                AhlFeedOptions().feed_key
+                if ahl_settings.feed_key is None
+                else ahl_settings.feed_key.get_secret_value()
+            ),
+            season_id=ahl_settings.season_id,
         )
         ahl_service = AhlRosterService(http_client=JsonHttpClient(), options=options)
     with open_database_transaction(context=context) as connection:
@@ -98,9 +104,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
     try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("roster_status")
     configure_command_exceptions(context)

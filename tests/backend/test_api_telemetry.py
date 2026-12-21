@@ -211,7 +211,7 @@ class TestIngestionTelemetry:
         def in_memory_exporters(settings: TelemetrySettings) -> TelemetryExporters:
             return TelemetryExporters(spans=InMemorySpanExporter(), logs=logs)
 
-        monkeypatch.setattr(run_all, "load_environment", prod_environment)
+        monkeypatch.setattr(run_all, "snapshot_environment", prod_environment)
         monkeypatch.setattr(
             "app.util.observability.telemetry.build_azure_exporters",
             in_memory_exporters,

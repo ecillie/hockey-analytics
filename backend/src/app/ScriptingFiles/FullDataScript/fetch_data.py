@@ -3,20 +3,24 @@
 import argparse
 import json
 import logging
+import sys
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Protocol
-from urllib.parse import urlsplit
 
 from azure.identity import DefaultAzureCredential
 from azure.storage.blob import ContainerClient
 
-from app.util.config import ConfigurationError, load_environment
-from app.util.cli import ExitCode
-from app.util.observability.domain import CommandOutcome, read_logging_settings
-from app.util.observability.errors import LoggingSettingsError
+from app.util.cli import ExitCode, handle_configuration_error
+from app.util.config import ConfigurationError
+from app.util.environment import (
+    load_ingestion_settings,
+    load_logging_settings,
+    snapshot_environment,
+)
+from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_command_exceptions,
     configure_logging,
@@ -76,13 +80,12 @@ def open_azure_source(container_url: str) -> Generator[BlobSource]:
 
 
 def read_blob_url(values: Mapping[str, str]) -> str:
-    url = values.get(BLOB_URL_SETTING, "").strip()
-    parts = urlsplit(url)
-    if parts.scheme != "https" or parts.netloc == "" or parts.path.strip("/") == "":
+    blob_url = load_ingestion_settings(values).blob_url
+    if blob_url is None:
         raise ConfigurationError(
             field=BLOB_URL_SETTING, reason="must be an https blob container URL"
         )
-    return url
+    return blob_url.get_secret_value()
 
 
 def resolve_blob_path(destination: Path, name: str) -> Path:
@@ -121,12 +124,12 @@ def main(
 ) -> int:
     parser = build_parser()
     options = parser.parse_args(argv)
-    values = load_environment()
+    values = snapshot_environment()
     try:
-        settings = read_logging_settings(values)
+        settings = load_logging_settings(values)
         container_url = read_blob_url(values)
-    except (LoggingSettingsError, ConfigurationError) as error:
-        parser.error(str(error))
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("fetch_data")
     configure_command_exceptions(context)
