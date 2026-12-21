@@ -3,14 +3,13 @@
 import argparse
 import ast
 import logging
-import sys
 from collections.abc import Sequence
+from functools import partial
 from dataclasses import dataclass
 from enum import StrEnum, auto
 from pathlib import Path
 
-from app.util.cli import ExitCode, handle_configuration_error
-from app.util.config import ConfigurationError
+from app.util.cli import ExitCode, run_command
 from app.util.environment import load_logging_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
@@ -177,13 +176,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     options = CommandOptions(**vars(parser.parse_args(argv)))
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("verify_python_rules")
     configure_command_exceptions(context)
@@ -216,6 +212,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("Python structural rules passed; semantic rules require manual review.")
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

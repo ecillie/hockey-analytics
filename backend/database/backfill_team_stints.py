@@ -3,8 +3,8 @@
 import argparse
 import json
 import logging
-import sys
 from collections.abc import Sequence
+from functools import partial
 from dataclasses import dataclass
 
 from app.database import connect_database, init_db
@@ -14,8 +14,7 @@ from app.ScriptingFiles.FullDataScript.team_stints import (
 )
 from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
 from app.util.cleanup import complete_cleanup
-from app.util.cli import CommandOptionError, ExitCode, handle_configuration_error
-from app.util.config import ConfigurationError
+from app.util.cli import CommandOptionError, ExitCode, run_command
 from app.util.environment import load_logging_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
@@ -56,15 +55,12 @@ def find_option_violation(options: CommandOptions) -> CommandOptionError | None:
     return None
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     options = CommandOptions(**vars(parser.parse_args(argv)))
     if violation := find_option_violation(options):
         parser.error(str(violation))
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("backfill_team_stints")
     configure_command_exceptions(context)
@@ -117,6 +113,10 @@ def repair_team_stints(
         raise
     finally:
         complete_cleanup((connection.close,), primary)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

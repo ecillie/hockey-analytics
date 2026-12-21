@@ -6,12 +6,12 @@ import os
 import subprocess
 import sys
 from collections.abc import Sequence
+from functools import partial
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from app.util.config import ConfigurationError
 from app.util.cleanup import complete_cleanup
-from app.util.cli import ExitCode, handle_configuration_error
+from app.util.cli import ExitCode, run_command
 from app.util.environment import (
     child_environment,
     load_logging_settings,
@@ -367,10 +367,10 @@ def find_option_error(options: CommandOptions) -> str | None:
             f"--scratch-url database must start with {SCRATCH_PREFIX} "
             "or be confirmed with --scratch-ok-to-drop"
         )
-    try:
-        target_url = options.target_url or resolve_database_url()
-    except ConfigurationError as error:
-        return f"no target database: {error}"
+    return None
+
+
+def find_target_error(target_url: str) -> str | None:
     try:
         make_url(target_url)
     except (ArgumentError, ValueError):
@@ -378,16 +378,16 @@ def find_option_error(options: CommandOptions) -> str | None:
     return None
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     options = CommandOptions(**vars(parser.parse_args(argv)))
     option_error = find_option_error(options)
     if option_error is not None:
         parser.error(option_error)
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    target_error = find_target_error(options.target_url or resolve_database_url())
+    if target_error is not None:
+        parser.error(target_error)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("catalog_diff")
     configure_command_exceptions(context)
@@ -426,6 +426,10 @@ def execute_command(
         return ExitCode.SUCCESS
     print("\n".join(differences))
     return ExitCode.FAILURE
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

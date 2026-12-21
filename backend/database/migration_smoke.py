@@ -2,10 +2,10 @@
 
 import argparse
 import logging
-import sys
 from collections.abc import Sequence
+from functools import partial
 
-from app.util.config import ConfigurationError, DatabaseSettings
+from app.util.config import DatabaseSettings
 from app.database import open_database_resources
 from app.main import create_runtime_app
 from app.util.smoke import (
@@ -14,7 +14,7 @@ from app.util.smoke import (
     SmokeResponseError,
     ReferenceDataError,
 )
-from app.util.cli import ExitCode, handle_configuration_error
+from app.util.cli import ExitCode, run_command
 from app.util.environment import load_database_settings, load_logging_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
@@ -78,14 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description=__doc__)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = load_logging_settings()
-        database_settings = load_database_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
+    database_settings = load_database_settings()
     configure_logging(settings)
     context = start_command("migration_smoke")
     configure_command_exceptions(context)
@@ -115,6 +112,10 @@ def execute_command(database_settings: DatabaseSettings) -> int:
         print("PASS /api/seasons")
         print("PASS /api/teams")
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

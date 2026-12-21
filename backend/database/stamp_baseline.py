@@ -6,11 +6,11 @@ import os
 import subprocess
 import sys
 from collections.abc import Sequence
+from functools import partial
 from dataclasses import dataclass
 
-from app.util.config import ConfigurationError
 from app.util.cleanup import complete_cleanup
-from app.util.cli import ExitCode, handle_configuration_error
+from app.util.cli import ExitCode, run_command
 from app.util.environment import (
     child_environment,
     load_logging_settings,
@@ -38,6 +38,7 @@ try:
         build_scratch_catalog,
         diff_catalogs,
         find_option_error,
+        find_target_error,
         scratch_is_target,
         read_catalog,
     )
@@ -51,6 +52,7 @@ except ModuleNotFoundError:  # run as a script, where only this directory is imp
         build_scratch_catalog,
         diff_catalogs,
         find_option_error,
+        find_target_error,
         scratch_is_target,
         read_catalog,
     )
@@ -131,7 +133,7 @@ def stamp_database(target_url: str, revision: str) -> None:
         raise StampError(returncode=result.returncode, stderr=result.stderr)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     values = vars(parser.parse_args(argv))
     dry_run = values.pop("dry_run")
@@ -139,10 +141,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     option_error = find_option_error(options.catalog)
     if option_error is not None:
         parser.error(option_error)
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    target_error = find_target_error(
+        options.catalog.target_url or resolve_database_url()
+    )
+    if target_error is not None:
+        parser.error(target_error)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("stamp_baseline")
     configure_command_exceptions(context)
@@ -194,6 +198,10 @@ def execute_command(
     stamp_database(target_url, revision)
     print(f"stamped {revision}")
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":
