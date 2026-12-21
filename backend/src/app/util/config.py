@@ -152,6 +152,14 @@ def assemble_database_url(parts: DatabaseParts) -> SecretStr:
 
 
 NO_DATABASE_URL = SecretStr("")
+DATABASE_PART_KEYS = frozenset(
+    {"DB_USER", "DB_NAME", "DB_HOST", "DB_PORT", "DB_PASSWORD"}
+)
+SCOPED_URL_KEYS = {
+    "dev": "DEV_DATABASE_URL",
+    "nonprod": "NONPROD_DATABASE_URL",
+    "prod": "PROD_DATABASE_URL",
+}
 
 
 class DatabaseSettings(SettingsModel):
@@ -170,8 +178,8 @@ class DatabaseSettings(SettingsModel):
     prod_database_url: SecretStr | None = Field(
         default=None, repr=False, exclude=True, validation_alias="PROD_DATABASE_URL"
     )
-    part_inputs: dict[str, object] = Field(
-        default_factory=dict, repr=False, exclude=True
+    part_inputs: tuple[tuple[str, object], ...] = Field(
+        default=(), repr=False, exclude=True
     )
     database_url: SecretStr = Field(
         default=NO_DATABASE_URL,
@@ -201,8 +209,24 @@ class DatabaseSettings(SettingsModel):
 
     @classmethod
     def resolve_inputs(cls, values: dict[str, object]) -> dict[str, object]:
-        parts = {key: value for key, value in values.items() if key.startswith("DB_")}
+        if cls.url_supplied(values):
+            return values
+        parts = tuple(
+            (key, SecretStr(value) if key == "DB_PASSWORD" else value)
+            for key, value in values.items()
+            if key in DATABASE_PART_KEYS and isinstance(value, str)
+        )
         return {**values, "part_inputs": parts}
+
+    @classmethod
+    def url_supplied(cls, values: dict[str, object]) -> bool:
+        if values.get("DATABASE_URL") not in (None, ""):
+            return True
+        environment = values.get("ENV")
+        if not isinstance(environment, str):
+            return False
+        scoped = SCOPED_URL_KEYS.get(environment.lower())
+        return scoped is not None and values.get(scoped) is not None
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -226,12 +250,12 @@ class DatabaseSettings(SettingsModel):
                 reason=f"or DATABASE_URL is required for ENV={environment.value}",
             )
         return assemble_database_url(
-            DatabaseParts.model_validate(info.data["part_inputs"])
+            DatabaseParts.model_validate(dict(info.data["part_inputs"]))
         )
 
     @field_validator("database_url")
     @classmethod
-    def validate_database_url(cls, value: SecretStr) -> SecretStr:
+    def validate_database_url(cls, value: SecretStr, info: ValidationInfo) -> SecretStr:
         from sqlalchemy.engine import make_url
         from sqlalchemy.exc import ArgumentError
 
@@ -240,7 +264,16 @@ class DatabaseSettings(SettingsModel):
         try:
             make_url(value.get_secret_value())
         except (ArgumentError, ValueError):
-            raise ValueError("must be a valid database URL") from None
+            environment = info.data.get("environment")
+            scoped = (
+                SCOPED_URL_KEYS[environment.value]
+                if environment is not None
+                and info.data.get(f"{environment.value}_database_url") is not None
+                else "DATABASE_URL"
+            )
+            raise configuration_failure(
+                field=scoped, reason="must be a valid database URL"
+            ) from None
         return value
 
 

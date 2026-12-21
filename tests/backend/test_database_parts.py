@@ -402,10 +402,6 @@ class TestDatabaseSettingsErrorNaming:
 PASSWORD = "SEKRET-pw/1"
 PASSWORD_QUOTED = "SEKRET-pw%2F1"
 WITH_PASSWORD = DEV | {"DB_PASSWORD": PASSWORD}
-AWAITING_SECRET_FREE_STATE = (
-    "awaiting implementation: DatabaseSettings keeps the DB_* password only as a "
-    "SecretStr (or not at all), in no mutable dict"
-)
 
 
 def reachable(root: object) -> Iterator[object]:
@@ -479,7 +475,6 @@ class TestSettingsStateHoldsNoPlainSecret:
     # Rejects: a walker that skips containers or SecretStr-blind string matching,
     # which would let the XFAIL tests below pass on any implementation.
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_SECRET_FREE_STATE)
     @pytest.mark.parametrize("view", VIEWS, ids=list(VIEWS))
     def test_dev_assembly_leaves_no_plain_password_in_state(self, view):
         settings = VIEWS[view](load_database_settings(WITH_PASSWORD))
@@ -491,7 +486,6 @@ class TestSettingsStateHoldsNoPlainSecret:
     # a repr-only fix. The last assertion proves the URL still carries the secret
     # (an implementation that simply drops the password fails it).
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_SECRET_FREE_STATE)
     @pytest.mark.parametrize(("environment", "scoped"), SCOPED_URLS)
     def test_scoped_url_leaves_no_unused_password_in_state(self, environment, scoped):
         values = WITH_PASSWORD | {
@@ -504,7 +498,6 @@ class TestSettingsStateHoldsNoPlainSecret:
 
     # Rejects: retaining the unused DB_PASSWORD when a scoped URL wins.
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_SECRET_FREE_STATE)
     def test_generic_url_leaves_no_unused_password_in_state(self):
         values = WITH_PASSWORD | {"DATABASE_URL": "postgresql://generic.test/g"}
         settings = load_database_settings(values)
@@ -513,7 +506,6 @@ class TestSettingsStateHoldsNoPlainSecret:
 
     # Rejects: retaining the unused DB_PASSWORD when DATABASE_URL is given.
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_SECRET_FREE_STATE)
     @pytest.mark.parametrize(
         "values",
         [
@@ -526,7 +518,7 @@ class TestSettingsStateHoldsNoPlainSecret:
     )
     def test_state_has_no_mutable_container(self, values):
         settings = load_database_settings(values)
-        assert mutable_containers(vars(settings)) == []
+        assert mutable_containers(settings) == []
 
     # Rejects: a frozen model whose part_inputs (or any replacement) is still a
     # mutable dict/list/set, so the "frozen" settings can be changed in place.
@@ -535,10 +527,6 @@ class TestSettingsStateHoldsNoPlainSecret:
 class TestSettingsIdentity:
     """Hash and equality of frozen settings; hashing worked before the typed parts."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: frozen DatabaseSettings is hashable again",
-    )
     @pytest.mark.parametrize(
         "values",
         [
@@ -582,11 +570,6 @@ class TestSettingsIdentity:
 class TestMalformedUrlNamesAnEnvironmentVariable:
     """PH-13: the failing name is an environment variable, not a Python attribute."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: malformed scoped URL error names the "
-        "environment variable, not the database_url attribute",
-    )
     @pytest.mark.parametrize(("environment", "scoped"), SCOPED_URLS)
     def test_malformed_scoped_url_names_a_variable(self, environment, scoped):
         error = rejected({"ENV": environment, scoped: "notaurl"})
@@ -597,11 +580,6 @@ class TestMalformedUrlNamesAnEnvironmentVariable:
     # Rejects: the attribute name "database_url" leaking (today), or a fix naming
     # another environment's scoped variable.
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: malformed assembled URL error names an "
-        "environment variable, not the database_url attribute",
-    )
     def test_malformed_assembled_url_names_a_variable(self):
         error = rejected(DEV | {"DB_HOST": "a b:c"})
         assert error.field == error.field.upper()
