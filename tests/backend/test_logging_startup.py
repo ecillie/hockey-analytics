@@ -234,13 +234,13 @@ class TestInvalidLoggingStartup:
         from unittest.mock import patch
         from app.main import create_runtime_app
         from app.util.cli import ExitCode
-        from app.util.observability.domain import LoggingSettingsError
+        from app.util.config import ConfigurationError
 
         def main() -> int:
-            with patch("app.main.get_database_settings", side_effect=AssertionError("database settings read")):
+            with patch("app.main.load_database_settings", side_effect=AssertionError("database settings read")):
                 try:
                     create_runtime_app()
-                except LoggingSettingsError as error:
+                except ConfigurationError as error:
                     print(json.dumps({"field": error.field, "handler": logging.getHandlerByName("tradevalue.diagnostics") is not None}))
             return ExitCode.SUCCESS
 

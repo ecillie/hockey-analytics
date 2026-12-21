@@ -14,7 +14,8 @@ from app.util.cleanup import complete_cleanup, retain_cleanup_failure
 from app.util.observability.domain import DiagnosticContext, TransactionOutcome
 from app.util.observability.services import report_transaction_outcome
 from app.util.errors import MissingDatabaseSchemaError
-from app.util.config import DatabaseSettings, get_database_settings
+from app.util.config import DatabaseSettings
+from app.util.environment import load_database_settings
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -57,7 +58,7 @@ def open_database_resources(settings: DatabaseSettings) -> Generator[DatabaseRes
 
 
 def init_db(settings: DatabaseSettings | None = None) -> None:
-    selected = get_database_settings() if settings is None else settings
+    selected = load_database_settings() if settings is None else settings
     with (
         open_database_resources(selected) as resources,
         resources.engine.connect() as connection,
@@ -70,7 +71,7 @@ def init_db(settings: DatabaseSettings | None = None) -> None:
 
 
 def connect_database(settings: DatabaseSettings | None = None) -> PgConnection:
-    selected = get_database_settings() if settings is None else settings
+    selected = load_database_settings() if settings is None else settings
     return psycopg2.connect(
         selected.database_url.get_secret_value(),
         connect_timeout=selected.connect_timeout_seconds,
