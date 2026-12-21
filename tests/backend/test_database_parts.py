@@ -616,3 +616,163 @@ class TestEnvironmentErrorNaming:
 
     # Rejects: an ENV failure reported under "environment" (the attribute) or a
     # DB_*/URL variable.
+
+
+def direct_settings(values: Mapping[str, object]) -> DatabaseSettings:
+    """Validate a mapping that may hold non-str values, as a direct caller would.
+
+    `load_database_settings` is typed for str values; this mirrors its error
+    conversion for the by-name cases where a caller passes ints or SecretStr.
+    """
+    try:
+        return DatabaseSettings.model_validate(values)
+    except ValidationError as error:
+        raise config.configuration_error(error) from None
+
+
+def rejected_direct(values: Mapping[str, object]) -> ConfigurationError:
+    with pytest.raises(ConfigurationError) as failure:
+        direct_settings(values)
+    return failure.value
+
+
+def in_order(values: Mapping[str, str], keys: tuple[str, ...]) -> dict[str, str]:
+    assert set(keys) == set(values), "the ordering must list exactly the given keys"
+    return {key: values[key] for key in keys}
+
+
+FULL_VALUES = DEV | {"DB_HOST": "db.internal", "DB_PORT": "6543", "DB_PASSWORD": "pw"}
+KEY_ORDERINGS = [
+    pytest.param(
+        ("ENV", "DB_USER", "DB_NAME", "DB_HOST", "DB_PORT", "DB_PASSWORD"),
+        ("DB_PASSWORD", "DB_PORT", "DB_HOST", "DB_NAME", "DB_USER", "ENV"),
+        id="reversed",
+    ),
+    pytest.param(
+        ("ENV", "DB_USER", "DB_NAME", "DB_HOST", "DB_PORT", "DB_PASSWORD"),
+        ("DB_HOST", "DB_PASSWORD", "ENV", "DB_NAME", "DB_PORT", "DB_USER"),
+        id="shuffled",
+    ),
+]
+
+
+class TestSettingsIgnoreInputOrder:
+    """PH-16: mapping key order is not part of the settings' identity."""
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: part_inputs follows input key order",
+    )
+    @pytest.mark.parametrize(("first", "second"), KEY_ORDERINGS)
+    def test_key_order_does_not_change_equality_or_hash_with_password(
+        self, first, second
+    ):
+        one = load_database_settings(in_order(FULL_VALUES, first))
+        two = load_database_settings(in_order(FULL_VALUES, second))
+        assert one == two
+        assert hash(one) == hash(two)
+
+    # Rejects: sorting only the keys of a copy used for the URL while the stored
+    # tuple still follows input order, or fixing __eq__ but not __hash__ (the
+    # hash assertion), or comparing only the URL and ignoring the other fields.
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: part_inputs follows input key order",
+    )
+    def test_key_order_does_not_change_equality_or_hash_without_password(self):
+        without_password = {k: v for k, v in FULL_VALUES.items() if k != "DB_PASSWORD"}
+        keys = tuple(without_password)
+        one = load_database_settings(in_order(without_password, keys))
+        two = load_database_settings(in_order(without_password, keys[::-1]))
+        assert one == two
+        assert hash(one) == hash(two)
+
+    # Rejects: an order fix that only handles the SecretStr-wrapped password, so
+    # the plain DB_* pairs still differ by position.
+
+    def test_a_different_port_is_unequal(self):
+        one = load_database_settings(FULL_VALUES)
+        two = load_database_settings(FULL_VALUES | {"DB_PORT": "6544"})
+        assert one != two
+
+    # Rejects: an order-independence fix that discards the DB_* values from
+    # identity altogether (for example comparing only ENV), which would make
+    # settings that connect to different ports compare equal.
+
+
+class TestNonStringPartsReachValidation:
+    """PH-17: non-str DB_* values are validated, never silently dropped."""
+
+    def test_string_port_lands_in_the_url(self):
+        settings = direct_settings(DEV | {"DB_PORT": "6543"})
+        assert settings.database_url.get_secret_value() == (
+            "postgresql://u@localhost:6543/d"
+        )
+
+    # Rejects: nothing new today; characterizes the str form the int form must
+    # match, so a regression there is not blamed on the non-str handling.
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
+    )
+    def test_int_port_lands_in_the_url(self):
+        settings = direct_settings(DEV | {"DB_PORT": 6543})
+        assert settings.database_url.get_secret_value() == (
+            "postgresql://u@localhost:6543/d"
+        )
+
+    # Rejects: the filter that drops the int and falls back to port 5432, or an
+    # implementation that keeps the int but formats it into a different port.
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
+    )
+    def test_secret_password_lands_in_the_url(self):
+        settings = direct_settings(DEV | {"DB_PASSWORD": SecretStr("zz")})
+        assert settings.database_url.get_secret_value() == (
+            "postgresql://u:zz@localhost:5432/d"
+        )
+
+    # Rejects: dropping the SecretStr (URL without credentials), or coercing it
+    # with str() so the URL carries the masked text "**********".
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
+    )
+    def test_secret_password_is_not_held_as_a_plain_string(self):
+        settings = direct_settings(DEV | {"DB_PASSWORD": SecretStr(PASSWORD)})
+        assert settings.database_url.get_secret_value() == (
+            f"postgresql://u:{PASSWORD_QUOTED}@localhost:5432/d"
+        )
+        assert plain_password_holders(vars(settings)) == []
+
+    # Rejects: storing the unwrapped password as a plain str in the settings state
+    # to make the URL work; the first assertion rules out simply dropping it.
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
+    )
+    def test_non_string_password_names_db_password(self):
+        error = rejected_direct(DEV | {"DB_PASSWORD": 12345})
+        assert error.field == "DB_PASSWORD"
+        assert "DB_PASSWORD" in str(error)
+
+    # Rejects: the silent drop (no error, URL without credentials), or coercing
+    # 12345 to "12345" so a bad value silently becomes a password.
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: resolve_inputs drops non-str DB_* values",
+    )
+    def test_non_string_user_names_db_user_without_claiming_it_is_missing(self):
+        error = rejected_direct({"ENV": "dev", "DB_USER": 5, "DB_NAME": "d"})
+        assert error.field == "DB_USER"
+        assert "Field required" not in str(error)
+
+    # Rejects: the drop that turns a supplied-but-wrong DB_USER into "Field
+    # required", telling the operator the variable is unset.
