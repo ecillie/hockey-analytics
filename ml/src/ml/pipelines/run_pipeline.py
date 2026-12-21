@@ -2,13 +2,14 @@
 
 import argparse
 import logging
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.util.config import load_environment
-from app.util.cli import CommandOptionError, ExitCode
-from app.util.observability.domain import CommandOutcome, read_logging_settings
-from app.util.observability.errors import LoggingSettingsError
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings
+from app.util.cli import CommandOptionError, ExitCode, handle_configuration_error
+from app.util.observability.domain import CommandOutcome
 from ml.observability.services import report_ml_progress
 from app.util.observability.services import (
     configure_logging,
@@ -58,9 +59,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if violation := find_option_violation(options):
         parser.error(str(violation))
     try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("ml.run_pipeline")
     configure_command_exceptions(context)
