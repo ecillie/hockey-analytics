@@ -96,7 +96,7 @@ def may_read_environment(path: Path) -> bool:
 
 
 def find_os_aliases(tree: ast.AST) -> frozenset[str]:
-    return frozenset(
+    return frozenset({"os"}) | frozenset(
         name.asname or name.name
         for node in ast.walk(tree)
         if isinstance(node, ast.Import)

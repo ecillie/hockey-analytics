@@ -335,12 +335,6 @@ class TestEnvironmentReadThroughAliases:
         assert inspect_source(source, path) == ()
 
 
-PLAIN_OS_PENDING = pytest.mark.xfail(
-    strict=True,
-    reason="awaiting implementation: plain os name is no longer banned after alias tracking",
-)
-
-
 class TestPlainOsNameStaysBanned:
     reported_cases = (
         # Rejects an implementation that treats only imports named exactly "os"
@@ -352,7 +346,6 @@ class TestPlainOsNameStaysBanned:
                 lines=(2,),
             ),
             id="dotted-import-environ",
-            marks=PLAIN_OS_PENDING,
         ),
         # Rejects the same defect for getenv, so a fix cannot cover environ alone.
         pytest.param(
@@ -362,7 +355,6 @@ class TestPlainOsNameStaysBanned:
                 lines=(2,),
             ),
             id="dotted-import-getenv",
-            marks=PLAIN_OS_PENDING,
         ),
         # Rejects an implementation that bans the name only when some import binds it.
         pytest.param(
@@ -372,7 +364,6 @@ class TestPlainOsNameStaysBanned:
                 lines=(1,),
             ),
             id="no-import-environ",
-            marks=PLAIN_OS_PENDING,
         ),
         # Rejects an implementation that bans environ and getenv but not environb
         # for the plain name.
@@ -383,7 +374,6 @@ class TestPlainOsNameStaysBanned:
                 lines=(1,),
             ),
             id="no-import-environb",
-            marks=PLAIN_OS_PENDING,
         ),
         # Rejects an implementation that replaces the literal name "os" with the
         # collected aliases instead of adding them to it.
@@ -394,7 +384,6 @@ class TestPlainOsNameStaysBanned:
                 lines=(2, 3),
             ),
             id="alias-and-plain-name-in-one-file",
-            marks=PLAIN_OS_PENDING,
         ),
     )
     ignored_cases = (
