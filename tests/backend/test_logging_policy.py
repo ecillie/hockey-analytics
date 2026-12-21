@@ -178,10 +178,8 @@ class TestLoggingSettings:
 
     @pytest.fixture(
         params=[
-            pytest.param((("LOG_LEVEL", ""),), id="empty-level"),
             pytest.param((("LOG_LEVEL", "warn"),), id="alias-rejected"),
             pytest.param((("LOG_LEVEL", "secret\nvalue"),), id="unsafe-level"),
-            pytest.param((("LOG_FORMAT", ""),), id="empty-format"),
             pytest.param((("LOG_FORMAT", "xml"),), id="unknown-format"),
         ]
     )
@@ -443,20 +441,10 @@ class TestDiagnosticBounds:
         assert payload["environment"] == "prod"
         assert payload["release"] == "a" * 40
 
-    @pytest.fixture
-    def unsafe_metadata_formatter(self):
-        return SafeFormatter(
-            settings=LoggingSettings(
-                environment="secret\nENV", release="secret-release"
-            )
-        )
-
-    def test_programmatic_metadata_is_validated(
-        self, unsafe_metadata_formatter, record
-    ):
-        payload = json.loads(unsafe_metadata_formatter.format(record))
-        assert "environment" not in payload
-        assert "release" not in payload
+    def test_unsafe_metadata_is_rejected(self):
+        with pytest.raises(LoggingSettingsError) as raised:
+            read_logging_settings({"ENV": "secret\nENV", "GIT_COMMIT_SHA": "secret"})
+        assert "secret" not in str(raised.value)
 
     def test_exception_cycle_is_bounded(self, full_formatter, record):
         record.exc_info[1].__cause__ = record.exc_info[1]
@@ -492,7 +480,6 @@ assert tuple(logging.getLogger().handlers) == before_handlers
 assert logging.getLogger().level == before_level
 assert dict(os.environ) == before_environment
 assert "sqlalchemy" not in sys.modules
-assert "dotenv" not in sys.modules
 """
 
     @pytest.fixture

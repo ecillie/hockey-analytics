@@ -60,7 +60,9 @@ def build_azure_exporters(settings: TelemetrySettings) -> TelemetryExporters:
     )
 
     options = {
-        "connection_string": settings.connection_string,
+        "connection_string": settings.connection_string.get_secret_value()
+        if settings.connection_string is not None
+        else None,
         "disable_offline_storage": True,
     }
     return TelemetryExporters(

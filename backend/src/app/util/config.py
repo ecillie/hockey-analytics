@@ -2,14 +2,13 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import StrEnum, auto
+from enum import IntEnum, StrEnum, auto
 import os
 from pathlib import Path
 import re
 from typing import ClassVar
 from urllib.parse import quote, urlsplit
 
-from dotenv.main import DotEnv
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from pydantic_settings import (
@@ -17,10 +16,27 @@ from pydantic_settings import (
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError
 
-from app.util.observability.domain import LogFormat, LogLevel
+
+class LogLevel(IntEnum):
+    DEBUG = 10
+    INFO = 20
+    WARNING = 30
+    ERROR = 40
+    CRITICAL = 50
+
+
+class LogFormat(StrEnum):
+    JSON = auto()
+    TEXT = auto()
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class RecordLimits:
+    record_bytes: int = 8192
+    string_characters: int = 256
+    stack_frames: int = 12
+    exception_depth: int = 4
 
 
 class ConfigurationError(RuntimeError):
@@ -117,6 +133,9 @@ class DatabaseSettings(SettingsModel):
     @field_validator("database_url")
     @classmethod
     def validate_database_url(cls, value: SecretStr) -> SecretStr:
+        from sqlalchemy.engine import make_url
+        from sqlalchemy.exc import ArgumentError
+
         try:
             make_url(value.get_secret_value())
         except (ArgumentError, ValueError):
@@ -217,6 +236,11 @@ class LoggingSettings(SettingsModel):
     release: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{40}$", validation_alias="GIT_COMMIT_SHA"
     )
+    limits: RecordLimits = Field(default_factory=RecordLimits)
+
+    @property
+    def enabled(self) -> bool:
+        return self.environment not in (AppEnvironment.NONPROD, AppEnvironment.PROD)
 
     @field_validator("level", mode="before")
     @classmethod
@@ -304,6 +328,8 @@ class DatabaseEnvironment:
 
 
 def load_environment(*, env_file: Path | None = None) -> dict[str, str]:
+    from dotenv.main import DotEnv
+
     exported = dict(os.environ)
     selected = (
         env_file

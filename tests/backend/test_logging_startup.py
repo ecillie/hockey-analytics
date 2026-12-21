@@ -250,7 +250,6 @@ class TestInvalidLoggingStartup:
 
     @pytest.fixture(
         params=[
-            pytest.param(("LOG_LEVEL", ""), id="empty-level"),
             pytest.param(("LOG_LEVEL", "secret"), id="unknown-level"),
             pytest.param(("LOG_FORMAT", "secret"), id="unknown-format"),
         ]

@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.util.observability.domain import LogFormat, LogLevel
 from app.util.config import (
+    LogFormat,
+    LogLevel,
+    RecordLimits,
     ApiSettings,
     AppEnvironment,
     ConfigurationError,
@@ -318,3 +320,17 @@ class TestDiagnosticSettings:
             "http://localhost:5173",
             "http://127.0.0.1:5173",
         )
+
+
+class TestLoggingEnabledAndLimits:
+    @pytest.mark.parametrize(
+        ("environment", "enabled"),
+        [(None, True), ("dev", True), ("nonprod", False), ("prod", False)],
+    )
+    def test_enabled_follows_environment(self, environment, enabled):
+        values = {} if environment is None else {"ENV": environment}
+        assert LoggingSettings.model_validate(values).enabled is enabled
+
+    def test_limits_use_defaults(self):
+        settings = LoggingSettings.model_validate({"RECORD_BYTES": "1"})
+        assert settings.limits == RecordLimits()
