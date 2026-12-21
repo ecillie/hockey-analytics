@@ -20,6 +20,12 @@ class TestInvalidLogLevel:
         (
             pytest.param("backend.database.catalog_diff", DATABASE_ARGUMENTS),
             pytest.param("backend.database.stamp_baseline", DATABASE_ARGUMENTS),
+            pytest.param("backend.database.migration_preflight", ()),
+            pytest.param("backend.database.verify_migrations", ()),
+            pytest.param("backend.database.container_smoke", ()),
+            pytest.param("backend.database.verify_python_rules", ()),
+            pytest.param("backend.database.migration_smoke", ()),
+            pytest.param("backend.database.backfill_team_stints", ()),
             pytest.param(
                 "app.ScriptingFiles.FullDataScript.populate_roster_status", ()
             ),
