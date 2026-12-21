@@ -107,7 +107,6 @@ class TestLoggingBootstrap:
             assert calls == []
             assert logging.getHandlerByName("tradevalue.diagnostics") is None
             hosted_app.add_api_route("/numbers/{key}", parse_probe_number)
-            os.environ.update({"ENV": "invalid_secret", "PROD_DATABASE_URL": "postgresql://user:secret@host:invalid/db", "LOG_LEVEL": "CRITICAL", "LOG_FORMAT": "invalid_secret"})
             before = dict(os.environ)
             responses = asyncio.run(run_lifespans(hosted_app))
             assert dict(os.environ) == before

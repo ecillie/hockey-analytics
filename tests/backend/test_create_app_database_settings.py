@@ -21,12 +21,6 @@ from app.util.tests.resources import open_sqlite_engine
 
 pytestmark = pytest.mark.unit
 
-AWAITING = pytest.mark.xfail(
-    strict=True,
-    reason="awaiting implementation: create_app database_settings is not yet a "
-    "zero-argument factory called at lifespan startup",
-)
-
 # ty sees the current signature; this alias keeps the new keyword shape callable.
 build_app: Callable[..., FastAPI] = create_app
 
@@ -84,7 +78,6 @@ class TestFactoryTiming:
         assert factory.calls == 0
         assert recorder.received == []
 
-    @AWAITING
     def test_lifespan_entry_calls_the_factory_once_and_hands_its_result_on(
         self, recorder
     ):
@@ -100,7 +93,6 @@ class TestFactoryTiming:
             assert factory.calls == 1
         assert factory.calls == 1
 
-    @AWAITING
     def test_database_resources_live_only_during_the_lifespan(self, recorder):
         # Rejects: resources left on application.state after shutdown.
         application = build_app(
@@ -110,7 +102,6 @@ class TestFactoryTiming:
             assert application.state.database is recorder.resources
         assert application.state.database is None
 
-    @AWAITING
     def test_each_app_instance_calls_its_own_factory(self, recorder):
         # Rejects: a factory result cached across app instances.
         first, second = SettingsFactory(), SettingsFactory()
@@ -123,7 +114,6 @@ class TestFactoryTiming:
         assert len(recorder.received) == 2
         assert recorder.received[0] is not recorder.received[1]
 
-    @AWAITING
     def test_functools_partial_factory_is_accepted(self, recorder):
         # Rejects: an implementation that demands a plain function or a named type.
         application = build_app(
@@ -138,7 +128,6 @@ class TestFactoryTiming:
 
 
 class TestFactoryFailure:
-    @AWAITING
     def test_bad_setting_fails_startup_not_construction(self, recorder):
         # Rejects: validation at construction, the error swallowed, or converted to
         # a generic error that loses the variable name.
@@ -186,7 +175,6 @@ class TestRuntimeApp:
         with pytest.raises(ConfigurationError, match="DB_PORT"):
             TestClient(application).__enter__()
 
-    @AWAITING
     def test_runtime_app_passes_the_environment_loader_itself(
         self, invalid_port_environment
     ):
@@ -202,7 +190,6 @@ class TestRuntimeApp:
             create_runtime_app()
         assert captured[0]["database_settings"] is load_database_settings
 
-    @AWAITING
     def test_runtime_app_retains_no_copy_of_the_process_environment(
         self, invalid_port_environment, monkeypatch
     ):
@@ -255,7 +242,6 @@ class TestRemovedEnvironmentTypes:
     def name(self, request):
         return request.param
 
-    @AWAITING
     def test_environment_carriers_no_longer_exist(self, name):
         # Rejects: leaving the old carrier types in app.util.config as a second shape.
         assert not hasattr(app.util.config, name)

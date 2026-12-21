@@ -54,9 +54,11 @@ class TestApplicationResources:
 
     @pytest.fixture
     def application(self, scenario):
-        settings = DatabaseSettings(
-            environment=AppEnvironment.DEV, database_url="sqlite://"
-        )
+        def settings() -> DatabaseSettings:
+            return DatabaseSettings(
+                environment=AppEnvironment.DEV, database_url="sqlite://"
+            )
+
         application = create_app(
             database_settings=settings, resource_factory=scenario.create_resources
         )

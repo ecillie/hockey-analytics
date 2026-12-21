@@ -1,7 +1,7 @@
 """Frozen pydantic settings models built only from the mapping they are given."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import IntEnum, StrEnum, auto
 from pathlib import Path
 import re
@@ -402,11 +402,3 @@ class MlPathSettings(SettingsModel):
     evaluation_dir: Path | None = Field(
         default=None, validation_alias="TRADEVALUE_EVALUATION_DIR"
     )
-
-
-type EnvironmentSnapshot = tuple[tuple[str, str], ...]
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class DatabaseEnvironment:
-    values: EnvironmentSnapshot = field(repr=False)
