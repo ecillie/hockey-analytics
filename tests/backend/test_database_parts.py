@@ -4,11 +4,15 @@ Characterization tests pin the behavior through `load_database_settings`; the
 rest exercise `DatabaseParts` / `assemble_database_url` directly (review F4, PH-9).
 """
 
+import copy
+import dataclasses
+from collections.abc import Callable, Iterator, Mapping
+
 import pytest
-from pydantic import SecretStr, ValidationError
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from app.util import config
-from app.util.config import ConfigurationError
+from app.util.config import ConfigurationError, DatabaseSettings
 from app.util.environment import load_database_settings
 
 pytestmark = pytest.mark.unit
@@ -393,3 +397,244 @@ class TestDatabaseSettingsErrorNaming:
 
     # Rejects: an implementation that reports DB_PORT when only another variable
     # failed (a parts-validation error leaking into an unrelated failure).
+
+
+PASSWORD = "SEKRET-pw/1"
+PASSWORD_QUOTED = "SEKRET-pw%2F1"
+WITH_PASSWORD = DEV | {"DB_PASSWORD": PASSWORD}
+AWAITING_SECRET_FREE_STATE = (
+    "awaiting implementation: DatabaseSettings keeps the DB_* password only as a "
+    "SecretStr (or not at all), in no mutable dict"
+)
+
+
+def reachable(root: object) -> Iterator[object]:
+    """Every object reachable through containers and models, SecretStr opaque."""
+    pending = [root]
+    seen: set[int] = set()
+    while pending:
+        item = pending.pop()
+        if id(item) in seen or isinstance(item, SecretStr):
+            continue
+        seen.add(id(item))
+        yield item
+        if isinstance(item, Mapping):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            pending.extend(item)
+        elif isinstance(item, BaseModel):
+            pending.extend(vars(item).values())
+            pending.append(item.model_extra)
+        elif dataclasses.is_dataclass(item) and not isinstance(item, type):
+            pending.extend(vars(item).values())
+
+
+def plain_password_holders(root: object) -> list[object]:
+    """Plain strings reachable from root that contain the password, quoted or not."""
+    return [
+        item
+        for item in reachable(root)
+        if isinstance(item, str) and (PASSWORD in item or PASSWORD_QUOTED in item)
+    ]
+
+
+def mutable_containers(root: object) -> list[object]:
+    return [item for item in reachable(root) if isinstance(item, (dict, list, set))]
+
+
+def same_object(settings: DatabaseSettings) -> DatabaseSettings:
+    return settings
+
+
+def shallow_copy(settings: DatabaseSettings) -> DatabaseSettings:
+    return settings.model_copy()
+
+
+def deep_copy(settings: DatabaseSettings) -> DatabaseSettings:
+    return copy.deepcopy(settings)
+
+
+VIEWS: dict[str, Callable[[DatabaseSettings], DatabaseSettings]] = {
+    "direct": same_object,
+    "model_copy": shallow_copy,
+    "deepcopy": deep_copy,
+}
+SCOPED_URLS = [
+    pytest.param("dev", "DEV_DATABASE_URL", id="dev"),
+    pytest.param("nonprod", "NONPROD_DATABASE_URL", id="nonprod"),
+    pytest.param("prod", "PROD_DATABASE_URL", id="prod"),
+]
+
+
+class TestSettingsStateHoldsNoPlainSecret:
+    """PH-12: the frozen settings object must not retain the DB_* password."""
+
+    def test_leak_detector_sees_a_plain_password_in_a_nested_container(self):
+        # Self-check so the XFAIL tests below cannot pass vacuously.
+        nested = {"outer": [("x", {"inner": f"u:{PASSWORD}@h"})]}
+        assert plain_password_holders(nested) == [f"u:{PASSWORD}@h"]
+        assert plain_password_holders({"p": SecretStr(PASSWORD)}) == []
+
+    # Rejects: a walker that skips containers or SecretStr-blind string matching,
+    # which would let the XFAIL tests below pass on any implementation.
+
+    @pytest.mark.xfail(strict=True, reason=AWAITING_SECRET_FREE_STATE)
+    @pytest.mark.parametrize("view", VIEWS, ids=list(VIEWS))
+    def test_dev_assembly_leaves_no_plain_password_in_state(self, view):
+        settings = VIEWS[view](load_database_settings(WITH_PASSWORD))
+        assert plain_password_holders(vars(settings)) == []
+        assert settings.database_url.get_secret_value().startswith("postgresql://u:")
+
+    # Rejects: the password kept as a plain str in part_inputs (today), moved into
+    # a differently named plain-str field, kept in a dict with wrapped values, or
+    # a repr-only fix. The last assertion proves the URL still carries the secret
+    # (an implementation that simply drops the password fails it).
+
+    @pytest.mark.xfail(strict=True, reason=AWAITING_SECRET_FREE_STATE)
+    @pytest.mark.parametrize(("environment", "scoped"), SCOPED_URLS)
+    def test_scoped_url_leaves_no_unused_password_in_state(self, environment, scoped):
+        values = WITH_PASSWORD | {
+            "ENV": environment,
+            scoped: "postgresql://scoped.test/s",
+        }
+        settings = load_database_settings(values)
+        assert plain_password_holders(vars(settings)) == []
+        assert settings.database_url.get_secret_value() == "postgresql://scoped.test/s"
+
+    # Rejects: retaining the unused DB_PASSWORD when a scoped URL wins.
+
+    @pytest.mark.xfail(strict=True, reason=AWAITING_SECRET_FREE_STATE)
+    def test_generic_url_leaves_no_unused_password_in_state(self):
+        values = WITH_PASSWORD | {"DATABASE_URL": "postgresql://generic.test/g"}
+        settings = load_database_settings(values)
+        assert plain_password_holders(vars(settings)) == []
+        assert settings.database_url.get_secret_value() == "postgresql://generic.test/g"
+
+    # Rejects: retaining the unused DB_PASSWORD when DATABASE_URL is given.
+
+    @pytest.mark.xfail(strict=True, reason=AWAITING_SECRET_FREE_STATE)
+    @pytest.mark.parametrize(
+        "values",
+        [
+            pytest.param(WITH_PASSWORD, id="dev-assembled"),
+            pytest.param(
+                WITH_PASSWORD | {"DATABASE_URL": "postgresql://generic.test/g"},
+                id="generic-url",
+            ),
+        ],
+    )
+    def test_state_has_no_mutable_container(self, values):
+        settings = load_database_settings(values)
+        assert mutable_containers(vars(settings)) == []
+
+    # Rejects: a frozen model whose part_inputs (or any replacement) is still a
+    # mutable dict/list/set, so the "frozen" settings can be changed in place.
+
+
+class TestSettingsIdentity:
+    """Hash and equality of frozen settings; hashing worked before the typed parts."""
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: frozen DatabaseSettings is hashable again",
+    )
+    @pytest.mark.parametrize(
+        "values",
+        [
+            pytest.param(WITH_PASSWORD, id="dev-assembled"),
+            pytest.param({"ENV": "prod", "DATABASE_URL": "postgresql://h/d"}, id="url"),
+        ],
+    )
+    def test_identical_mappings_give_equal_hashes(self, values):
+        first = load_database_settings(dict(values))
+        second = load_database_settings(dict(values))
+        assert isinstance(hash(first), int)
+        assert hash(first) == hash(second)
+
+    # Rejects: a dict-bearing model (TypeError today), or a hash that depends on
+    # object identity so two equal settings hash differently.
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            pytest.param(WITH_PASSWORD, id="dev-assembled"),
+            pytest.param({"ENV": "prod", "DATABASE_URL": "postgresql://h/d"}, id="url"),
+        ],
+    )
+    def test_identical_mappings_are_equal(self, values):
+        assert load_database_settings(dict(values)) == load_database_settings(
+            dict(values)
+        )
+
+    # Rejects: identity-based equality after a fix that swaps the dict for an
+    # opaque object.
+
+    def test_different_passwords_are_unequal(self):
+        first = load_database_settings(DEV | {"DB_PASSWORD": "one"})
+        second = load_database_settings(DEV | {"DB_PASSWORD": "two"})
+        assert first != second
+
+    # Rejects: a fix that hides the secret by excluding the URL (or password) from
+    # equality, so settings that connect differently compare equal.
+
+
+class TestMalformedUrlNamesAnEnvironmentVariable:
+    """PH-13: the failing name is an environment variable, not a Python attribute."""
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: malformed scoped URL error names the "
+        "environment variable, not the database_url attribute",
+    )
+    @pytest.mark.parametrize(("environment", "scoped"), SCOPED_URLS)
+    def test_malformed_scoped_url_names_a_variable(self, environment, scoped):
+        error = rejected({"ENV": environment, scoped: "notaurl"})
+        assert error.field in {"DATABASE_URL", scoped}
+        assert error.field in str(error)
+        assert "database_url " not in str(error)
+
+    # Rejects: the attribute name "database_url" leaking (today), or a fix naming
+    # another environment's scoped variable.
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="awaiting implementation: malformed assembled URL error names an "
+        "environment variable, not the database_url attribute",
+    )
+    def test_malformed_assembled_url_names_a_variable(self):
+        error = rejected(DEV | {"DB_HOST": "a b:c"})
+        assert error.field == error.field.upper()
+        assert error.field in str(error)
+        assert "database_url " not in str(error)
+
+    # Rejects: an assembled-URL failure still reported under the lowercase
+    # attribute name.
+
+    @pytest.mark.parametrize("environment", ["dev", "nonprod", "prod"])
+    def test_malformed_generic_url_names_database_url(self, environment):
+        error = rejected({"ENV": environment, "DATABASE_URL": "notaurl"})
+        assert error.field == "DATABASE_URL"
+        assert str(error).startswith("DATABASE_URL ")
+
+    # Rejects: a fix that renames or drops the DATABASE_URL name for a directly
+    # supplied malformed URL while repairing the scoped path.
+
+
+class TestEnvironmentErrorNaming:
+    """PH-14: pin today's ENV naming; other fields are deliberately not pinned."""
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            pytest.param({}, id="missing"),
+            pytest.param({"ENV": "qa"}, id="invalid"),
+        ],
+    )
+    def test_missing_or_invalid_env_names_env(self, values):
+        error = rejected(values)
+        assert error.field == "ENV"
+        assert "ENV" in str(error)
+
+    # Rejects: an ENV failure reported under "environment" (the attribute) or a
+    # DB_*/URL variable.
