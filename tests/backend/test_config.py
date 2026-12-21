@@ -349,12 +349,6 @@ class TestLoggingEnabledAndLimits:
 
 
 DATABASE_BASE = {"ENV": "dev", "DATABASE_URL": "postgresql://example.test/db"}
-AWAITING_MULTI_FIELD = (
-    "awaiting implementation: the error message names every failing field"
-)
-AWAITING_CLEANUP_VARIABLE = (
-    "awaiting implementation: DB_CLEANUP_TIMEOUT_SECONDS is not read from the mapping"
-)
 
 
 class TestSingleFieldErrorMessage:
@@ -429,7 +423,6 @@ class TestMultiFieldErrorMessage:
     # Rejects: an implementation that reports the last failing field, or one that
     # reorders fields, in `error.field` while widening the message.
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_MULTI_FIELD)
     def test_logging_message_names_every_failing_field(self, two_bad_logging_values):
         with pytest.raises(ConfigurationError) as failure:
             load_logging_settings(two_bad_logging_values)
@@ -439,7 +432,6 @@ class TestMultiFieldErrorMessage:
 
     # Rejects: a message that names only the first failing field (today's output).
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_MULTI_FIELD)
     def test_logging_message_keeps_each_fields_reason(self, two_bad_logging_values):
         with pytest.raises(ConfigurationError) as failure:
             load_logging_settings(two_bad_logging_values)
@@ -452,7 +444,6 @@ class TestMultiFieldErrorMessage:
     # Rejects: a message that lists the field names but drops one or both reasons,
     # or pairs a name with the wrong field's reason.
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_MULTI_FIELD)
     def test_database_message_names_every_failing_field_with_reason(
         self, two_bad_database_values
     ):
@@ -496,7 +487,6 @@ class TestCleanupTimeoutVariable:
     # Rejects: a changed default, or an alias that parses "" / blank instead of
     # treating it as unset (which would raise or yield 0).
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_CLEANUP_VARIABLE)
     @pytest.mark.parametrize(
         ("text", "seconds"),
         [
@@ -513,7 +503,6 @@ class TestCleanupTimeoutVariable:
     # Rejects: the variable being ignored (field stays 10.0), the value being
     # truncated to an integer, or a minimum above zero that refuses 0.001.
 
-    @pytest.mark.xfail(strict=True, reason=AWAITING_CLEANUP_VARIABLE)
     @pytest.mark.parametrize(
         "text",
         [

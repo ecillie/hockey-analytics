@@ -1,4 +1,4 @@
-"""Validated settings and explicit, non-mutating environment loading."""
+"""Frozen pydantic settings models built only from the mapping they are given."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -39,10 +39,18 @@ class RecordLimits:
 
 
 class ConfigurationError(RuntimeError):
-    def __init__(self, *, field: str, reason: str) -> None:
-        super().__init__(f"{field} {reason}")
+    def __init__(
+        self,
+        *,
+        field: str,
+        reason: str,
+        others: tuple[tuple[str, str], ...] = (),
+    ) -> None:
+        failures = ((field, reason), *others)
+        super().__init__("; ".join(f"{name} {why}" for name, why in failures))
         self.field = field
         self.reason = reason
+        self.others = others
 
 
 class AppEnvironment(StrEnum):
@@ -58,13 +66,19 @@ def configuration_failure(*, field: str, reason: str) -> PydanticCustomError:
 
 
 def configuration_error(error: ValidationError) -> ConfigurationError:
-    first = error.errors(include_input=False, include_url=False)[0]
-    context = first.get("ctx", {})
-    if first["type"] == "configuration":
-        return ConfigurationError(field=context["field"], reason=context["reason"])
-    reason = str(context["error"]) if "error" in context else first["msg"]
-    field = str(first["loc"][0]) if first["loc"] else "settings"
-    return ConfigurationError(field=field, reason=reason)
+    failures: list[tuple[str, str]] = []
+    for entry in error.errors(include_input=False, include_url=False):
+        context = entry.get("ctx", {})
+        if entry["type"] == "configuration":
+            failures.append((context["field"], context["reason"]))
+            continue
+        reason = str(context["error"]) if "error" in context else entry["msg"]
+        field = str(entry["loc"][0]) if entry["loc"] else "settings"
+        failures.append((field, reason))
+    (first_field, first_reason), *others = failures
+    return ConfigurationError(
+        field=first_field, reason=first_reason, others=tuple(others)
+    )
 
 
 class SettingsModel(BaseSettings):
@@ -122,7 +136,9 @@ class DatabaseSettings(SettingsModel):
     pool_recycle_seconds: int = Field(
         default=300, ge=1, validation_alias="DB_POOL_RECYCLE_SECONDS"
     )
-    cleanup_timeout_seconds: float = 10.0
+    cleanup_timeout_seconds: float = Field(
+        default=10.0, gt=0, validation_alias="DB_CLEANUP_TIMEOUT_SECONDS"
+    )
 
     @field_validator("environment", mode="before")
     @classmethod
