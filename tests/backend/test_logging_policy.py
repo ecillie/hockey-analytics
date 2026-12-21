@@ -14,13 +14,13 @@ import httpx
 from hypothesis import given
 import pytest
 
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings
 from app.util.observability import formatting, services
 from app.util.observability.domain import (
     LogFormat,
     LogLevel,
     LoggingSettings,
-    LoggingSettingsError,
-    read_logging_settings,
     RecordLimits,
 )
 from app.util.observability.formatting import SafeFormatter
@@ -76,7 +76,7 @@ class TestEnvironmentLogDelivery:
                 monkeypatch.setattr(target, "propagate", False)
             monkeypatch.setattr(host, "handlers", [native_handler])
             monkeypatch.setattr(logging.getLogger("uvicorn.access"), "disabled", False)
-            settings = read_logging_settings(
+            settings = load_logging_settings(
                 {
                     "ENV": environment,
                     "LOG_LEVEL": "DEBUG",
@@ -158,7 +158,7 @@ class TestHostileFailureMetadata:
 class TestLoggingSettings:
     @pytest.fixture
     def defaults(self):
-        return read_logging_settings({})
+        return load_logging_settings({})
 
     def test_defaults_without_database(self, defaults):
         assert defaults.level is LogLevel.INFO
@@ -174,7 +174,7 @@ class TestLoggingSettings:
         return {"LOG_LEVEL": f" {selected_level.name.lower()} "}
 
     def test_levels_are_normalized(self, selected_level, selected_values):
-        assert read_logging_settings(selected_values).level is selected_level
+        assert load_logging_settings(selected_values).level is selected_level
 
     @pytest.fixture(
         params=[
@@ -187,8 +187,8 @@ class TestLoggingSettings:
         return dict(request.param)
 
     def test_invalid_values_do_not_echo_input(self, invalid_values):
-        with pytest.raises(LoggingSettingsError) as raised:
-            read_logging_settings(invalid_values)
+        with pytest.raises(ConfigurationError) as raised:
+            load_logging_settings(invalid_values)
         assert "secret" not in str(raised.value)
 
 
@@ -442,8 +442,8 @@ class TestDiagnosticBounds:
         assert payload["release"] == "a" * 40
 
     def test_unsafe_metadata_is_rejected(self):
-        with pytest.raises(LoggingSettingsError) as raised:
-            read_logging_settings({"ENV": "secret\nENV", "GIT_COMMIT_SHA": "secret"})
+        with pytest.raises(ConfigurationError) as raised:
+            load_logging_settings({"ENV": "secret\nENV", "GIT_COMMIT_SHA": "secret"})
         assert "secret" not in str(raised.value)
 
     def test_exception_cycle_is_bounded(self, full_formatter, record):
@@ -469,13 +469,13 @@ import sys
 before_environment = dict(os.environ)
 before_handlers = tuple(logging.getLogger().handlers)
 before_level = logging.getLogger().level
-from app.util.observability.domain import read_logging_settings
+from app.util.environment import load_logging_settings
 from app.util.observability.formatting import SafeFormatter
 from app.util.observability.sinks import build_diagnostic_handler
 from app.util.observability.policy import find_record_limits_violation
 from app.util.observability.services import configure_logging
 
-assert read_logging_settings({}).level.name == "INFO"
+assert load_logging_settings({}).level.name == "INFO"
 assert tuple(logging.getLogger().handlers) == before_handlers
 assert logging.getLogger().level == before_level
 assert dict(os.environ) == before_environment

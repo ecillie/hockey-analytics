@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum, auto
-import os
 from pathlib import Path
 import re
 from typing import ClassVar
@@ -325,41 +324,3 @@ type EnvironmentSnapshot = tuple[tuple[str, str], ...]
 @dataclass(slots=True, kw_only=True, frozen=True)
 class DatabaseEnvironment:
     values: EnvironmentSnapshot = field(repr=False)
-
-
-def load_environment(*, env_file: Path | None = None) -> dict[str, str]:
-    from dotenv.main import DotEnv
-
-    exported = dict(os.environ)
-    selected = (
-        env_file
-        if env_file is not None
-        else Path(
-            exported.get(
-                "TRADEVALUE_ENV_FILE",
-                Path(__file__).resolve().parents[3].joinpath(".env"),
-            )
-        )
-    )
-    values = {
-        key: value
-        for key, value in DotEnv(selected, override=False).dict().items()
-        if value is not None
-    }
-    return values | exported
-
-
-def get_api_settings(values: Mapping[str, str] | None = None) -> ApiSettings:
-    values = load_environment() if values is None else values
-    try:
-        return ApiSettings.model_validate(values)
-    except ValidationError as error:
-        raise configuration_error(error) from None
-
-
-def get_database_settings(values: Mapping[str, str] | None = None) -> DatabaseSettings:
-    values = load_environment() if values is None else values
-    try:
-        return DatabaseSettings.model_validate(values)
-    except ValidationError as error:
-        raise configuration_error(error) from None

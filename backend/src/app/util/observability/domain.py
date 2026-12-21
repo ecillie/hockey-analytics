@@ -1,11 +1,9 @@
 """Immutable diagnostic settings independent of database and environment loading."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum, auto
 from time import monotonic_ns
 from typing import Literal, Protocol, runtime_checkable
-from pydantic import ValidationError
 
 from app.util.config import (
     LogFormat,
@@ -13,10 +11,6 @@ from app.util.config import (
     LogLevel,
     RecordLimits,
     TelemetrySettings,
-)
-from app.util.observability.errors import (
-    LoggingSettingsError,
-    TelemetrySettingsError,
 )
 
 
@@ -125,31 +119,6 @@ class RequestFailure:
         if self.route is not None:
             values["route"] = self.route
         return values
-
-
-def read_telemetry_settings(values: Mapping[str, str]) -> TelemetrySettings:
-    try:
-        return TelemetrySettings.model_validate(values)
-    except ValidationError:
-        raise TelemetrySettingsError(
-            field="APPLICATIONINSIGHTS_CONNECTION_STRING"
-        ) from None
-
-
-def read_logging_settings(values: Mapping[str, str]) -> LoggingSettings:
-    try:
-        return LoggingSettings.model_validate(values)
-    except ValidationError as error:
-        field = str(error.errors()[0]["loc"][0])
-        choices = {
-            "LOG_LEVEL": ", ".join(LogLevel.__members__),
-            "LOG_FORMAT": "json, text",
-            "ENV": "dev, nonprod, prod",
-            "GIT_COMMIT_SHA": "a 40-character lowercase hexadecimal commit SHA",
-        }
-        raise LoggingSettingsError(
-            field=field, choices=choices.get(field, "valid values")
-        ) from None
 
 
 __all__ = (

@@ -13,11 +13,10 @@ class TestLoggingBootstrap:
     configuration_script = dedent("""
         import json
         import logging
-        import os
         from contextlib import ExitStack, closing
         from io import StringIO
         from app.util.cli import ExitCode
-        from app.util.observability.domain import read_logging_settings
+        from app.util.environment import load_logging_settings
         from app.util.observability.services import configure_logging
 
         def main() -> int:
@@ -35,7 +34,7 @@ class TestLoggingBootstrap:
             resources.callback(host_logger.removeHandler, host_handler)
             host_logger.propagate = False
             host_snapshot = (tuple(root.handlers), root.level, tuple(host_logger.handlers), host_logger.level, host_logger.propagate)
-            settings = read_logging_settings(os.environ)
+            settings = load_logging_settings()
             resources.enter_context(closing(configure_logging(settings)))
             first = logging.getHandlerByName("tradevalue.diagnostics")
             configure_logging(settings)

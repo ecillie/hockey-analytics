@@ -18,15 +18,14 @@ from app.util.config import (
     LoggingSettings,
     MlPathSettings,
     TelemetrySettings,
-    get_api_settings,
-    get_database_settings,
 )
+from app.util.environment import load_api_settings, load_database_settings
 
 
 class TestDatabaseSettings:
     @pytest.fixture
     def url_settings(self):
-        return get_database_settings(
+        return load_database_settings(
             {
                 "DATABASE_URL": "postgresql://example.test/tradevalue",
                 "ENV": "nonprod",
@@ -49,7 +48,7 @@ class TestDatabaseSettings:
 
     @pytest.fixture
     def component_settings(self):
-        return get_database_settings(
+        return load_database_settings(
             {
                 "ENV": "dev",
                 "DB_USER": "trade value",
@@ -67,7 +66,7 @@ class TestDatabaseSettings:
 
     @pytest.fixture
     def scoped_settings(self):
-        return get_database_settings(
+        return load_database_settings(
             {
                 "ENV": "prod",
                 "PROD_DATABASE_URL": "postgresql://prod.test/tradevalue",
@@ -111,7 +110,7 @@ class TestDatabaseSettings:
     def test_invalid_database_settings_are_rejected(self, invalid_settings):
         environment, message = invalid_settings
         with pytest.raises(ConfigurationError, match=message):
-            get_database_settings(environment)
+            load_database_settings(environment)
 
 
 class TestApiSettings:
@@ -119,7 +118,7 @@ class TestApiSettings:
 
     @pytest.fixture
     def cors_settings(self):
-        return get_api_settings(
+        return load_api_settings(
             {"CORS_ORIGINS": "https://trade.example, https://preview.example"}
         )
 
@@ -132,7 +131,7 @@ class TestApiSettings:
 
     @pytest.fixture
     def preview_settings(self):
-        return get_api_settings(
+        return load_api_settings(
             {"CORS_ORIGINS": "https://trade.example", "CORS_ORIGIN_REGEX": self.pattern}
         )
 
@@ -174,7 +173,7 @@ class TestSettingsModels:
 
     def test_bad_component_port_is_rejected(self):
         with pytest.raises(ConfigurationError) as failure:
-            get_database_settings(
+            load_database_settings(
                 {"ENV": "dev", "DB_USER": "u", "DB_NAME": "d", "DB_PORT": "70000"}
             )
         assert failure.value.field == "DB_PORT"
@@ -253,8 +252,16 @@ class TestDiagnosticSettings:
             TRADEVALUE_DATA_BLOB_URL="https://acct.example/container?sig=secret-sig"
         )
         feed = AhlFeedSettings(AHL_FEED_KEY="secret-feed")
-        for settings in (telemetry, ingestion, feed):
-            shown = repr(settings) + str(settings) + str(settings.model_dump())
+        database = DatabaseSettings(
+            ENV="dev", DATABASE_URL="postgresql://user:secret-word@example.test/db"
+        )
+        for settings in (telemetry, ingestion, feed, database):
+            shown = (
+                repr(settings)
+                + str(settings)
+                + str(settings.model_dump())
+                + settings.model_dump_json()
+            )
             assert "secret-" not in shown
         assert telemetry.enabled
 
