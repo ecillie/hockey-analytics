@@ -271,12 +271,6 @@ def build_migration_revision(name="revision", *, doc="description", merge=False)
     return MigrationRevision(revision=name, doc=doc, is_merge_point=merge)
 
 
-@dataclass(slots=True, kw_only=True, frozen=True)
-class SnapshotScenario:
-    expected: Path
-    actual: Path
-
-
 def build_http_response(status, body, text_body=None):
     if text_body is not None:
         return httpx.Response(status, text=text_body)
