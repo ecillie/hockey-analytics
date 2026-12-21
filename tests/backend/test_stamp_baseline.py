@@ -96,6 +96,38 @@ class TestOptionValidation:
         assert stamp_baseline.main(arguments) == 2
         assert capsys.readouterr().out == ""
 
+    @pytest.mark.parametrize("flag", ("--scratch-url", "--target-url"))
+    def test_a_non_numeric_port_exits_two_without_a_traceback(
+        self, flag, monkeypatch, capsys
+    ):
+        monkeypatch.setattr(stamp_baseline, "build_scratch_catalog", pytest.fail)
+        monkeypatch.setattr(stamp_baseline, "stamp_database", pytest.fail)
+        bad = "postgresql://u:p@localhost:abc/tradevalue_test_x"
+        good = "postgresql://u:p@localhost/tradevalue_test_y"
+        other = "--target-url" if flag == "--scratch-url" else "--scratch-url"
+        with pytest.raises(SystemExit) as error:
+            stamp_baseline.main((flag, bad, other, good))
+        assert error.value.code == 2
+        assert "Traceback" not in capsys.readouterr().err
+
+    def test_an_unreadable_identity_is_refused_before_any_write(
+        self, monkeypatch, capsys
+    ):
+        def fail_identity(url: str) -> tuple[str, ...]:
+            raise catalog_diff.IdentityUnreadableError(url)
+
+        monkeypatch.setattr(stamp_baseline, "build_scratch_catalog", pytest.fail)
+        monkeypatch.setattr(stamp_baseline, "stamp_database", pytest.fail)
+        monkeypatch.setattr(catalog_diff, "read_database_identity", fail_identity)
+        arguments = (
+            "--scratch-url",
+            "postgresql://u:p@localhost/tradevalue_test_a",
+            "--target-url",
+            "postgresql://u:p@127.0.0.1/tradevalue_test_b",
+        )
+        assert stamp_baseline.main(arguments) == 2
+        assert capsys.readouterr().out == ""
+
     @pytest.mark.parametrize(
         "arguments",
         (

@@ -306,6 +306,10 @@ def identify_database(url: str) -> tuple[str | None, int | None, str | None]:
     return parsed.host, parsed.port, parsed.database
 
 
+class IdentityUnreadableError(Exception):
+    """The cluster system identifier of a database could not be read."""
+
+
 def read_database_identity(database_url: str) -> tuple[str | None, ...]:
     engine = create_engine(database_url, pool_pre_ping=True)
     primary: BaseException | None = None
@@ -317,14 +321,13 @@ def read_database_identity(database_url: str) -> tuple[str | None, ...]:
                 cluster = connection.execute(
                     text("SELECT system_identifier::text FROM pg_control_system()")
                 ).scalar()
-                return ("cluster", cluster, name)
-            except DBAPIError:
-                connection.rollback()
-            connection.execute(text("SET TRANSACTION READ ONLY"))
-            row = connection.execute(
-                text("SELECT inet_server_addr()::text, inet_server_port()::text")
-            ).one()
-            return ("server", row[0], row[1], name)
+            except DBAPIError as error:
+                raise IdentityUnreadableError(
+                    "cannot read the cluster system identifier"
+                ) from error
+            if cluster is None:
+                raise IdentityUnreadableError("the cluster system identifier is empty")
+            return ("cluster", cluster, name)
     except BaseException as failure:
         primary = failure
         raise
@@ -333,16 +336,26 @@ def read_database_identity(database_url: str) -> tuple[str | None, ...]:
 
 
 def scratch_is_target(target_url: str, scratch_url: str) -> bool:
-    """Whether both URLs name one database; call before any write to the scratch."""
-    return identify_database(target_url) == identify_database(
-        scratch_url
-    ) or read_database_identity(target_url) == read_database_identity(scratch_url)
+    """Whether both URLs may name one database; call before any write to the scratch.
+
+    A pair whose identity cannot be proven different counts as the same database.
+    """
+    if identify_database(target_url) == identify_database(scratch_url):
+        return True
+    try:
+        return read_database_identity(target_url) == read_database_identity(scratch_url)
+    except (IdentityUnreadableError, DBAPIError):
+        logger.error(
+            "cannot prove the scratch database is not the target",
+            extra={"event": "command.verification_failed"},
+        )
+        return True
 
 
 def find_option_error(options: CommandOptions) -> str | None:
     try:
         scratch_database = make_url(options.scratch_url).database
-    except ArgumentError:
+    except (ArgumentError, ValueError):
         return "--scratch-url is not a valid database URL"
     if scratch_database is None:
         return "--scratch-url must name a database"
@@ -357,7 +370,7 @@ def find_option_error(options: CommandOptions) -> str | None:
         return f"no target database: {error}"
     try:
         make_url(target_url)
-    except ArgumentError:
+    except (ArgumentError, ValueError):
         return "the target database URL is not a valid database URL"
     return None
 
