@@ -221,6 +221,220 @@ class TestEnvironmentReadScope:
         assert tuple(v.rule for v in violations) == (Rule.LAMBDA,)
 
 
+class TestEnvironmentReadThroughAliases:
+    reported_cases = (
+        # Rejects an implementation that matches only the literal name "os".
+        pytest.param(
+            SyntaxCase(
+                source='import os as o\nvalue = o.environ["A"]',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(2,),
+            ),
+            id="short-alias-environ",
+        ),
+        pytest.param(
+            SyntaxCase(
+                source='import os as operating_system\nvalue = operating_system.getenv("B")',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(2,),
+            ),
+            id="long-alias-getenv",
+        ),
+        # Rejects an implementation that handles only environ and getenv through aliases.
+        pytest.param(
+            SyntaxCase(
+                source='import os as o\nvalue = o.environb[b"A"]',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(2,),
+            ),
+            id="alias-environb",
+        ),
+        # Rejects an implementation that collects aliases from module-level imports only.
+        pytest.param(
+            SyntaxCase(
+                source='def read():\n    import os as o\n    return o.environ["A"]',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(3,),
+            ),
+            id="alias-imported-inside-function",
+        ),
+        # Rejects an implementation that remembers only the first or last alias.
+        pytest.param(
+            SyntaxCase(
+                source=(
+                    "import os as o\nimport os as p\n"
+                    'first = o.environ["A"]\nsecond = p.getenv("B")'
+                ),
+                rules=(Rule.ENVIRON_READ, Rule.ENVIRON_READ),
+                lines=(3, 4),
+            ),
+            id="two-aliases-in-one-file",
+        ),
+        # Characterization: the name form stays caught once aliases are supported.
+        pytest.param(
+            SyntaxCase(
+                source="from os import environ as env",
+                rules=(Rule.ENVIRON_READ,),
+                lines=(1,),
+            ),
+            id="from-import-renamed-name",
+        ),
+    )
+    ignored_cases = (
+        # Rejects an implementation that flags any base name with attribute environ.
+        pytest.param(
+            SyntaxCase(
+                source='o = something()\nvalue = o.environ["A"]', rules=(), lines=()
+            ),
+            id="unrelated-object-named-like-an-alias",
+        ),
+        # Rejects an implementation that flags aliases of any module, not os.
+        pytest.param(
+            SyntaxCase(
+                source='import posix as o\nvalue = o.environ["A"]', rules=(), lines=()
+            ),
+            id="alias-of-another-module",
+        ),
+        # Rejects an implementation that flags every attribute read through an alias.
+        pytest.param(
+            SyntaxCase(
+                source="import os as o\nvalue = o.path.join('a')", rules=(), lines=()
+            ),
+            id="alias-other-attributes",
+        ),
+        # Rejects an implementation that flags the alias import itself.
+        pytest.param(
+            SyntaxCase(source="import os as o", rules=(), lines=()),
+            id="alias-import-without-environment-read",
+        ),
+    )
+
+    @pytest.mark.parametrize("scenario", reported_cases)
+    def test_environment_reads_are_reported_at_the_attribute_line(self, scenario):
+        path = Path("backend/src/app/zz.py")
+        violations = inspect_source(scenario.source, path)
+        assert tuple(violation.rule for violation in violations) == scenario.rules
+        assert tuple(violation.line for violation in violations) == scenario.lines
+
+    @pytest.mark.parametrize("scenario", ignored_cases)
+    def test_other_names_and_modules_are_not_reported(self, scenario):
+        path = Path("backend/src/app/zz.py")
+        assert inspect_source(scenario.source, path) == ()
+
+    @pytest.mark.parametrize(
+        "path",
+        (
+            Path("backend/src/app/util/environment.py"),
+            Path("tests/backend/test_example.py"),
+        ),
+        ids=("environment-reader", "tests-path"),
+    )
+    def test_allowed_paths_stay_exempt_for_aliases(self, path):
+        # Rejects an implementation that drops the path exemption for aliased reads.
+        source = 'import os as o\nvalue = o.environ["A"]\nother = o.getenv("B")'
+        assert inspect_source(source, path) == ()
+
+
+class TestPlainOsNameStaysBanned:
+    reported_cases = (
+        # Rejects an implementation that treats only imports named exactly "os"
+        # as binding the name, so "import os.path" leaves "os" unbanned.
+        pytest.param(
+            SyntaxCase(
+                source='import os.path\nvalue = os.environ["A"]',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(2,),
+            ),
+            id="dotted-import-environ",
+        ),
+        # Rejects the same defect for getenv, so a fix cannot cover environ alone.
+        pytest.param(
+            SyntaxCase(
+                source='import os.path\nvalue = os.getenv("B")',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(2,),
+            ),
+            id="dotted-import-getenv",
+        ),
+        # Rejects an implementation that bans the name only when some import binds it.
+        pytest.param(
+            SyntaxCase(
+                source='value = os.environ["A"]',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(1,),
+            ),
+            id="no-import-environ",
+        ),
+        # Rejects an implementation that bans environ and getenv but not environb
+        # for the plain name.
+        pytest.param(
+            SyntaxCase(
+                source='value = os.environb[b"A"]',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(1,),
+            ),
+            id="no-import-environb",
+        ),
+        # Rejects an implementation that replaces the literal name "os" with the
+        # collected aliases instead of adding them to it.
+        pytest.param(
+            SyntaxCase(
+                source='import os as o\nfirst = o.environ["A"]\nsecond = os.getenv("B")',
+                rules=(Rule.ENVIRON_READ, Rule.ENVIRON_READ),
+                lines=(2, 3),
+            ),
+            id="alias-and-plain-name-in-one-file",
+        ),
+    )
+    ignored_cases = (
+        # Rejects an implementation that treats "import os.path as p" as binding os.
+        pytest.param(
+            SyntaxCase(
+                source='import os.path as p\nvalue = p.environ["A"]',
+                rules=(),
+                lines=(),
+            ),
+            id="dotted-import-alias-is-not-os",
+        ),
+        # Rejects an implementation that flags every base name once any os alias
+        # exists in the file.
+        pytest.param(
+            SyntaxCase(
+                source='import os as p\no = something()\nvalue = o.environ["A"]',
+                rules=(),
+                lines=(),
+            ),
+            id="unrelated-name-beside-an-os-alias",
+        ),
+    )
+
+    @pytest.mark.parametrize("scenario", reported_cases)
+    def test_plain_os_name_reads_are_reported(self, scenario):
+        path = Path("backend/src/app/zz.py")
+        violations = inspect_source(scenario.source, path)
+        assert tuple(violation.rule for violation in violations) == scenario.rules
+        assert tuple(violation.line for violation in violations) == scenario.lines
+
+    @pytest.mark.parametrize("scenario", ignored_cases)
+    def test_names_that_do_not_bind_os_are_not_reported(self, scenario):
+        path = Path("backend/src/app/zz.py")
+        assert inspect_source(scenario.source, path) == ()
+
+    @pytest.mark.parametrize(
+        "path",
+        (
+            Path("backend/src/app/util/environment.py"),
+            Path("tests/backend/test_example.py"),
+        ),
+        ids=("environment-reader", "tests-path"),
+    )
+    def test_allowed_paths_stay_exempt_for_the_plain_os_name(self, path):
+        # Rejects an implementation that restores the plain-name ban without
+        # keeping the path exemption.
+        source = 'import os.path\nvalue = os.environ["A"]\nother = os.getenv("B")'
+        assert inspect_source(source, path) == ()
+
+
 @pytest.mark.usefixtures("isolate_command_logging")
 class TestSourceScope:
     @pytest.fixture

@@ -2,13 +2,12 @@
 
 import argparse
 import logging
-import sys
 from collections.abc import Sequence
+from functools import partial
 
 import pandas as pd
-from app.util.config import ConfigurationError
 from app.util.environment import load_logging_settings
-from app.util.cli import ExitCode, handle_configuration_error
+from app.util.cli import ExitCode, run_command
 from app.util.observability.domain import CommandOutcome
 from ml.observability.services import report_ml_progress
 from app.util.observability.services import (
@@ -49,13 +48,10 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description="load salary cap")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("ml.load_salary_cap")
     configure_command_exceptions(context)
@@ -77,6 +73,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return ExitCode.FAILURE
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

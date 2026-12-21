@@ -2,13 +2,12 @@
 
 import argparse
 import logging
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 
-from app.util.config import ConfigurationError
 from app.util.environment import load_logging_settings
-from app.util.cli import CommandOptionError, ExitCode, handle_configuration_error
+from app.util.cli import CommandOptionError, ExitCode, run_command
 from app.util.observability.domain import CommandOutcome
 from ml.observability.services import report_ml_progress
 from app.util.observability.services import (
@@ -53,15 +52,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     options = PipelineOptions(**vars(parser.parse_args(argv)))
     if violation := find_option_violation(options):
         parser.error(str(violation))
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("ml.run_pipeline")
     configure_command_exceptions(context)
@@ -83,6 +79,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return ExitCode.FAILURE
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

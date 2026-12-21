@@ -4,10 +4,10 @@ import argparse
 import json
 import logging
 import math
-import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
@@ -18,8 +18,7 @@ from app.util.smoke import (
     SmokeResponseError,
     ContainerReadinessError,
 )
-from app.util.cli import CommandOptionError, ExitCode, handle_configuration_error
-from app.util.config import ConfigurationError
+from app.util.cli import CommandOptionError, ExitCode, run_command
 from app.util.environment import load_logging_settings
 from app.util.cleanup import complete_cleanup
 from app.util.observability.domain import CommandOutcome
@@ -155,15 +154,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     options = CommandOptions(**vars(parser.parse_args(argv)))
     if violation := find_option_violation(options):
         parser.error(str(violation))
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("container_smoke")
     configure_command_exceptions(context)
@@ -187,6 +183,10 @@ def execute_command(options: CommandOptions) -> int:
         timeout=options.timeout,
     )
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

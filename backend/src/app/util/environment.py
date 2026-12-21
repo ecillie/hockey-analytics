@@ -1,4 +1,4 @@
-"""Resolve operational database configuration without loading dotenv files."""
+"""Snapshot the process environment and env file and build the settings models."""
 
 import os
 from collections.abc import Mapping
@@ -21,8 +21,7 @@ from app.util.config import (
 )
 
 
-def resolve_database_url(values: Mapping[str, str] | None = None) -> str:
-    values = os.environ if values is None else values
+def resolve_database_url(values: Mapping[str, str]) -> str:
     primary = values.get("DATABASE_URL")
     if primary is not None and primary != "":
         return primary
@@ -34,17 +33,11 @@ def resolve_database_url(values: Mapping[str, str] | None = None) -> str:
     )
 
 
-def resolve_migration_database_url() -> str:
-    url = resolve_database_url()
+def resolve_migration_database_url(values: Mapping[str, str]) -> str:
+    url = resolve_database_url(values)
     if not url.startswith(("postgresql://", "postgresql+psycopg2://")):
-        raise ConfigurationError(
-            field="TradeValue migrations", reason="require PostgreSQL"
-        )
+        raise ConfigurationError(field="DATABASE_URL", reason="requires PostgreSQL")
     return url
-
-
-database_url = resolve_database_url
-migration_database_url = resolve_migration_database_url
 
 
 def snapshot_environment(*, env_file: Path | None = None) -> dict[str, str]:

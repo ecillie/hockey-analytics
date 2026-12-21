@@ -24,6 +24,10 @@ from app.util.tests.resources import ResourceProbe, open_sqlite_engine
 from app.util.observability.tests.fakes import MetadataAccessError
 
 
+def sqlite_settings() -> DatabaseSettings:
+    return DatabaseSettings(environment=AppEnvironment.DEV, database_url="sqlite://")
+
+
 @pytest.fixture
 def observed_lifespan(scenario, primary, caplog):
     caplog.set_level(logging.INFO)
@@ -64,9 +68,7 @@ class TestHostileLifecycleMetadata:
                 probe=ResourceProbe(failures={"construct": primary}),
             )
             application = create_app(
-                database_settings=DatabaseSettings(
-                    environment=AppEnvironment.DEV, database_url="sqlite://"
-                ),
+                database_settings=sqlite_settings,
                 resource_factory=resources.create_resources,
             )
             transport = LifecycleTransport(incoming=[{"type": "lifespan.startup"}])
@@ -118,9 +120,7 @@ class TestLifespanFailures:
             )
             event.listen(resources.engine, "engine_disposed", resources.record_disposal)
             application = create_app(
-                database_settings=DatabaseSettings(
-                    environment=AppEnvironment.DEV, database_url="sqlite://"
-                ),
+                database_settings=sqlite_settings,
                 resource_factory=resources.create_resources,
             )
             transport = LifecycleTransport(
@@ -268,9 +268,7 @@ class TestPrimaryLifespanFailure:
             )
             event.listen(resources.engine, "engine_disposed", resources.record_disposal)
             application = create_app(
-                database_settings=DatabaseSettings(
-                    environment=AppEnvironment.DEV, database_url="sqlite://"
-                ),
+                database_settings=sqlite_settings,
                 resource_factory=resources.create_resources,
             )
             transport = LifecycleTransport(

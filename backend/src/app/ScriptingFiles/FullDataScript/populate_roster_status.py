@@ -7,10 +7,10 @@ Usage from the repository root:
 import argparse
 import json
 import logging
-import sys
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import date
+from functools import partial
 
 from app.database import open_database_transaction, init_db
 from app.ScriptingFiles.FullDataScript.ingestion_tracking import tracked_ingestion
@@ -34,9 +34,7 @@ from app.ScriptingFiles.FullDataScript.roster_status.services import (
     RosterFeed,
     RosterStatusService,
 )
-from app.util.cli import ExitCode
-from app.util.cli import handle_configuration_error
-from app.util.config import ConfigurationError
+from app.util.cli import ExitCode, run_command
 from app.util.environment import load_ahl_settings, load_logging_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
@@ -100,13 +98,10 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description=__doc__)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("roster_status")
     configure_command_exceptions(context)
@@ -148,6 +143,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(json.dumps(summary, indent=2, sort_keys=True, default=str))
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

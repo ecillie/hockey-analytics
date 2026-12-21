@@ -72,7 +72,7 @@ class TestCommandBoundaries:
             id="container",
         ),
         pytest.param(
-            CommandCase(module=migration_preflight, action="resolve_database_url"),
+            CommandCase(module=migration_preflight, action="execute_command"),
             id="preflight",
         ),
         pytest.param(
