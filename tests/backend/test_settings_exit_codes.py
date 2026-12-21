@@ -47,7 +47,25 @@ class TestInvalidLogLevel:
 
 @pytest.mark.unit
 class TestChildEnvironment:
-    urls = ("DATABASE_URL", "DEV_DATABASE_URL", "TEST_DATABASE_URL")
+    parent_environment = {
+        "DATABASE_URL": "postgresql://parent/database",
+        "DEV_DATABASE_URL": "postgresql://parent/dev",
+        "ENV": "prod",
+        "TRADEVALUE_ENV_FILE": "/parent/env-file",
+        "UNRELATED_INHERITED_VARIABLE": "kept",
+        "ANOTHER_INHERITED_VARIABLE": "also kept",
+    }
+
+    def expected(self, url: str) -> dict[str, str]:
+        return {
+            "DATABASE_URL": url,
+            "DEV_DATABASE_URL": url,
+            "TEST_DATABASE_URL": url,
+            "ENV": "dev",
+            "TRADEVALUE_ENV_FILE": "/dev/null",
+            "UNRELATED_INHERITED_VARIABLE": "kept",
+            "ANOTHER_INHERITED_VARIABLE": "also kept",
+        }
 
     def record_environment(self, module, monkeypatch) -> dict[str, dict]:
         seen: dict[str, dict] = {}
@@ -57,24 +75,15 @@ class TestChildEnvironment:
             return subprocess.CompletedProcess(command, 0, "", "")
 
         monkeypatch.setattr(module.subprocess, "run", record)
-        monkeypatch.setenv("UNRELATED_INHERITED_VARIABLE", "kept")
+        monkeypatch.setattr(os, "environ", dict(self.parent_environment))
         return seen
-
-    def expected(self, url: str) -> dict[str, str]:
-        return (
-            dict(os.environ)
-            | dict.fromkeys(self.urls, url)
-            | {"ENV": "dev", "TRADEVALUE_ENV_FILE": os.devnull}
-        )
 
     def test_catalog_diff_migrates_the_scratch_database_with_its_url(self, monkeypatch):
         seen = self.record_environment(catalog_diff, monkeypatch)
         catalog_diff.migrate_scratch(SCRATCH_URL)
         assert seen["env"] == self.expected(SCRATCH_URL)
-        assert seen["env"]["UNRELATED_INHERITED_VARIABLE"] == "kept"
 
     def test_stamp_baseline_stamps_the_target_database_with_its_url(self, monkeypatch):
         seen = self.record_environment(stamp_baseline, monkeypatch)
         stamp_baseline.stamp_database(TARGET_URL, "revision")
         assert seen["env"] == self.expected(TARGET_URL)
-        assert seen["env"]["UNRELATED_INHERITED_VARIABLE"] == "kept"
