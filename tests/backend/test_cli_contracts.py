@@ -1,7 +1,7 @@
 """Command boundaries validate before resources and preserve output contracts."""
 
-from app.shared.tests.fakes import CommandCase
-from app.shared.cli import ExitCode
+from app.util.tests.fakes import CommandCase
+from app.util.cli import ExitCode
 from collections.abc import Generator
 import json
 import os
@@ -35,7 +35,7 @@ from backend.database import (
     verify_python_rules,
 )
 from ml.evaluation import evaluate_skater_model, gate
-from app.shared.tests.fakes import (
+from app.util.tests.fakes import (
     CommandFailure,
     FailingAction,
     RecordingAction,

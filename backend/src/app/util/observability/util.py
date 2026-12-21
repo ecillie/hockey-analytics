@@ -6,7 +6,7 @@ import asyncio
 from starlette.routing import Route
 from starlette.types import Scope
 
-from app.shared.observability.domain import RequestContext, RequestFailure
+from app.util.observability.domain import RequestContext, RequestFailure
 
 
 def get_request_context(scope: Scope) -> RequestContext | None:

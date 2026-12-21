@@ -13,13 +13,13 @@ import requests
 from urllib3.response import HTTPResponse
 from urllib3.util.retry import Retry, RequestHistory
 
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     InvocationContext,
     LogFormat,
     LogLevel,
     LoggingSettings,
 )
-from app.shared.observability.sinks import build_diagnostic_handler
+from app.util.observability.sinks import build_diagnostic_handler
 from app.ScriptingFiles.FullDataScript import capspace, ingestion, ingestion_tracking
 from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
     SessionLifecycle,
@@ -30,7 +30,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
 from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
     ManagedSession,
 )
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 from app.ScriptingFiles.FullDataScript.source_ingestion.domain import PlayerKind
 from app.ScriptingFiles.FullDataScript.source_ingestion.errors import PayloadViolation
 from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (

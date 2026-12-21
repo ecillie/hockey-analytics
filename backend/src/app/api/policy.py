@@ -1,6 +1,6 @@
 """Calendar visibility and existing salary-cap estimation policy."""
 
-from app.shared.calendar import get_latest_started_season
+from app.util.calendar import get_latest_started_season
 
 
 def calculate_buried_relief_cents(season: int) -> int:

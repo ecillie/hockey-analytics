@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from time import monotonic_ns
 
-from app.shared.observability.domain import InvocationContext
+from app.util.observability.domain import InvocationContext
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

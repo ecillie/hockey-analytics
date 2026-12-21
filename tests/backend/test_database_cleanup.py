@@ -9,9 +9,9 @@ from itertools import product
 import pytest
 
 from app import database
-from app.shared.tests import resources as test_resources
-from app.config import AppEnvironment, DatabaseSettings
-from app.shared.tests.resources import (
+from app.util.tests import resources as test_resources
+from app.util.config import AppEnvironment, DatabaseSettings
+from app.util.tests.resources import (
     CursorFailureScenario,
     CursorProbe,
     ResourceFailureScenario,
@@ -19,10 +19,10 @@ from app.shared.tests.resources import (
     TeamStintQueryScenario,
 )
 from app.ScriptingFiles.FullDataScript import ingestion, team_stints
-from app.shared.tests.fakes import StageOutcome
-from app.shared.observability.tests.fakes import HostileValue
-from app.shared.observability.domain import LogFormat, LoggingSettings
-from app.shared.observability.formatting import SafeFormatter
+from app.util.tests.fakes import StageOutcome
+from app.util.observability.tests.fakes import HostileValue
+from app.util.observability.domain import LogFormat, LoggingSettings
+from app.util.observability.formatting import SafeFormatter
 from app.ScriptingFiles.FullDataScript.contracts import repository as contracts
 from app.ScriptingFiles.FullDataScript.contracts import (
     active_repository as active_contracts,

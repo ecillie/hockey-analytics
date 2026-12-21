@@ -8,7 +8,7 @@ from time import monotonic_ns
 from uuid import uuid4
 from starlette.types import Scope
 
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
     LogLevel,
@@ -16,24 +16,24 @@ from app.shared.observability.domain import (
     DiagnosticContext,
     TransactionOutcome,
 )
-from app.shared.observability.formatting import SafeFormatter
-from app.shared.observability.errors import (
+from app.util.observability.formatting import SafeFormatter
+from app.util.observability.errors import (
     LoggingOwnershipError,
     LoggingConfigurationConflictError,
 )
-from app.shared.observability.policy import (
+from app.util.observability.policy import (
     EnvironmentLoggingFilter,
     ReportedRequestFilter,
     RequestFailureFilter,
     LifecycleReportFilter,
 )
-from app.shared.observability.util import (
+from app.util.observability.util import (
     build_request_fields,
     get_request_context,
     is_expected_cancellation,
 )
-from app.shared.cleanup import retain_cleanup_failure
-from app.shared.observability.sinks import (
+from app.util.cleanup import retain_cleanup_failure
+from app.util.observability.sinks import (
     DiagnosticStream,
     SafeStream,
     build_diagnostic_handler,

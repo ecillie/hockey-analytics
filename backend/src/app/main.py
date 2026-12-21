@@ -15,7 +15,7 @@ from starlette.types import ASGIApp
 
 from app.api.routes import create_router
 from app.api.errors import ApiProblem
-from app.config import (
+from app.util.config import (
     ApiSettings,
     DatabaseSettings,
     DatabaseEnvironment,
@@ -24,21 +24,21 @@ from app.config import (
     load_environment,
 )
 from app.database import DatabaseResources, create_database_resources
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     LoggingSettings,
     TelemetrySettings,
     read_logging_settings,
     read_telemetry_settings,
 )
-from app.shared.observability.services import (
+from app.util.observability.services import (
     configure_api_host_logging,
     configure_logging,
     report_request_error,
     retain_lifespan_cleanup,
 )
-from app.shared.observability.requests import RequestLoggingMiddleware
-from app.shared.observability.lifecycle import LifecycleLoggingMiddleware
-from app.shared.observability.telemetry import (
+from app.util.observability.requests import RequestLoggingMiddleware
+from app.util.observability.lifecycle import LifecycleLoggingMiddleware
+from app.util.observability.telemetry import (
     RequestTelemetry,
     TelemetryExporters,
     configure_telemetry,

@@ -9,14 +9,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.main import create_app
-from app.shared.cli import ExitCode
-from app.shared.observability.domain import (
+from app.util.cli import ExitCode
+from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
     read_logging_settings,
 )
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.observability.errors import LoggingSettingsError
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,

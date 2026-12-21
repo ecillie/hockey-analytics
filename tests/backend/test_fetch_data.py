@@ -16,8 +16,8 @@ from app.ScriptingFiles.FullDataScript.fetch_data import (
     read_blob_url,
     resolve_blob_path,
 )
-from app.shared.cli import ExitCode
-from app.config import ConfigurationError
+from app.util.cli import ExitCode
+from app.util.config import ConfigurationError
 
 
 CONTAINER_URL = "https://hockeyanalyticsnpst.blob.core.windows.net/ingestion-data"

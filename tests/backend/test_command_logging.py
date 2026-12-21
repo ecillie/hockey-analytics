@@ -9,8 +9,8 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import pytest
 
-from app.shared.observability.domain import LogFormat, LogLevel
-from app.shared.tests.fakes import ProcessFieldObservation, ProcessOutputObservation
+from app.util.observability.domain import LogFormat, LogLevel
+from app.util.tests.fakes import ProcessFieldObservation, ProcessOutputObservation
 
 
 class ProcessRunner:
@@ -48,7 +48,7 @@ class TestOpenApiLogging:
     script = textwrap.dedent("""
         import sys
         from backend import export_openapi
-        from app.shared.tests.fakes import FailingAction
+        from app.util.tests.fakes import FailingAction
 
         def main() -> int:
             mode, output = sys.argv[1:]
@@ -175,7 +175,7 @@ class TestOperationalFailureLogging:
     script = textwrap.dedent("""
         import importlib
         import sys
-        from app.shared.tests.fakes import FailingAction
+        from app.util.tests.fakes import FailingAction
 
         def main() -> int:
             module_name, action = sys.argv[1:]
@@ -358,7 +358,7 @@ class TestCatalogDiffFailureLogging(TestOperationalFailureLogging):
     script = textwrap.dedent("""
         import importlib
         import sys
-        from app.shared.tests.fakes import FailingAction
+        from app.util.tests.fakes import FailingAction
 
         def main() -> int:
             module_name, action, *arguments = sys.argv[1:]
@@ -388,7 +388,7 @@ class TestStampBaselineFailureLogging(TestOperationalFailureLogging):
     script = textwrap.dedent("""
         import importlib
         import sys
-        from app.shared.tests.fakes import FailingAction
+        from app.util.tests.fakes import FailingAction
 
         def main() -> int:
             module_name, action, *arguments = sys.argv[1:]

@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
 from app.database import open_database_transaction
-from app.shared.observability.domain import DiagnosticContext
+from app.util.observability.domain import DiagnosticContext
 from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
     MissingSourceSnapshotError,
 )

@@ -36,7 +36,7 @@ from app.ScriptingFiles.FullDataScript.tracking.services import (
     report_ingestion_progress,
 )
 from app.ScriptingFiles.FullDataScript.tracking.util import collect_ingestion_counts
-from app.shared.observability.domain import LogLevel
+from app.util.observability.domain import LogLevel
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

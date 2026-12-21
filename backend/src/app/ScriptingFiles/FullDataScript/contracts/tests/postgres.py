@@ -8,9 +8,9 @@ from threading import Lock
 from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
 from psycopg2.extensions import connection as PgConnection
 from sqlalchemy import text
-from app.config import DatabaseSettings
+from app.util.config import DatabaseSettings
 from app.database import connect_database, open_database_cursor
-from app.shared.cleanup import complete_cleanup
+from app.util.cleanup import complete_cleanup
 
 
 type ContractCounts = tuple[int, int, int]

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Protocol, runtime_checkable
 
-from app.shared.cleanup import complete_cleanup as close_run_resources
+from app.util.cleanup import complete_cleanup as close_run_resources
 from app.database import connect_database
 from app.ScriptingFiles.FullDataScript.tracking.errors import (
     ConcurrentIngestionError,

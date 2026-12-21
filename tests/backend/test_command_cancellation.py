@@ -10,9 +10,9 @@ import textwrap
 
 import pytest
 
-from app.shared.cleanup import retain_cleanup_failure
-from app.shared.observability.domain import LogFormat, LoggingSettings
-from app.shared.observability.formatting import SafeFormatter
+from app.util.cleanup import retain_cleanup_failure
+from app.util.observability.domain import LogFormat, LoggingSettings
+from app.util.observability.formatting import SafeFormatter
 
 
 class TestCommandCancellation:
@@ -20,8 +20,8 @@ class TestCommandCancellation:
         import asyncio
         import sys
         from backend import export_openapi
-        from app.shared.cleanup import retain_cleanup_failure
-        from app.shared.tests.fakes import StageOutcome
+        from app.util.cleanup import retain_cleanup_failure
+        from app.util.tests.fakes import StageOutcome
 
         def main() -> int:
             mode = sys.argv[1]

@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from app.shared.tests.migrations import ROOT, run_command
+from app.util.tests.migrations import ROOT, run_command
 from backend.database import catalog_diff
 from backend.database.catalog_diff import BASELINE_REVISION, Catalog, diff_catalogs
 

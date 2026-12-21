@@ -8,7 +8,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
 )
 
 from datetime import date
-from app.shared.calendar import get_latest_started_season
+from app.util.calendar import get_latest_started_season
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 import csv

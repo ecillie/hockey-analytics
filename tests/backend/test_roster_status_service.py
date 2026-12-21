@@ -9,8 +9,8 @@ import json
 from email.message import Message
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
-from app.shared.tests.fakes import StageOutcome
-from app.shared.tests.resources import HttpErrorScenario
+from app.util.tests.fakes import StageOutcome
+from app.util.tests.resources import HttpErrorScenario
 from app.ScriptingFiles.FullDataScript.roster_status import http_json_client
 from app.ScriptingFiles.FullDataScript.roster_status.ahl_roster_service import (
     AhlRosterService,

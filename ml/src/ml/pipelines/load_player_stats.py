@@ -5,12 +5,12 @@ import logging
 from collections.abc import Sequence
 
 import pandas as pd
-from app.shared.cli import ExitCode
-from app.config import load_environment
-from app.shared.observability.domain import CommandOutcome, read_logging_settings
-from app.shared.observability.errors import LoggingSettingsError
+from app.util.cli import ExitCode
+from app.util.config import load_environment
+from app.util.observability.domain import CommandOutcome, read_logging_settings
+from app.util.observability.errors import LoggingSettingsError
 from ml.observability.services import report_ml_progress
-from app.shared.observability.services import (
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,

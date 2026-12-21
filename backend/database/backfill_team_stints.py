@@ -12,12 +12,12 @@ from app.ScriptingFiles.FullDataScript.team_stints import (
     plan_team_stint_backfill,
 )
 from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
-from app.shared.cleanup import complete_cleanup
-from app.shared.cli import CommandOptionError, ExitCode
-from app.config import load_environment
-from app.shared.observability.domain import CommandOutcome, read_logging_settings
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.cleanup import complete_cleanup
+from app.util.cli import CommandOptionError, ExitCode
+from app.util.config import load_environment
+from app.util.observability.domain import CommandOutcome, read_logging_settings
+from app.util.observability.errors import LoggingSettingsError
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,

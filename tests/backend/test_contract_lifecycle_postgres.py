@@ -5,11 +5,11 @@ from pathlib import Path
 import logging
 
 import pytest
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_cursor
 from app.ScriptingFiles.FullDataScript import capspace
 from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.shared.observability.domain import InvocationContext
+from app.util.observability.domain import InvocationContext
 from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
     ContractDatabaseScenario,
     HistoricalFixtureSession,

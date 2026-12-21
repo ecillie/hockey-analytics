@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_cursor, open_database_transaction
 from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
     PlayerKind,

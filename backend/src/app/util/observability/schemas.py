@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 
-from app.shared.observability.domain import LogLevel
+from app.util.observability.domain import LogLevel
 
 
 type SafeIdentifier = Annotated[

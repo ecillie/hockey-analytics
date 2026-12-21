@@ -7,7 +7,7 @@ from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
 from app.ScriptingFiles.FullDataScript.tracking.services import (
     report_ingestion_progress,
 )
-from app.shared.observability.domain import LogLevel
+from app.util.observability.domain import LogLevel
 
 from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
     MoneyPuckSummary,

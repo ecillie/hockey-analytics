@@ -4,11 +4,11 @@ import asyncio
 
 import pytest
 
-from app.config import ConfigurationError, get_api_settings, get_database_settings
-from app.shared.environment import resolve_database_url
-from app.shared.smoke import ContainerReadinessError, SmokeResponseError
-from app.shared.tests.fakes import StageOutcome
-from app.shared.tests.resources import (
+from app.util.config import ConfigurationError, get_api_settings, get_database_settings
+from app.util.environment import resolve_database_url
+from app.util.smoke import ContainerReadinessError, SmokeResponseError
+from app.util.tests.fakes import StageOutcome
+from app.util.tests.resources import (
     ResourceProbe,
     RepairFailureScenario,
     TeamStintQueryScenario,

@@ -1,4 +1,4 @@
-from app.shared.tests.fakes import build_migration_history, build_migration_revision
+from app.util.tests.fakes import build_migration_history, build_migration_revision
 from pathlib import Path
 import json
 import asyncio
@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Generator
-from app.shared.tests.fakes import (
+from app.util.tests.fakes import (
     CatalogDatabase,
     SavedApiClient,
     StageOutcome,
@@ -17,17 +17,17 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, event, text
 from app import database
-from app.config import AppEnvironment, DatabaseSettings
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_resources
 from backend.database import (
     migration_preflight,
     migration_smoke,
     verify_migrations,
 )
-from app.shared.tests.fakes import (
+from app.util.tests.fakes import (
     build_http_response,
 )
-from app.shared.tests.migrations import (
+from app.util.tests.migrations import (
     run_command,
     open_migration_database,
     MigrationDatabase,

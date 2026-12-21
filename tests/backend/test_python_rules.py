@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from app.shared.tests.python_rules import SyntaxCase
+from app.util.tests.python_rules import SyntaxCase
 from backend.database.verify_python_rules import (
     Rule,
     SourceScopeError,

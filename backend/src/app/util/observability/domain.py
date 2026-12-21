@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum, auto
 from time import monotonic_ns
 from typing import Literal, Protocol, runtime_checkable
-from app.shared.observability.errors import (
+from app.util.observability.errors import (
     LoggingSettingsError,
     TelemetrySettingsError,
 )

@@ -14,8 +14,8 @@ import httpx
 from hypothesis import given
 import pytest
 
-from app.shared.observability import formatting, services
-from app.shared.observability.domain import (
+from app.util.observability import formatting, services
+from app.util.observability.domain import (
     LogFormat,
     LogLevel,
     LoggingSettings,
@@ -23,8 +23,8 @@ from app.shared.observability.domain import (
     read_logging_settings,
     RecordLimits,
 )
-from app.shared.observability.formatting import SafeFormatter
-from app.shared.observability.tests.fakes import (
+from app.util.observability.formatting import SafeFormatter
+from app.util.observability.tests.fakes import (
     EnvironmentLogObservation,
     LogCaptureScenario,
     BrokenStream,
@@ -36,9 +36,9 @@ from app.shared.observability.tests.fakes import (
     MetadataAccessError,
     generate_formatting_scenarios,
 )
-from app.shared.observability.tests import verify_http, verify_logs
-from app.shared.observability.sinks import build_diagnostic_handler
-from app.shared.observability.policy import RecordLimitsError
+from app.util.observability.tests import verify_http, verify_logs
+from app.util.observability.sinks import build_diagnostic_handler
+from app.util.observability.policy import RecordLimitsError
 from pydantic import TypeAdapter, ValidationError
 
 
@@ -481,11 +481,11 @@ import sys
 before_environment = dict(os.environ)
 before_handlers = tuple(logging.getLogger().handlers)
 before_level = logging.getLogger().level
-from app.shared.observability.domain import read_logging_settings
-from app.shared.observability.formatting import SafeFormatter
-from app.shared.observability.sinks import build_diagnostic_handler
-from app.shared.observability.policy import find_record_limits_violation
-from app.shared.observability.services import configure_logging
+from app.util.observability.domain import read_logging_settings
+from app.util.observability.formatting import SafeFormatter
+from app.util.observability.sinks import build_diagnostic_handler
+from app.util.observability.policy import find_record_limits_violation
+from app.util.observability.services import configure_logging
 
 assert read_logging_settings({}).level.name == "INFO"
 assert tuple(logging.getLogger().handlers) == before_handlers
