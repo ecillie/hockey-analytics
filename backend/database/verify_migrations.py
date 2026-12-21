@@ -2,15 +2,14 @@
 
 import argparse
 import logging
-import sys
 from collections.abc import Sequence
+from functools import partial
 from dataclasses import dataclass
 from pathlib import Path
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from app.util.cli import ExitCode, handle_configuration_error
-from app.util.config import ConfigurationError
+from app.util.cli import ExitCode, run_command
 from app.util.environment import load_logging_settings
 from app.util.observability.domain import (
     CommandOutcome,
@@ -68,13 +67,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     options = CommandOptions(**vars(parser.parse_args(argv)))
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("verify_migrations")
     configure_command_exceptions(context)
@@ -110,6 +106,10 @@ def execute_command(
         return ExitCode.FAILURE
     print("Migration history has one linear head and valid revision metadata.")
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

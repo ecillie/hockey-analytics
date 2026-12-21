@@ -18,7 +18,6 @@ from app.api.errors import ApiProblem
 from app.util.config import (
     ApiSettings,
     DatabaseSettings,
-    DatabaseEnvironment,
     LoggingSettings,
     TelemetrySettings,
 )
@@ -98,7 +97,7 @@ class ContractFastAPI(FastAPI):
 def create_app(
     settings: ApiSettings | None = None,
     *,
-    database_settings: DatabaseSettings | DatabaseEnvironment | None = None,
+    database_settings: Callable[[], DatabaseSettings] | None = None,
     logging_settings: LoggingSettings | None = None,
     telemetry_settings: TelemetrySettings | None = None,
     telemetry_exporters: TelemetryExporters | None = None,
@@ -122,14 +121,10 @@ def create_app(
             )
             if telemetry is not None:
                 application.state.request_telemetry.tracer = telemetry.tracer
-        selected_database = (
-            load_database_settings(dict(database_settings.values))
-            if isinstance(database_settings, DatabaseEnvironment)
-            else database_settings
-        )
-        if selected_database is None:
+        if database_settings is None:
             yield
             return
+        selected_database = database_settings()
         resources = resource_factory(selected_database)
         application.state.database = resources
         primary: BaseException | None = None
@@ -153,6 +148,7 @@ def create_app(
     )
 
     application.state.api_settings = settings
+    application.state.database = None
     application.state.request_telemetry = RequestTelemetry()
     application.state.logging_settings = (
         LoggingSettings() if logging_settings is None else logging_settings
@@ -198,7 +194,7 @@ def create_runtime_app() -> FastAPI:
     logging_settings = load_logging_settings(values)
     return create_app(
         load_api_settings(values),
-        database_settings=DatabaseEnvironment(values=tuple(values.items())),
+        database_settings=load_database_settings,
         logging_settings=logging_settings,
         telemetry_settings=load_telemetry_settings(values),
     )

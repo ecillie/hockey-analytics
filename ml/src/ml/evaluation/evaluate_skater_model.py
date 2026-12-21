@@ -8,14 +8,14 @@ from ml.evaluation.services import (
 
 import argparse
 import logging
-import sys
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
-from app.util.config import ConfigurationError, MlPathSettings
+from app.util.config import MlPathSettings
 from app.util.environment import load_logging_settings, load_ml_path_settings
-from app.util.cli import ExitCode, handle_configuration_error
+from app.util.cli import ExitCode, run_command
 from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
@@ -82,14 +82,11 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description=__doc__)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = load_logging_settings()
-        path_settings = load_ml_path_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
+    path_settings = load_ml_path_settings()
     configure_logging(settings)
     context = start_command("ml.evaluate_skater_model")
     configure_command_exceptions(context)
@@ -103,6 +100,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return ExitCode.FAILURE
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 def execute_command(

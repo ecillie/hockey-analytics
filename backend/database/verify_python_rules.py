@@ -3,14 +3,13 @@
 import argparse
 import ast
 import logging
-import sys
 from collections.abc import Sequence
+from functools import partial
 from dataclasses import dataclass
 from enum import StrEnum, auto
 from pathlib import Path
 
-from app.util.cli import ExitCode, handle_configuration_error
-from app.util.config import ConfigurationError
+from app.util.cli import ExitCode, run_command
 from app.util.environment import load_logging_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
@@ -96,11 +95,21 @@ def may_read_environment(path: Path) -> bool:
     return path == ENVIRONMENT_READER or "tests" in path.parts
 
 
-def reads_environment(node: ast.AST) -> bool:
+def find_os_aliases(tree: ast.AST) -> frozenset[str]:
+    return frozenset({"os"}) | frozenset(
+        name.asname or name.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for name in node.names
+        if name.name == "os"
+    )
+
+
+def reads_environment(node: ast.AST, os_names: frozenset[str]) -> bool:
     if isinstance(node, ast.Attribute):
         return (
             isinstance(node.value, ast.Name)
-            and node.value.id == "os"
+            and node.value.id in os_names
             and node.attr in ENVIRONMENT_NAMES
         )
     if isinstance(node, ast.ImportFrom):
@@ -110,21 +119,22 @@ def reads_environment(node: ast.AST) -> bool:
     return False
 
 
-def identify_rule(node: ast.AST, path: Path) -> Rule | None:
+def identify_rule(node: ast.AST, path: Path, os_names: frozenset[str]) -> Rule | None:
     if (rule := identify_forbidden_syntax(node)) is not None:
         return rule
-    if not may_read_environment(path) and reads_environment(node):
+    if not may_read_environment(path) and reads_environment(node, os_names):
         return Rule.ENVIRON_READ
     return None
 
 
 def inspect_source(source: str, path: Path) -> tuple[Violation, ...]:
     tree = ast.parse(source, filename=str(path))
+    os_names = find_os_aliases(tree)
     return tuple(
         Violation(path=path, line=node.lineno, rule=rule)
         for node in ast.walk(tree)
         if isinstance(node, (ast.stmt, ast.expr))
-        if (rule := identify_rule(node, path)) is not None
+        if (rule := identify_rule(node, path, os_names)) is not None
     )
 
 
@@ -177,13 +187,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     options = CommandOptions(**vars(parser.parse_args(argv)))
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("verify_python_rules")
     configure_command_exceptions(context)
@@ -216,6 +223,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("Python structural rules passed; semantic rules require manual review.")
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

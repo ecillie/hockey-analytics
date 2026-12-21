@@ -16,10 +16,10 @@ saved source pages can be regression-tested without network access.
 import argparse
 import json
 import logging
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum, auto
+from functools import partial
 
 from app.database import init_db
 from app.ScriptingFiles.FullDataScript.contracts.domain import (
@@ -107,8 +107,6 @@ from app.ScriptingFiles.FullDataScript.contracts.repository import (
     ContextualContractRepositoryFactory,
 )
 from app.ScriptingFiles.FullDataScript.tracking.services import build_ingestion_context
-from app.util.cli import handle_configuration_error
-from app.util.config import ConfigurationError
 from app.util.environment import load_logging_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
@@ -117,7 +115,7 @@ from app.util.observability.services import (
     configure_command_exceptions,
     finish_command,
 )
-from app.util.cli import ExitCode
+from app.util.cli import ExitCode, run_command
 
 CAPSPACE_BASE_URL = ProfileHttpOptions().capspace_base_url
 CAPWAGES_BASE_URL = ProfileHttpOptions().capwages_base_url
@@ -407,7 +405,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     options = HistoricalCommandOptions(
@@ -425,10 +423,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if violation := find_option_violation(options.ingestion):
         parser.error(str(violation))
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("historical_contracts")
     configure_command_exceptions(context)
@@ -449,6 +444,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(json.dumps(summary, indent=2, sort_keys=True, default=str))
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 def execute_historical_command(

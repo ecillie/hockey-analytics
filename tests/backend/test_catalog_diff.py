@@ -188,10 +188,6 @@ class TestOptionValidation:
                 ),
                 id="malformed-target",
             ),
-            pytest.param(
-                ("--scratch-url", "postgresql://u:p@localhost/tradevalue_test_scratch"),
-                id="no-target",
-            ),
         ),
     )
     def test_unusable_urls_exit_two_without_a_traceback(
@@ -206,6 +202,14 @@ class TestOptionValidation:
         err = capsys.readouterr().err
         assert "Traceback" not in err
         assert "error:" in err
+
+    def test_missing_target_exits_two_naming_the_variable(self, monkeypatch, capsys):
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+        monkeypatch.setattr(catalog_diff, "build_scratch_catalog", pytest.fail)
+        arguments = ("--scratch-url", self.scratch)
+        assert catalog_diff.main(arguments) == 2
+        assert "DATABASE_URL or TEST_DATABASE_URL" in capsys.readouterr().err
 
 
 CATALOG_MUTATIONS = (

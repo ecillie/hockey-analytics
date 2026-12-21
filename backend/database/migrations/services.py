@@ -16,7 +16,11 @@ from app.db.models import Base
 from app.util.cli import ExitCode
 from app.util.cleanup import complete_cleanup
 from app.util.config import ConfigurationError
-from app.util.environment import load_logging_settings, migration_database_url
+from app.util.environment import (
+    load_logging_settings,
+    resolve_migration_database_url,
+    snapshot_environment,
+)
 from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
@@ -81,16 +85,16 @@ def configure_migration_context(
     )
 
 
-def run_migrations_offline(progress: MigrationProgress) -> None:
-    configure_migration_context(url=migration_database_url(), progress=progress)
+def run_migrations_offline(progress: MigrationProgress, url: str) -> None:
+    configure_migration_context(url=url, progress=progress)
     with context.begin_transaction():
         context.run_migrations()
 
 
-def run_migrations_online(progress: MigrationProgress) -> None:
+def run_migrations_online(progress: MigrationProgress, url: str) -> None:
     config = context.config
     settings = config.get_section(config.config_ini_section, {})
-    settings["sqlalchemy.url"] = migration_database_url()
+    settings["sqlalchemy.url"] = url
     connectable = engine_from_config(
         settings,
         prefix="sqlalchemy.",
@@ -111,7 +115,7 @@ def run_migrations_online(progress: MigrationProgress) -> None:
 
 
 def execute_migrations(
-    options: MigrationOptions, invocation: InvocationContext
+    options: MigrationOptions, invocation: InvocationContext, url: str
 ) -> None:
     progress = MigrationProgress(invocation=invocation, offline=options.offline)
     logger.debug(
@@ -123,9 +127,9 @@ def execute_migrations(
         },
     )
     if options.offline:
-        run_migrations_offline(progress)
+        run_migrations_offline(progress, url)
         return
-    run_migrations_online(progress)
+    run_migrations_online(progress, url)
 
 
 def main() -> int:
@@ -136,7 +140,8 @@ def main() -> int:
         raise_errors=getattr(config.cmd_opts, "raiseerr", False) is True,
     )
     try:
-        settings = load_logging_settings()
+        values = snapshot_environment()
+        settings = load_logging_settings(values)
     except ConfigurationError as error:
         if not options.command_line:
             raise
@@ -146,7 +151,7 @@ def main() -> int:
     if options.command_line:
         configure_command_exceptions(invocation)
     try:
-        execute_migrations(options, invocation)
+        execute_migrations(options, invocation, resolve_migration_database_url(values))
     except Exception as error:
         if not options.command_line:
             finish_command(invocation, CommandOutcome.FAILED)

@@ -1,14 +1,21 @@
-"""Validated settings and explicit, non-mutating environment loading."""
+"""Frozen pydantic settings models built only from the mapping they are given."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import IntEnum, StrEnum, auto
 from pathlib import Path
 import re
 from typing import ClassVar
 from urllib.parse import quote, urlsplit
 
-from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    Field,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 from pydantic_settings import (
     BaseSettings,
@@ -39,10 +46,18 @@ class RecordLimits:
 
 
 class ConfigurationError(RuntimeError):
-    def __init__(self, *, field: str, reason: str) -> None:
-        super().__init__(f"{field} {reason}")
+    def __init__(
+        self,
+        *,
+        field: str,
+        reason: str,
+        others: tuple[tuple[str, str], ...] = (),
+    ) -> None:
+        failures = ((field, reason), *others)
+        super().__init__("; ".join(f"{name} {why}" for name, why in failures))
         self.field = field
         self.reason = reason
+        self.others = others
 
 
 class AppEnvironment(StrEnum):
@@ -58,13 +73,20 @@ def configuration_failure(*, field: str, reason: str) -> PydanticCustomError:
 
 
 def configuration_error(error: ValidationError) -> ConfigurationError:
-    first = error.errors(include_input=False, include_url=False)[0]
-    context = first.get("ctx", {})
-    if first["type"] == "configuration":
-        return ConfigurationError(field=context["field"], reason=context["reason"])
-    reason = str(context["error"]) if "error" in context else first["msg"]
-    field = str(first["loc"][0]) if first["loc"] else "settings"
-    return ConfigurationError(field=field, reason=reason)
+    failures: list[tuple[str, str]] = []
+    for entry in error.errors(include_input=False, include_url=False):
+        context = entry.get("ctx", {})
+        if entry["type"] == "configuration":
+            failures.append((context["field"], context["reason"]))
+            continue
+        reason = str(context["error"]) if "error" in context else entry["msg"]
+        names = [part for part in reversed(entry["loc"]) if isinstance(part, str)]
+        field = names[0] if names else "settings"
+        failures.append((field, reason))
+    (first_field, first_reason), *others = failures
+    return ConfigurationError(
+        field=first_field, reason=first_reason, others=tuple(others)
+    )
 
 
 class SettingsModel(BaseSettings):
@@ -109,11 +131,62 @@ class SettingsModel(BaseSettings):
         return values
 
 
+class DatabaseParts(SettingsModel):
+    verbatim_keys: ClassVar[frozenset[str]] = frozenset({"DB_PASSWORD"})
+
+    user: str = Field(validation_alias="DB_USER")
+    name: str = Field(validation_alias="DB_NAME")
+    host: str = Field(default="localhost", validation_alias="DB_HOST")
+    port: int = Field(default=5432, ge=1, le=65535, validation_alias="DB_PORT")
+    password: SecretStr | None = Field(
+        default=None, repr=False, validation_alias="DB_PASSWORD"
+    )
+
+
+def assemble_database_url(parts: DatabaseParts) -> SecretStr:
+    credentials = quote(parts.user, safe="")
+    if parts.password is not None:
+        credentials += f":{quote(parts.password.get_secret_value(), safe='')}"
+    database = quote(parts.name, safe="")
+    return SecretStr(f"postgresql://{credentials}@{parts.host}:{parts.port}/{database}")
+
+
+NO_DATABASE_URL = SecretStr("")
+DATABASE_PART_KEYS = frozenset(
+    {"DB_USER", "DB_NAME", "DB_HOST", "DB_PORT", "DB_PASSWORD"}
+)
+SCOPED_URL_KEYS = {
+    "dev": "DEV_DATABASE_URL",
+    "nonprod": "NONPROD_DATABASE_URL",
+    "prod": "PROD_DATABASE_URL",
+}
+
+
 class DatabaseSettings(SettingsModel):
     verbatim_keys: ClassVar[frozenset[str]] = frozenset({"DB_PASSWORD"})
 
     environment: AppEnvironment = Field(validation_alias="ENV")
-    database_url: SecretStr = Field(validation_alias="DATABASE_URL", repr=False)
+    dev_database_url: SecretStr | None = Field(
+        default=None, repr=False, exclude=True, validation_alias="DEV_DATABASE_URL"
+    )
+    nonprod_database_url: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        exclude=True,
+        validation_alias="NONPROD_DATABASE_URL",
+    )
+    prod_database_url: SecretStr | None = Field(
+        default=None, repr=False, exclude=True, validation_alias="PROD_DATABASE_URL"
+    )
+    part_inputs: tuple[tuple[str, object], ...] = Field(
+        default=(), repr=False, exclude=True
+    )
+    database_url: SecretStr = Field(
+        default=NO_DATABASE_URL,
+        validate_default=True,
+        validation_alias="DATABASE_URL",
+        repr=False,
+    )
     connect_timeout_seconds: int = Field(
         default=10, ge=1, validation_alias="DB_CONNECT_TIMEOUT"
     )
@@ -122,78 +195,91 @@ class DatabaseSettings(SettingsModel):
     pool_recycle_seconds: int = Field(
         default=300, ge=1, validation_alias="DB_POOL_RECYCLE_SECONDS"
     )
-    cleanup_timeout_seconds: float = 10.0
+    cleanup_timeout_seconds: float = Field(
+        default=10.0,
+        gt=0,
+        allow_inf_nan=False,
+        validation_alias="DB_CLEANUP_TIMEOUT_SECONDS",
+    )
 
     @field_validator("environment", mode="before")
     @classmethod
     def normalize_environment(cls, value: object) -> object:
         return value.lower() if isinstance(value, str) else value
 
-    @field_validator("database_url")
     @classmethod
-    def validate_database_url(cls, value: SecretStr) -> SecretStr:
-        from sqlalchemy.engine import make_url
-        from sqlalchemy.exc import ArgumentError
+    def resolve_inputs(cls, values: dict[str, object]) -> dict[str, object]:
+        if cls.url_supplied(values):
+            return values
+        parts = tuple(
+            (key, cls.guard_secret(key, values[key]))
+            for key in sorted(DATABASE_PART_KEYS & values.keys())
+        )
+        return {**values, "part_inputs": parts}
 
-        try:
-            make_url(value.get_secret_value())
-        except (ArgumentError, ValueError):
-            raise ValueError("must be a valid database URL") from None
+    @classmethod
+    def guard_secret(cls, key: str, value: object) -> object:
+        if key == "DB_PASSWORD" and isinstance(value, str):
+            return SecretStr(value)
         return value
 
     @classmethod
-    def resolve_inputs(cls, values: dict[str, object]) -> dict[str, object]:
-        try:
-            environment = AppEnvironment(
-                str(values.get("ENV", values.get("environment", ""))).lower()
-            )
-        except ValueError:
-            return values
-        scoped_name = f"{environment.value.upper()}_DATABASE_URL"
-        configured = (
-            values.get(scoped_name)
-            or values.get("DATABASE_URL")
-            or values.get("database_url")
-        )
-        if configured is None:
-            if environment is not AppEnvironment.DEV:
-                raise configuration_failure(
-                    field=scoped_name,
-                    reason=f"or DATABASE_URL is required for ENV={environment.value}",
-                )
-            configured = cls.assemble_development_url(values)
-        resolved = {
-            key: value for key, value in values.items() if key != "database_url"
-        }
-        resolved["DATABASE_URL"] = configured
-        return resolved
+    def url_supplied(cls, values: dict[str, object]) -> bool:
+        if values.get("DATABASE_URL") not in (None, ""):
+            return True
+        environment = values.get("ENV")
+        if not isinstance(environment, str):
+            return False
+        scoped = SCOPED_URL_KEYS.get(environment.lower())
+        return scoped is not None and values.get(scoped) is not None
 
+    @field_validator("database_url", mode="before")
     @classmethod
-    def assemble_development_url(cls, values: dict[str, object]) -> str:
-        user = values.get("DB_USER")
-        database = values.get("DB_NAME")
-        if user is None or database is None:
+    def select_database_url(cls, value: object, info: ValidationInfo) -> object:
+        environment = info.data.get("environment")
+        if environment is None:
+            return value
+        scoped_urls = {
+            AppEnvironment.DEV: info.data.get("dev_database_url"),
+            AppEnvironment.NONPROD: info.data.get("nonprod_database_url"),
+            AppEnvironment.PROD: info.data.get("prod_database_url"),
+        }
+        if (scoped := scoped_urls[environment]) is not None:
+            return scoped
+        if value != NO_DATABASE_URL:
+            return value
+        if environment is not AppEnvironment.DEV:
+            scoped_name = f"{environment.value.upper()}_DATABASE_URL"
             raise configuration_failure(
-                field="DATABASE_URL",
-                reason="requires DEV_DATABASE_URL, DATABASE_URL, or both DB_USER and DB_NAME for ENV=dev",
+                field=scoped_name,
+                reason=f"or DATABASE_URL is required for ENV={environment.value}",
             )
-        try:
-            port = int(str(values.get("DB_PORT", 5432)))
-        except ValueError:
-            raise configuration_failure(
-                field="DB_PORT", reason="must be an integer"
-            ) from None
-        if not 1 <= port <= 65535:
-            raise configuration_failure(
-                field="DB_PORT", reason="must be between 1 and 65535"
-            )
-        credentials = quote(str(user), safe="")
-        if (password := values.get("DB_PASSWORD")) is not None:
-            credentials += f":{quote(str(password), safe='')}"
-        host = values.get("DB_HOST", "localhost")
-        return (
-            f"postgresql://{credentials}@{host}:{port}/{quote(str(database), safe='')}"
+        return assemble_database_url(
+            DatabaseParts.model_validate(dict(info.data["part_inputs"]))
         )
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: SecretStr, info: ValidationInfo) -> SecretStr:
+        from sqlalchemy.engine import make_url
+        from sqlalchemy.exc import ArgumentError
+
+        if value == NO_DATABASE_URL:
+            return value
+        try:
+            make_url(value.get_secret_value())
+        except (ArgumentError, ValueError):
+            environment = info.data.get("environment")
+            scoped = (
+                SCOPED_URL_KEYS[environment.value]
+                if environment is not None
+                and info.data.get(f"{environment.value}_database_url") is not None
+                else "DATABASE_URL"
+            )
+            raise configuration_failure(
+                field=scoped, reason="must be a valid database URL"
+            ) from None
+        return value
 
 
 class ApiSettings(SettingsModel):
@@ -316,11 +402,3 @@ class MlPathSettings(SettingsModel):
     evaluation_dir: Path | None = Field(
         default=None, validation_alias="TRADEVALUE_EVALUATION_DIR"
     )
-
-
-type EnvironmentSnapshot = tuple[tuple[str, str], ...]
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class DatabaseEnvironment:
-    values: EnvironmentSnapshot = field(repr=False)

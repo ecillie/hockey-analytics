@@ -2,11 +2,10 @@
 
 import argparse
 import logging
-import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from functools import partial
 
-from app.util.cli import ExitCode, handle_configuration_error
-from app.util.config import ConfigurationError
+from app.util.cli import ExitCode, run_command
 from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
@@ -17,7 +16,11 @@ from app.util.observability.services import (
     configure_command_exceptions,
     finish_command,
 )
-from app.util.environment import load_logging_settings, resolve_database_url
+from app.util.environment import (
+    load_logging_settings,
+    resolve_database_url,
+    snapshot_environment,
+)
 from app.util.cleanup import complete_cleanup
 from sqlalchemy import create_engine, text
 
@@ -64,18 +67,16 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description=__doc__)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = load_logging_settings()
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    values = snapshot_environment()
+    settings = load_logging_settings(values)
     configure_logging(settings)
     context = start_command("migration_preflight")
     configure_command_exceptions(context)
     try:
-        result = execute_command(context=context)
+        result = execute_command(values, context=context)
     except Exception:
         logger.exception(
             "Database check failed", extra=context.fields | {"event": "command.failed"}
@@ -91,8 +92,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     return result
 
 
-def execute_command(*, context: InvocationContext | None = None) -> int:
-    engine = create_engine(resolve_database_url(), pool_pre_ping=True)
+def execute_command(
+    values: Mapping[str, str], *, context: InvocationContext | None = None
+) -> int:
+    engine = create_engine(resolve_database_url(values), pool_pre_ping=True)
     primary: BaseException | None = None
     try:
         with engine.connect() as connection:
@@ -122,6 +125,10 @@ def execute_command(*, context: InvocationContext | None = None) -> int:
         f"{len(tables)} application tables, revisions={versions if len(versions) > 0 else ['base']}."
     )
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

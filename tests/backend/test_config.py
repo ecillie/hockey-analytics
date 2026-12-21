@@ -1,6 +1,7 @@
 """Configuration precedence, escaping, and validation at explicit boundaries."""
 
 from pathlib import Path
+import re
 
 import pytest
 from pydantic import ValidationError
@@ -19,7 +20,11 @@ from app.util.config import (
     MlPathSettings,
     TelemetrySettings,
 )
-from app.util.environment import load_api_settings, load_database_settings
+from app.util.environment import (
+    load_api_settings,
+    load_database_settings,
+    load_logging_settings,
+)
 
 
 class TestDatabaseSettings:
@@ -341,3 +346,201 @@ class TestLoggingEnabledAndLimits:
     def test_limits_use_defaults(self):
         settings = LoggingSettings.model_validate({"RECORD_BYTES": "1"})
         assert settings.limits == RecordLimits()
+
+
+DATABASE_BASE = {"ENV": "dev", "DATABASE_URL": "postgresql://example.test/db"}
+
+
+class TestSingleFieldErrorMessage:
+    """One failing field keeps today's "<FIELD> <reason>" message exactly."""
+
+    @pytest.fixture(
+        params=[
+            pytest.param(
+                (
+                    load_logging_settings,
+                    {"LOG_LEVEL": "loud"},
+                    "LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL",
+                ),
+                id="logging-custom-reason",
+            ),
+            pytest.param(
+                (
+                    load_database_settings,
+                    DATABASE_BASE | {"DB_POOL_SIZE": "0"},
+                    "DB_POOL_SIZE Input should be greater than or equal to 1",
+                ),
+                id="database-pydantic-reason",
+            ),
+        ]
+    )
+    def single_failure(self, request):
+        return request.param
+
+    def test_message_is_field_then_reason_only(self, single_failure):
+        load, values, expected = single_failure
+        with pytest.raises(ConfigurationError) as failure:
+            load(values)
+        assert str(failure.value) == expected
+
+    # Rejects: a multi-field formatter that adds a prefix, a count, or a trailing
+    # separator to the one-field message, changing what callers print today.
+
+    def test_bad_database_port_message_names_the_variable(self):
+        values = {"ENV": "dev", "DB_USER": "u", "DB_NAME": "d", "DB_PORT": "70000"}
+        with pytest.raises(ConfigurationError) as failure:
+            load_database_settings(values)
+        assert "DB_PORT" in str(failure.value)
+
+    # Rejects: a bad port reported under another name. The reason wording is
+    # pydantic's own since the typed DatabaseParts model (R8).
+
+
+class TestMultiFieldErrorMessage:
+    """Several failing fields are all named, each with its own reason."""
+
+    @pytest.fixture
+    def two_bad_logging_values(self):
+        return {"LOG_LEVEL": "loud", "LOG_FORMAT": "xml"}
+
+    @pytest.fixture
+    def two_bad_database_values(self):
+        return DATABASE_BASE | {"DB_POOL_SIZE": "0", "DB_MAX_OVERFLOW": "-1"}
+
+    def test_first_failing_logging_field_stays_on_the_error(
+        self, two_bad_logging_values
+    ):
+        with pytest.raises(ConfigurationError) as failure:
+            load_logging_settings(two_bad_logging_values)
+        assert failure.value.field == "LOG_LEVEL"
+
+    def test_first_failing_database_field_stays_on_the_error(
+        self, two_bad_database_values
+    ):
+        with pytest.raises(ConfigurationError) as failure:
+            load_database_settings(two_bad_database_values)
+        assert failure.value.field == "DB_POOL_SIZE"
+
+    # Rejects: an implementation that reports the last failing field, or one that
+    # reorders fields, in `error.field` while widening the message.
+
+    def test_logging_message_names_every_failing_field(self, two_bad_logging_values):
+        with pytest.raises(ConfigurationError) as failure:
+            load_logging_settings(two_bad_logging_values)
+        message = str(failure.value)
+        assert "LOG_LEVEL" in message
+        assert "LOG_FORMAT" in message
+
+    # Rejects: a message that names only the first failing field (today's output).
+
+    def test_logging_message_keeps_each_fields_reason(self, two_bad_logging_values):
+        with pytest.raises(ConfigurationError) as failure:
+            load_logging_settings(two_bad_logging_values)
+        message = str(failure.value)
+        assert "LOG_LEVEL must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL" in (
+            message
+        )
+        assert re.search(r"LOG_FORMAT .*json", message)
+
+    # Rejects: a message that lists the field names but drops one or both reasons,
+    # or pairs a name with the wrong field's reason.
+
+    def test_database_message_names_every_failing_field_with_reason(
+        self, two_bad_database_values
+    ):
+        with pytest.raises(ConfigurationError) as failure:
+            load_database_settings(two_bad_database_values)
+        message = str(failure.value)
+        assert re.search(r"DB_POOL_SIZE .*greater than or equal to 1", message)
+        assert re.search(r"DB_MAX_OVERFLOW .*greater than or equal to 0", message)
+
+    # Rejects: a database-model path that still reports only the first field, and a
+    # fix applied to the logging model alone.
+
+    def test_a_valid_field_is_not_named_in_the_message(self):
+        with pytest.raises(ConfigurationError) as failure:
+            load_logging_settings({"LOG_LEVEL": "loud", "LOG_FORMAT": "text"})
+        assert "LOG_FORMAT" not in str(failure.value)
+
+    # Rejects: an implementation that lists every field of the model, not only the
+    # failing ones.
+
+
+class TestCleanupTimeoutVariable:
+    @pytest.fixture
+    def settings_for(self):
+        def build(**extra: str) -> DatabaseSettings:
+            return load_database_settings(DATABASE_BASE | extra)
+
+        return build
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            pytest.param({}, id="absent"),
+            pytest.param({"DB_CLEANUP_TIMEOUT_SECONDS": ""}, id="empty-string"),
+            pytest.param({"DB_CLEANUP_TIMEOUT_SECONDS": "  "}, id="blank"),
+        ],
+    )
+    def test_default_is_ten_seconds_when_unset(self, settings_for, extra):
+        assert settings_for(**extra).cleanup_timeout_seconds == 10.0
+
+    # Rejects: a changed default, or an alias that parses "" / blank instead of
+    # treating it as unset (which would raise or yield 0).
+
+    @pytest.mark.parametrize(
+        ("text", "seconds"),
+        [
+            pytest.param("2.5", 2.5, id="fractional"),
+            pytest.param("30", 30.0, id="whole-number"),
+            pytest.param("0.001", 0.001, id="smallest-positive-boundary"),
+        ],
+    )
+    def test_variable_sets_the_cleanup_timeout(self, settings_for, text, seconds):
+        settings = settings_for(DB_CLEANUP_TIMEOUT_SECONDS=text)
+        assert settings.cleanup_timeout_seconds == seconds
+        assert isinstance(settings.cleanup_timeout_seconds, float)
+
+    # Rejects: the variable being ignored (field stays 10.0), the value being
+    # truncated to an integer, or a minimum above zero that refuses 0.001.
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("0", id="zero"),
+            pytest.param("-1", id="negative"),
+            pytest.param("soon", id="non-numeric"),
+        ],
+    )
+    def test_invalid_value_names_the_variable(self, settings_for, text):
+        with pytest.raises(ConfigurationError) as failure:
+            settings_for(DB_CLEANUP_TIMEOUT_SECONDS=text)
+        assert failure.value.field == "DB_CLEANUP_TIMEOUT_SECONDS"
+        assert "DB_CLEANUP_TIMEOUT_SECONDS" in str(failure.value)
+
+    # Rejects: the variable ignored (no error), a ge=0 bound that accepts zero, a
+    # silent fall back to the default, or an error that names the Python
+    # attribute name instead of the environment variable.
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("inf", id="infinity"),
+            pytest.param("+inf", id="signed-infinity"),
+            pytest.param("1e999", id="overflowing-exponent"),
+            pytest.param("-inf", id="negative-infinity"),
+            pytest.param("nan", id="not-a-number"),
+        ],
+    )
+    def test_non_finite_value_names_the_variable(self, settings_for, text):
+        with pytest.raises(ConfigurationError) as failure:
+            settings_for(DB_CLEANUP_TIMEOUT_SECONDS=text)
+        assert failure.value.field == "DB_CLEANUP_TIMEOUT_SECONDS"
+        assert "DB_CLEANUP_TIMEOUT_SECONDS" in str(failure.value)
+
+    # Rejects: a bare gt=0 bound that accepts "inf", "+inf" and "1e999" (all parse
+    # to infinity, silently disabling asyncio.timeout); a finite check applied
+    # only to the literal "inf" and not the overflowing exponent; and a check
+    # that rejects non-finite values but names the Python attribute or no field.
+    # "-inf" and "nan" characterize today's rejection so a loosened bound that
+    # let them through would fail.
