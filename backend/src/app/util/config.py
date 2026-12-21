@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import re
 from typing import ClassVar
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from dotenv.main import DotEnv
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
@@ -19,6 +19,8 @@ from pydantic_settings import (
 )
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
+
+from app.util.observability.domain import LogFormat, LogLevel
 
 
 class ConfigurationError(RuntimeError):
@@ -54,7 +56,10 @@ class SettingsModel(BaseSettings):
     """Frozen settings built only from the mapping they are given."""
 
     model_config = SettingsConfigDict(
-        frozen=True, extra="ignore", populate_by_name=True
+        frozen=True,
+        extra="ignore",
+        populate_by_name=True,
+        hide_input_in_errors=True,
     )
     verbatim_keys: ClassVar[frozenset[str]] = frozenset()
 
@@ -203,6 +208,91 @@ class ApiSettings(SettingsModel):
             except re.error:
                 raise ValueError("must be a valid regular expression") from None
         return value
+
+
+class LoggingSettings(SettingsModel):
+    level: LogLevel = Field(default=LogLevel.INFO, validation_alias="LOG_LEVEL")
+    format: LogFormat = Field(default=LogFormat.JSON, validation_alias="LOG_FORMAT")
+    environment: AppEnvironment | None = Field(default=None, validation_alias="ENV")
+    release: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{40}$", validation_alias="GIT_COMMIT_SHA"
+    )
+
+    @field_validator("level", mode="before")
+    @classmethod
+    def parse_level(cls, value: object) -> object:
+        if isinstance(value, str):
+            if value.upper() not in LogLevel.__members__:
+                choices = ", ".join(LogLevel.__members__)
+                raise ValueError(f"must be one of {choices}")
+            return LogLevel[value.upper()]
+        return value
+
+    @field_validator("format", "environment", mode="before")
+    @classmethod
+    def lowercase_choice(cls, value: object) -> object:
+        return value.lower() if isinstance(value, str) else value
+
+
+class TelemetrySettings(SettingsModel):
+    connection_string: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        validation_alias="APPLICATIONINSIGHTS_CONNECTION_STRING",
+    )
+
+    @field_validator("connection_string")
+    @classmethod
+    def validate_connection_string(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            keys = {
+                part.split("=", 1)[0].strip().lower()
+                for part in value.get_secret_value().split(";")
+                if "=" in part
+            }
+            if "instrumentationkey" not in keys:
+                raise ValueError("must contain an InstrumentationKey")
+        return value
+
+    @property
+    def enabled(self) -> bool:
+        return self.connection_string is not None
+
+
+class IngestionSettings(SettingsModel):
+    data_dir: Path | None = Field(default=None, validation_alias="TRADEVALUE_DATA_DIR")
+    blob_url: SecretStr | None = Field(
+        default=None, repr=False, validation_alias="TRADEVALUE_DATA_BLOB_URL"
+    )
+
+    @field_validator("blob_url")
+    @classmethod
+    def validate_blob_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            parts = urlsplit(value.get_secret_value())
+            if (
+                parts.scheme != "https"
+                or parts.netloc == ""
+                or parts.path.strip("/") == ""
+            ):
+                raise ValueError("must be an https blob container URL")
+        return value
+
+
+class AhlFeedSettings(SettingsModel):
+    feed_key: SecretStr | None = Field(
+        default=None, repr=False, validation_alias="AHL_FEED_KEY"
+    )
+    season_id: str | None = Field(default=None, validation_alias="AHL_SEASON_ID")
+
+
+class MlPathSettings(SettingsModel):
+    model_dir: Path | None = Field(
+        default=None, validation_alias="TRADEVALUE_MODEL_DIR"
+    )
+    evaluation_dir: Path | None = Field(
+        default=None, validation_alias="TRADEVALUE_EVALUATION_DIR"
+    )
 
 
 type EnvironmentSnapshot = tuple[tuple[str, str], ...]

@@ -1,13 +1,21 @@
 """Configuration precedence, escaping, and validation at explicit boundaries."""
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
+from app.util.observability.domain import LogFormat, LogLevel
 from app.util.config import (
     ApiSettings,
     AppEnvironment,
     ConfigurationError,
+    AhlFeedSettings,
     DatabaseSettings,
+    IngestionSettings,
+    LoggingSettings,
+    MlPathSettings,
+    TelemetrySettings,
     get_api_settings,
     get_database_settings,
 )
@@ -178,6 +186,135 @@ class TestSettingsModels:
         monkeypatch.setenv("CORS_ORIGINS", "https://stray.example")
         assert DatabaseSettings(**mapping).pool_size == 2
         assert ApiSettings().cors_origins == (
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        )
+
+
+class TestDiagnosticSettings:
+    sha = "0123456789abcdef0123456789abcdef01234567"
+
+    def test_logging_defaults(self):
+        settings = LoggingSettings()
+        assert (settings.level, settings.format) == (LogLevel.INFO, LogFormat.JSON)
+        assert settings.environment is None
+        assert settings.release is None
+
+    def test_logging_values_are_parsed(self):
+        settings = LoggingSettings(
+            LOG_LEVEL="debug",
+            LOG_FORMAT="TEXT",
+            ENV="Prod",
+            GIT_COMMIT_SHA=self.sha,
+        )
+        assert settings.level is LogLevel.DEBUG
+        assert settings.format is LogFormat.TEXT
+        assert settings.environment is AppEnvironment.PROD
+        assert settings.release == self.sha
+
+    @pytest.fixture(
+        params=["LOG_LEVEL", "LOG_FORMAT", "ENV", "GIT_COMMIT_SHA"],
+    )
+    def bad_name(self, request):
+        return request.param
+
+    def test_bad_logging_value_names_field(self, bad_name):
+        with pytest.raises(ValidationError) as failure:
+            LoggingSettings.model_validate({bad_name: "not-valid"})
+        assert failure.value.errors()[0]["loc"] == (bad_name,)
+
+    def test_empty_logging_values_take_defaults(self):
+        settings = LoggingSettings(
+            LOG_LEVEL="", LOG_FORMAT="", ENV="", GIT_COMMIT_SHA=""
+        )
+        assert settings == LoggingSettings()
+
+    def test_empty_values_take_defaults_for_other_models(self):
+        assert TelemetrySettings(APPLICATIONINSIGHTS_CONNECTION_STRING="") == (
+            TelemetrySettings()
+        )
+        assert (
+            IngestionSettings(TRADEVALUE_DATA_DIR="", TRADEVALUE_DATA_BLOB_URL="")
+            == IngestionSettings()
+        )
+        assert AhlFeedSettings(AHL_FEED_KEY="", AHL_SEASON_ID="") == AhlFeedSettings()
+        assert (
+            MlPathSettings(TRADEVALUE_MODEL_DIR="", TRADEVALUE_EVALUATION_DIR="")
+            == MlPathSettings()
+        )
+
+    def test_secret_values_are_hidden(self):
+        telemetry = TelemetrySettings(
+            APPLICATIONINSIGHTS_CONNECTION_STRING="InstrumentationKey=secret-ikey"
+        )
+        ingestion = IngestionSettings(
+            TRADEVALUE_DATA_BLOB_URL="https://acct.example/container?sig=secret-sig"
+        )
+        feed = AhlFeedSettings(AHL_FEED_KEY="secret-feed")
+        for settings in (telemetry, ingestion, feed):
+            shown = repr(settings) + str(settings) + str(settings.model_dump())
+            assert "secret-" not in shown
+        assert telemetry.enabled
+
+    @pytest.fixture(
+        params=[
+            pytest.param(
+                (TelemetrySettings, "APPLICATIONINSIGHTS_CONNECTION_STRING"),
+                id="telemetry",
+            ),
+            pytest.param((IngestionSettings, "TRADEVALUE_DATA_BLOB_URL"), id="blob"),
+            pytest.param((DatabaseSettings, "DATABASE_URL"), id="database"),
+        ]
+    )
+    def malformed(self, request):
+        model, name = request.param
+        values = {name: "secret-leak"}
+        if model is DatabaseSettings:
+            values["ENV"] = "dev"
+            values[name] = "secret-leak:::[bad"
+        return model, name, values
+
+    def test_validation_error_hides_secret_input(self, malformed):
+        model, name, values = malformed
+        with pytest.raises(ValidationError) as failure:
+            model(**values)
+        assert failure.value.errors()[0]["loc"] == (name,)
+        assert "secret-leak" not in str(failure.value)
+
+    def test_blob_url_must_be_https_with_path(self):
+        for bad in ("http://a.example/c", "https://a.example", "https:///c"):
+            with pytest.raises(ValidationError):
+                IngestionSettings(TRADEVALUE_DATA_BLOB_URL=bad)
+
+    def test_paths_default_to_none(self):
+        assert IngestionSettings().data_dir is None
+        assert IngestionSettings().blob_url is None
+        assert MlPathSettings().model_dir is None
+        assert MlPathSettings().evaluation_dir is None
+
+    def test_paths_are_plain_and_need_not_exist(self):
+        assert IngestionSettings(TRADEVALUE_DATA_DIR="nope/data").data_dir == Path(
+            "nope/data"
+        )
+        ml = MlPathSettings(TRADEVALUE_MODEL_DIR="m", TRADEVALUE_EVALUATION_DIR="e")
+        assert (ml.model_dir, ml.evaluation_dir) == (Path("m"), Path("e"))
+
+    def test_stray_environment_never_changes_models(self, monkeypatch):
+        for name, value in {
+            "LOG_LEVEL": "debug",
+            "TRADEVALUE_DATA_DIR": "/stray",
+            "TRADEVALUE_MODEL_DIR": "/stray",
+            "TRADEVALUE_EVALUATION_DIR": "/stray",
+            "AHL_SEASON_ID": "9",
+            "CORS_ORIGINS": "https://stray.example",
+        }.items():
+            monkeypatch.setenv(name, value)
+        assert LoggingSettings.model_validate({}).level is LogLevel.INFO
+        assert IngestionSettings.model_validate({}).data_dir is None
+        assert MlPathSettings.model_validate({}).model_dir is None
+        assert MlPathSettings.model_validate({}).evaluation_dir is None
+        assert AhlFeedSettings.model_validate({}).season_id is None
+        assert ApiSettings.model_validate({}).cors_origins == (
             "http://localhost:5173",
             "http://127.0.0.1:5173",
         )
