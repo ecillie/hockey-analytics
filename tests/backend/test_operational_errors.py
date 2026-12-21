@@ -115,7 +115,10 @@ class TestIntentionalEmptySettings:
         )
 
     def test_empty_settings_keep_component_and_default_fallbacks(self, settings):
-        assert settings.database_url == "postgresql://user@localhost:5432/db"
+        assert (
+            settings.database_url.get_secret_value()
+            == "postgresql://user@localhost:5432/db"
+        )
         assert settings.pool_size == 2
 
     @pytest.fixture

@@ -25,7 +25,7 @@ class DatabaseResources:
 
 def create_database_resources(settings: DatabaseSettings) -> DatabaseResources:
     engine = create_engine(
-        settings.database_url,
+        settings.database_url.get_secret_value(),
         pool_pre_ping=True,
         pool_size=settings.pool_size,
         max_overflow=settings.max_overflow,
@@ -72,7 +72,8 @@ def init_db(settings: DatabaseSettings | None = None) -> None:
 def connect_database(settings: DatabaseSettings | None = None) -> PgConnection:
     selected = get_database_settings() if settings is None else settings
     return psycopg2.connect(
-        selected.database_url, connect_timeout=selected.connect_timeout_seconds
+        selected.database_url.get_secret_value(),
+        connect_timeout=selected.connect_timeout_seconds,
     )
 
 

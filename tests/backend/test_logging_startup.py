@@ -97,7 +97,7 @@ class TestLoggingBootstrap:
             actual_create_app = app.main.create_app
             def build_resources(settings):
                 assert logging.getHandlerByName("tradevalue.diagnostics") is not None
-                assert settings.database_url == "postgresql://unused.invalid/tradevalue_test_startup"
+                assert settings.database_url.get_secret_value() == "postgresql://unused.invalid/tradevalue_test_startup"
                 calls.append(settings.environment.value)
                 engine = resources.enter_context(open_sqlite_engine())
                 return DatabaseResources(engine=engine, sessions=sessionmaker(bind=engine))
