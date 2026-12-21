@@ -520,3 +520,47 @@ class TestCleanupTimeoutVariable:
     # Rejects: the variable ignored (no error), a ge=0 bound that accepts zero, a
     # silent fall back to the default, or an error that names the Python
     # attribute name instead of the environment variable.
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param(
+                "inf",
+                id="infinity",
+                marks=pytest.mark.xfail(
+                    strict=True,
+                    reason="awaiting implementation: the cleanup timeout must be finite",
+                ),
+            ),
+            pytest.param(
+                "+inf",
+                id="signed-infinity",
+                marks=pytest.mark.xfail(
+                    strict=True,
+                    reason="awaiting implementation: the cleanup timeout must be finite",
+                ),
+            ),
+            pytest.param(
+                "1e999",
+                id="overflowing-exponent",
+                marks=pytest.mark.xfail(
+                    strict=True,
+                    reason="awaiting implementation: the cleanup timeout must be finite",
+                ),
+            ),
+            pytest.param("-inf", id="negative-infinity"),
+            pytest.param("nan", id="not-a-number"),
+        ],
+    )
+    def test_non_finite_value_names_the_variable(self, settings_for, text):
+        with pytest.raises(ConfigurationError) as failure:
+            settings_for(DB_CLEANUP_TIMEOUT_SECONDS=text)
+        assert failure.value.field == "DB_CLEANUP_TIMEOUT_SECONDS"
+        assert "DB_CLEANUP_TIMEOUT_SECONDS" in str(failure.value)
+
+    # Rejects: a bare gt=0 bound that accepts "inf", "+inf" and "1e999" (all parse
+    # to infinity, silently disabling asyncio.timeout); a finite check applied
+    # only to the literal "inf" and not the overflowing exponent; and a check
+    # that rejects non-finite values but names the Python attribute or no field.
+    # "-inf" and "nan" characterize today's rejection so a loosened bound that
+    # let them through would fail.
