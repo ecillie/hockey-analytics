@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -13,10 +14,10 @@ from app.ScriptingFiles.FullDataScript.team_stints import (
 )
 from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
 from app.util.cleanup import complete_cleanup
-from app.util.cli import CommandOptionError, ExitCode
-from app.util.config import load_environment
-from app.util.observability.domain import CommandOutcome, read_logging_settings
-from app.util.observability.errors import LoggingSettingsError
+from app.util.cli import CommandOptionError, ExitCode, handle_configuration_error
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings
+from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -61,9 +62,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if violation := find_option_violation(options):
         parser.error(str(violation))
     try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("backfill_team_stints")
     configure_command_exceptions(context)

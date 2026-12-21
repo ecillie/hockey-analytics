@@ -75,7 +75,7 @@ class TestCommandBoundaries:
             id="preflight",
         ),
         pytest.param(
-            CommandCase(module=migration_smoke, action="get_database_settings"),
+            CommandCase(module=migration_smoke, action="load_database_settings"),
             id="migration-smoke",
         ),
         pytest.param(
