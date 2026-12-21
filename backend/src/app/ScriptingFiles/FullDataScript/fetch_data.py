@@ -3,17 +3,17 @@
 import argparse
 import json
 import logging
-import sys
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import BinaryIO, Protocol
 
 from azure.identity import DefaultAzureCredential
 from azure.storage.blob import ContainerClient
 
-from app.util.cli import ExitCode, handle_configuration_error
+from app.util.cli import ExitCode, run_command
 from app.util.config import ConfigurationError
 from app.util.environment import (
     load_ingestion_settings,
@@ -115,8 +115,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(
-    argv: Sequence[str] | None = None,
+def run(
+    argv: Sequence[str] | None,
     *,
     open_source: Callable[
         [str], AbstractContextManager[BlobSource]
@@ -125,11 +125,8 @@ def main(
     parser = build_parser()
     options = parser.parse_args(argv)
     values = snapshot_environment()
-    try:
-        settings = load_logging_settings(values)
-        container_url = read_blob_url(values)
-    except ConfigurationError as error:
-        return handle_configuration_error(error, stream=sys.stderr)
+    settings = load_logging_settings(values)
+    container_url = read_blob_url(values)
     configure_logging(settings)
     context = start_command("fetch_data")
     configure_command_exceptions(context)
@@ -146,6 +143,16 @@ def main(
     print(json.dumps({"bytes": summary.bytes, "files": summary.files}, sort_keys=True))
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    open_source: Callable[
+        [str], AbstractContextManager[BlobSource]
+    ] = open_azure_source,
+) -> int:
+    return run_command(partial(run, argv, open_source=open_source))
 
 
 if __name__ == "__main__":
