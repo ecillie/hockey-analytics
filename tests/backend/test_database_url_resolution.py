@@ -6,7 +6,6 @@ entry) resolve the URL from the entrypoint snapshot, so a URL held only in the e
 named by TRADEVALUE_ENV_FILE is found by all four.
 """
 
-from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,24 +21,7 @@ from backend.database.migrations import services
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("isolate_command_logging")]
 
-AWAITING_SIGNATURE = pytest.mark.xfail(
-    strict=True,
-    reason="awaiting implementation: the migration resolver takes the values mapping",
-)
-AWAITING_REQUIRED_MAPPING = pytest.mark.xfail(
-    strict=True,
-    reason="awaiting implementation: resolve_database_url requires the values mapping",
-)
-AWAITING_SNAPSHOT = pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "awaiting implementation: tools resolve the database URL from the "
-        "entrypoint snapshot"
-    ),
-)
-
-# Typed loosely so the file type-checks before the mapping parameter exists.
-resolve_migration: Callable[..., str] = resolve_migration_database_url
+resolve_migration = resolve_migration_database_url
 
 ENV_FILE_URL = "postgresql://u:p@localhost/tradevalue_test_x"
 SCRATCH_URL = "postgresql://u:p@localhost/tradevalue_test_scratch"
@@ -97,24 +79,17 @@ class TestResolveDatabaseUrl:
         with pytest.raises(ConfigurationError):
             resolve_database_url({})
 
-    @AWAITING_REQUIRED_MAPPING
     def test_the_mapping_is_required(self, monkeypatch):
         monkeypatch.setenv("DATABASE_URL", "postgresql://stray/db")
-        resolver: Callable[..., str] = resolve_database_url
         with pytest.raises(TypeError):
-            resolver()
+            resolve_database_url()  # ty: ignore[missing-argument]
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="awaiting implementation: the database_url alias is deleted",
-    )
     @pytest.mark.parametrize("alias", ("database_url", "migration_database_url"))
     def test_the_no_argument_aliases_are_gone(self, alias):
         assert not hasattr(environment, alias)
 
 
 class TestResolveMigrationDatabaseUrl:
-    @AWAITING_SIGNATURE
     @pytest.mark.parametrize(
         "url",
         [
@@ -127,7 +102,6 @@ class TestResolveMigrationDatabaseUrl:
     def test_postgresql_urls_are_accepted(self, url):
         assert resolve_migration({"DATABASE_URL": url}) == url
 
-    @AWAITING_SIGNATURE
     @pytest.mark.parametrize(
         "url",
         [
@@ -141,19 +115,16 @@ class TestResolveMigrationDatabaseUrl:
             resolve_migration({"DATABASE_URL": url})
         assert "DATABASE_URL" in str(error.value)
 
-    @AWAITING_SIGNATURE
     def test_the_test_url_fallback_is_accepted(self):
         url = "postgresql://u:p@localhost/tradevalue_test_x"
         assert resolve_migration({"TEST_DATABASE_URL": url}) == url
 
-    @AWAITING_SIGNATURE
     def test_a_missing_url_names_both_variables(self):
         with pytest.raises(ConfigurationError) as error:
             resolve_migration({})
         assert "DATABASE_URL" in str(error.value)
         assert "TEST_DATABASE_URL" in str(error.value)
 
-    @AWAITING_SIGNATURE
     def test_the_process_environment_is_never_consulted(self, monkeypatch):
         monkeypatch.setenv("DATABASE_URL", "postgresql://stray/db")
         with pytest.raises(ConfigurationError):
@@ -206,7 +177,6 @@ class UrlBoundary:
 
 
 class TestEnvFileOnlyUrlReachesEveryTool:
-    @AWAITING_SNAPSHOT
     def test_catalog_diff_reads_the_catalog_of_the_env_file_url(
         self, env_file_only, monkeypatch, capsys
     ):
@@ -223,7 +193,6 @@ class TestEnvFileOnlyUrlReachesEveryTool:
         assert boundary.urls == [env_file_only]
         assert "no differences" in capsys.readouterr().out
 
-    @AWAITING_SNAPSHOT
     def test_stamp_baseline_reads_the_env_file_url(
         self, env_file_only, monkeypatch, capsys
     ):
@@ -243,7 +212,6 @@ class TestEnvFileOnlyUrlReachesEveryTool:
         assert boundary.urls == [env_file_only, env_file_only]
         assert "dry run: would stamp" in capsys.readouterr().out
 
-    @AWAITING_SNAPSHOT
     def test_migration_preflight_connects_to_the_env_file_url(
         self, env_file_only, monkeypatch, capsys
     ):
@@ -255,7 +223,6 @@ class TestEnvFileOnlyUrlReachesEveryTool:
         assert engines.urls == [env_file_only]
         assert "Migration preflight passed" in capsys.readouterr().out
 
-    @AWAITING_SNAPSHOT
     def test_the_alembic_entry_renders_offline_for_the_env_file_url(
         self, env_file_only, monkeypatch
     ):
@@ -266,7 +233,6 @@ class TestEnvFileOnlyUrlReachesEveryTool:
         assert [options["url"] for options in alembic.configured] == [env_file_only]
         assert alembic.migrations_run == 1
 
-    @AWAITING_SNAPSHOT
     def test_the_alembic_entry_connects_online_to_the_env_file_url(
         self, env_file_only, monkeypatch
     ):

@@ -7,7 +7,7 @@ from app.util.config import ConfigurationError
 def classify_migration_failure(error: Exception) -> str:
     if isinstance(error, ConfigurationError):
         stages = {
-            ("TradeValue migrations", "require PostgreSQL"): "postgresql_required",
+            ("DATABASE_URL", "requires PostgreSQL"): "postgresql_required",
             (
                 "DATABASE_URL or TEST_DATABASE_URL",
                 "is required",

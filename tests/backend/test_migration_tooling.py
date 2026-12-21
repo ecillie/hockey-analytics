@@ -173,9 +173,9 @@ class TestMigrationDatabaseSettings:
     def test_url_precedence_and_required_value(self, url):
         if url is None:
             with pytest.raises(RuntimeError, match="DATABASE_URL or TEST_DATABASE_URL"):
-                migration_preflight.resolve_database_url()
+                migration_preflight.resolve_database_url(dict(os.environ))
             return
-        assert migration_preflight.resolve_database_url() == url
+        assert migration_preflight.resolve_database_url(dict(os.environ)) == url
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,7 @@ from app.util.environment import (
     child_environment,
     load_logging_settings,
     resolve_database_url,
+    snapshot_environment,
 )
 from app.util.observability.domain import (
     CommandOutcome,
@@ -141,17 +142,17 @@ def run(argv: Sequence[str] | None) -> int:
     option_error = find_option_error(options.catalog)
     if option_error is not None:
         parser.error(option_error)
-    target_error = find_target_error(
-        options.catalog.target_url or resolve_database_url()
-    )
+    values = snapshot_environment()
+    target_url = options.catalog.target_url or resolve_database_url(values)
+    target_error = find_target_error(target_url)
     if target_error is not None:
         parser.error(target_error)
-    settings = load_logging_settings()
+    settings = load_logging_settings(values)
     configure_logging(settings)
     context = start_command("stamp_baseline")
     configure_command_exceptions(context)
     try:
-        result = execute_command(options, context=context)
+        result = execute_command(options, target_url, context=context)
     except Exception:
         logger.exception(
             "Command failed", extra=context.fields | {"event": "command.failed"}
@@ -168,9 +169,11 @@ def run(argv: Sequence[str] | None) -> int:
 
 
 def execute_command(
-    options: StampOptions, *, context: InvocationContext | None = None
+    options: StampOptions,
+    target_url: str,
+    *,
+    context: InvocationContext | None = None,
 ) -> int:
-    target_url = options.catalog.target_url or resolve_database_url()
     fields = {} if context is None else context.fields
     if scratch_is_target(target_url, options.catalog.scratch_url):
         logger.error(
