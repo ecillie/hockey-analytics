@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import sys
 from collections.abc import Sequence
 
 from app.database import init_db
@@ -13,17 +14,14 @@ from app.ScriptingFiles.FullDataScript.populate_roster_status import (
 from app.ScriptingFiles.FullDataScript.roster_status.errors import (
     IncompleteRosterFeedError,
 )
-from app.util.cli import ExitCode
-from app.util.config import load_environment
-from app.util.observability.domain import (
-    CommandOutcome,
-    read_logging_settings,
-    read_telemetry_settings,
+from app.util.cli import ExitCode, handle_configuration_error
+from app.util.config import ConfigurationError
+from app.util.environment import (
+    load_logging_settings,
+    load_telemetry_settings,
+    snapshot_environment,
 )
-from app.util.observability.errors import (
-    LoggingSettingsError,
-    TelemetrySettingsError,
-)
+from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -43,12 +41,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    environment = load_environment()
+    environment = snapshot_environment()
     try:
-        settings = read_logging_settings(environment)
-        telemetry_settings = read_telemetry_settings(environment)
-    except (LoggingSettingsError, TelemetrySettingsError) as error:
-        parser.error(str(error))
+        settings = load_logging_settings(environment)
+        telemetry_settings = load_telemetry_settings(environment)
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     # stderr delivery is off in nonprod and prod, so Application Insights is the
     # only place a deployed run's logs land. Shut it down to flush the last batch.

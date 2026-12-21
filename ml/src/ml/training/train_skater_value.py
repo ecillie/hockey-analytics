@@ -17,16 +17,16 @@ from ml.domain import (
 
 import argparse
 import logging
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from app.util.cli import ExitCode
-from app.util.config import load_environment
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings, load_ml_path_settings
+from app.util.cli import ExitCode, handle_configuration_error
 from app.util.observability.domain import (
     CommandOutcome,
-    read_logging_settings,
 )
-from app.util.observability.errors import LoggingSettingsError
 from app.util.observability.services import (
     configure_logging,
     start_command,
@@ -53,14 +53,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
     try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+        model_dir = load_ml_path_settings().model_dir
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("ml.train_skater_value")
     configure_command_exceptions(context)
     try:
-        directory = resolve_artifact_directory("TRADEVALUE_MODEL_DIR", Path("models"))
+        directory = resolve_artifact_directory(model_dir, Path("models"))
         train_skater_model(
             context=context,
             paths=ArtifactPaths(

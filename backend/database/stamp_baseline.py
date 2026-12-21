@@ -8,15 +8,18 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.util.config import ConfigurationError
 from app.util.cleanup import complete_cleanup
-from app.util.cli import ExitCode
-from app.util.environment import resolve_database_url
+from app.util.cli import ExitCode, handle_configuration_error
+from app.util.environment import (
+    child_environment,
+    load_logging_settings,
+    resolve_database_url,
+)
 from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
-    read_logging_settings,
 )
-from app.util.observability.errors import LoggingSettingsError
 from app.util.observability.services import (
     configure_logging,
     configure_command_exceptions,
@@ -110,14 +113,15 @@ def stamp_database(target_url: str, revision: str) -> None:
             revision,
         ],
         cwd=ROOT,
-        env={
-            **os.environ,
-            "DATABASE_URL": target_url,
-            "DEV_DATABASE_URL": target_url,
-            "TEST_DATABASE_URL": target_url,
-            "ENV": "dev",
-            "TRADEVALUE_ENV_FILE": os.devnull,
-        },
+        env=child_environment(
+            {
+                "DATABASE_URL": target_url,
+                "DEV_DATABASE_URL": target_url,
+                "TEST_DATABASE_URL": target_url,
+                "ENV": "dev",
+                "TRADEVALUE_ENV_FILE": os.devnull,
+            }
+        ),
         capture_output=True,
         text=True,
         timeout=300,
@@ -136,9 +140,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if option_error is not None:
         parser.error(option_error)
     try:
-        settings = read_logging_settings(os.environ)
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+        settings = load_logging_settings()
+    except ConfigurationError as error:
+        return handle_configuration_error(error, stream=sys.stderr)
     configure_logging(settings)
     context = start_command("stamp_baseline")
     configure_command_exceptions(context)

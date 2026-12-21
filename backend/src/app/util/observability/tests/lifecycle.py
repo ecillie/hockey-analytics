@@ -21,7 +21,7 @@ class LifecycleResources:
     probe: ResourceProbe
 
     def create_resources(self, settings: DatabaseSettings) -> DatabaseResources:
-        assert settings.database_url == str(self.engine.url)
+        assert settings.database_url.get_secret_value() == str(self.engine.url)
         self.probe.record_operation("construct")
         return DatabaseResources(
             engine=self.engine, sessions=sessionmaker(bind=self.engine)

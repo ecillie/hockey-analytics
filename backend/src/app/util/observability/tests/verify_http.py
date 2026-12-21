@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 import json
 import logging
-import os
 from typing import Annotated, NotRequired, TypedDict
 from uuid import uuid4
 
@@ -15,7 +14,7 @@ from pydantic import StringConstraints, TypeAdapter
 from app.api.schemas import ErrorResponse, HealthResponse, SeasonInfo
 
 from app.util.cli import ExitCode
-from app.util.observability.domain import read_logging_settings
+from app.util.environment import load_logging_settings
 from app.util.observability.services import configure_logging
 
 
@@ -165,7 +164,7 @@ def probe_container(base_url: str) -> ProbeReport:
 def main(argv: Sequence[str] | None = None) -> int:
     parsed = build_parser().parse_args(argv)
     options = ProbeOptions(base_urls=tuple(parsed.base_urls))
-    configure_logging(read_logging_settings(os.environ))
+    configure_logging(load_logging_settings())
     try:
         results = list(map(probe_container, options.base_urls))
     except Exception:

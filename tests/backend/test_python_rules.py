@@ -136,6 +136,46 @@ class TestForbiddenSyntax:
             ),
             id="no-source-execution",
         ),
+        pytest.param(
+            SyntaxCase(
+                source='import os\nvalue = os.environ["A"]',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(2,),
+            ),
+            id="environ",
+        ),
+        pytest.param(
+            SyntaxCase(
+                source='import os\nvalue = os.getenv("A")',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(2,),
+            ),
+            id="getenv",
+        ),
+        pytest.param(
+            SyntaxCase(
+                source='import os\nvalue = os.environb[b"A"]',
+                rules=(Rule.ENVIRON_READ,),
+                lines=(2,),
+            ),
+            id="environb",
+        ),
+        pytest.param(
+            SyntaxCase(
+                source="from os import environ, getenv, environb",
+                rules=(Rule.ENVIRON_READ,),
+                lines=(1,),
+            ),
+            id="import-environment-names",
+        ),
+        pytest.param(
+            SyntaxCase(
+                source="import os\nvalue = os.path.join('a')",
+                rules=(),
+                lines=(),
+            ),
+            id="other-os-attributes",
+        ),
     )
 
     @pytest.fixture(params=cases)
@@ -151,6 +191,34 @@ class TestForbiddenSyntax:
         assert tuple(violation.rule for violation in violations) == scenario.rules
         assert tuple(violation.line for violation in violations) == scenario.lines
         assert all(violation.path == path for violation in violations)
+
+
+class TestEnvironmentReadScope:
+    source = 'import os\nvalue = os.environ["A"]\nother = os.getenv("B")'
+
+    @pytest.mark.parametrize(
+        "path",
+        (
+            Path("backend/src/app/util/environment.py"),
+            Path("tests/backend/test_example.py"),
+            Path("backend/src/app/util/tests/support.py"),
+            Path("backend/src/app/util/observability/tests/support.py"),
+            Path("ml/tests/test_example.py"),
+        ),
+    )
+    def test_reader_and_tests_are_skipped(self, path):
+        assert inspect_source(self.source, path) == ()
+
+    def test_other_source_is_reported_with_lines(self):
+        violations = inspect_source(self.source, Path("backend/src/app/zz.py"))
+        assert tuple((v.rule, v.line) for v in violations) == (
+            (Rule.ENVIRON_READ, 2),
+            (Rule.ENVIRON_READ, 3),
+        )
+
+    def test_tests_path_still_gets_other_rules(self):
+        violations = inspect_source("value = lambda: 1", Path("tests/x.py"))
+        assert tuple(v.rule for v in violations) == (Rule.LAMBDA,)
 
 
 @pytest.mark.usefixtures("isolate_command_logging")

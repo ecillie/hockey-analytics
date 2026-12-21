@@ -218,11 +218,10 @@ from app.util.cli import ExitCode
 import asyncio
 import json
 import logging
-import os
 from io import StringIO
 import httpx
 from app.main import create_app
-from app.util.observability.domain import read_logging_settings
+from app.util.environment import load_logging_settings
 from app.util.observability.services import configure_logging, configure_api_host_logging
 from app.util.observability.lifecycle import serialize_lifecycle_failure
 from app.util.observability.tests.requests import parse_probe_number
@@ -250,7 +249,7 @@ def main() -> int:
         logging.getLogger('uvicorn').addHandler(host_handler)
         resources.callback(logging.getLogger('uvicorn').removeHandler, host_handler)
         application_capture = resources.enter_context(StringIO())
-        settings = read_logging_settings(os.environ)
+        settings = load_logging_settings()
         handler = resources.enter_context(closing(configure_logging(settings, stream=application_capture)))
         configure_api_host_logging(settings, handler)
         configure_api_host_logging(settings, handler)
