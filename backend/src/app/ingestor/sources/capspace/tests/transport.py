@@ -6,7 +6,7 @@ from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 import json
 from unittest.mock import MagicMock
 from app.ingestor.pipeline.contracts.domain import ProfileStatus
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.sources.capspace import capspace
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

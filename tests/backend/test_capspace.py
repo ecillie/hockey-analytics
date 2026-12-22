@@ -14,7 +14,7 @@ from app.ingestor.sources.capspace.tests.transport import (
 )
 import pytest
 import requests
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.sources.capspace import capspace
 from app.ingestor.pipeline.contracts import domain as contract_domain
 from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.contracts import reporting as contract_reporting

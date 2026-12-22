@@ -18,7 +18,7 @@ from app.ingestor.pipeline.contracts.tests.postgres import (
     open_contract_scenario,
 )
 from app.ingestor import ingestion
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.sources.capspace import capspace
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.contracts import repository as persistence
 from app.ingestor.pipeline.contracts import services as contract_services

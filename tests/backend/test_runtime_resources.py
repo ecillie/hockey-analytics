@@ -100,7 +100,7 @@ class TestImportIsolation:
             import app.util.config
             import app.database
             import app.api.service
-            import app.ScriptingFiles.FullDataScript.capspace
+            import app.ingestor.sources.capspace.capspace
             import app.ingestor.ingestion
             import backend.export_openapi
             from app.main import create_app

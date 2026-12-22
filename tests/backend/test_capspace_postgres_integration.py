@@ -1,6 +1,6 @@
 from pathlib import Path
 import pytest
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.sources.capspace import capspace
 from app.ingestor.pipeline.contracts import repository as persistence
 from sqlalchemy import text
 from app.ingestor.pipeline.contracts.tests.postgres import (

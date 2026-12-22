@@ -12,7 +12,8 @@ from io import StringIO
 from pathlib import Path
 import pytest
 from unittest.mock import Mock
-from app.ScriptingFiles.FullDataScript import capspace, populate_roster_status, run_all
+from app.ingestor.sources.capspace import capspace
+from app.ScriptingFiles.FullDataScript import populate_roster_status, run_all
 from app.ScriptingFiles.FullDataScript.roster_status.errors import (
     IncompleteRosterFeedError,
 )

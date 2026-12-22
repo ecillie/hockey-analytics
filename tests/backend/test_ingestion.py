@@ -20,8 +20,8 @@ from psycopg2.errors import lookup
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tracking.repository import count_summary_records
 from app.ingestor import ingestion
+from app.ingestor.sources.capspace import capspace
 from app.ScriptingFiles.FullDataScript import (
-    capspace,
     populate_roster_status,
     team_stints,
 )

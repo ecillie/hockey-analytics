@@ -28,7 +28,7 @@ from app.database import (
 )
 from app.database import open_database_cursor as open_database_cursor
 from app.util.environment import load_ingestion_settings
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.sources.capspace import capspace
 from app.ingestor.sources.capwages.repository.active import (
     ContextualActiveRepositoryFactory,
     load_capwages_summary as load_capwages_summary,

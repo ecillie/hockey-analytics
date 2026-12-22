@@ -21,7 +21,7 @@ from app.util.observability.domain import (
 )
 from app.util.observability.sinks import build_diagnostic_handler
 from app.ingestor import ingestion
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.sources.capspace import capspace
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tests.responses import (
     SessionLifecycle,
