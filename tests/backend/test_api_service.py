@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 
 from app.api.domain import GoalieRow, PlayerQuery
-from app.api.errors import ApiProblem
+from app.api.errors.common import ApiProblem
 from app.api.policy import calculate_buried_relief_cents, latest_started_season
 from app.api.repository import ApiRepository
 from app.api.service import TradeValueService

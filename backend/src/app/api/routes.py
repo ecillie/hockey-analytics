@@ -7,13 +7,9 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 
 from app.api import schemas
 from app.api.domain import PlayerQuery, PlayerSort, SortOrder
-from app.api.errors import (
-    DatabaseUnavailable,
-    InvalidComparisonIds,
-    InvalidComparisonSelection,
-    InvalidSearchQuery,
-    InvalidSearchTypes,
-)
+from app.api.errors.common import DatabaseUnavailable
+from app.api.errors.league import InvalidSearchQuery, InvalidSearchTypes
+from app.api.errors.players import InvalidComparisonIds, InvalidComparisonSelection
 from app.api.repository import SqlApiRepository
 from app.api.service import TradeValueService
 
