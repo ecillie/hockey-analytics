@@ -23,11 +23,11 @@ from app.ingestor.pipeline.domain import (
 from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
     MoneyPuckSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsSnapshot,
     NhlRosterSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.domain import (
     ScheduleSnapshot,
 )
 

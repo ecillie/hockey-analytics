@@ -31,14 +31,14 @@ from app.ingestor.pipeline.repository.http import (
     SourceClient,
 )
 from app.ingestor.pipeline.domain import select_stat_layout
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlRosterOptions,
     NhlRosterSnapshot,
     NhlStatsOptions,
     NhlStatsSnapshot,
     StatsJob,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.policy import (
+from app.ingestor.sources.nhl.policy import (
     NhlStatsOptionsPolicy,
 )
 from app.ingestor.pipeline.policy import (

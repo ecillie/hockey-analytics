@@ -25,7 +25,7 @@ from app.ingestor.pipeline.schemas import (
     ScheduleGame,
     validate_payload,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.domain import (
     ScheduleOptions,
     ScheduleSnapshot,
 )

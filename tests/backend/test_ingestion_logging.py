@@ -33,10 +33,10 @@ from app.ingestor.pipeline.tests.fakes import (
 from app.util.tests.fakes import StageOutcome
 from app.ingestor.pipeline.domain import PlayerKind
 from app.ingestor.pipeline.errors import PayloadViolation
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.services import (
     NhlStatsService,
 )
 from app.ingestor.pipeline.tests.fakes import (

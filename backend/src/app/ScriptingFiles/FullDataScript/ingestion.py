@@ -83,16 +83,16 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services impor
     MoneyPuckRepository,
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlRosterOptions,
     NhlStatsOptions,
     StatsJob,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.repository import (
+from app.ingestor.sources.nhl.repository import (
     PostgresNhlRosterRepository,
     PostgresNhlStatsRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.services import (
     NhlRosterRepository,
     NhlRosterService,
     NhlStatsRepository,
@@ -106,13 +106,13 @@ from app.ingestor.pipeline.policy import (
     find_stat_violation,
     validate_rows,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.domain import (
     ScheduleOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.repository import (
+from app.ingestor.sources.nhl.schedule.repository import (
     PostgresScheduleRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.services import (
+from app.ingestor.sources.nhl.schedule.services import (
     ScheduleRepository,
     ScheduleService,
 )

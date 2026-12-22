@@ -11,7 +11,7 @@ from app.ingestor.pipeline.domain import (
     StatLayout,
     select_stat_layout,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import StatsJob
+from app.ingestor.sources.nhl.domain import StatsJob
 from app.ingestor.pipeline.policy import RowPolicy
 
 type SourceRows = tuple[dict[str, object], ...]

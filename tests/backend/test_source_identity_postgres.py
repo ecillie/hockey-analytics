@@ -17,14 +17,14 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository imp
 from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
     normalize_row,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsSnapshot,
     StatsJob,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.repository import (
+from app.ingestor.sources.nhl.repository import (
     PostgresNhlStatsRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.services import (
     normalize_stat_row,
 )
 from app.ingestor.pipeline.policy import (

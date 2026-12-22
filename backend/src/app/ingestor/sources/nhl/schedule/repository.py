@@ -10,7 +10,7 @@ from app.ingestor.pipeline.repository import (
     TransactionFactory,
     ensure_teams,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.domain import (
     ScheduleSnapshot,
 )
 

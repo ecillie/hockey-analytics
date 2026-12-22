@@ -13,7 +13,7 @@ from app.ingestor.pipeline.errors import (
 from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
     normalize_row,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.services import (
     normalize_stat_row,
 )
 from app.ingestor.pipeline.policy import (

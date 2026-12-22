@@ -57,20 +57,20 @@ from app.ScriptingFiles.FullDataScript.ingestion import BorrowedSourceClientFact
 from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsOptions,
     StatsJob,
     NhlRosterOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.services import (
     NhlStatsService,
     NhlRosterService,
     fetch_stats_pages,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.domain import (
     ScheduleOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.services import (
+from app.ingestor.sources.nhl.schedule.services import (
     ScheduleService,
     parse_schedule_page,
 )

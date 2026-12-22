@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from app.ingestor.pipeline.errors import OptionsViolation
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsOptions,
 )
 
