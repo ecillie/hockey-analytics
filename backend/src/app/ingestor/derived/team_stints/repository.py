@@ -3,7 +3,7 @@
 from psycopg2.extensions import connection as PgConnection
 from app.database import open_database_cursor
 from typing import Protocol, runtime_checkable
-from app.ScriptingFiles.FullDataScript.team_stints.policy import SeasonRangePolicy
+from app.ingestor.derived.team_stints.policy import SeasonRangePolicy
 
 
 _CANDIDATES_SQL = r"""

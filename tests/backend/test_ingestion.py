@@ -21,10 +21,8 @@ from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tracking.repository import count_summary_records
 from app.ingestor import ingestion
 from app.ingestor.sources.capspace import capspace
-from app.ScriptingFiles.FullDataScript import (
-    populate_roster_status,
-    team_stints,
-)
+from app.ingestor.derived.roster_status import populate_roster_status
+from app.ingestor.derived import team_stints
 from app.ingestor.pipeline.contracts.domain import ActivePlayer
 from app.ingestor.pipeline.contracts.errors import MoneyParseError
 from app.ingestor.pipeline.errors import (
@@ -35,11 +33,11 @@ from app.ingestor.sources.capwages.schemas.active import (
     parse_capwages_birth_date,
     parse_active_players,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     ExternalRosterPlayer,
     FetchResult,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import (
+from app.ingestor.derived.roster_status.tests.fakes import (
     FixedRosterFeed,
     RosterFeedScenario,
 )

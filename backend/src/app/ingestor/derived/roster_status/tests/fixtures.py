@@ -3,7 +3,7 @@
 from datetime import date
 import pytest
 
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     ExternalRosterPlayer,
     StoredPlayer,
     RosterStatus,

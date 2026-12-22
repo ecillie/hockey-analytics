@@ -5,7 +5,7 @@ from datetime import date
 from itertools import chain
 import unicodedata
 
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     ExternalRoster,
     StoredRoster,
     RosterIdentity,
@@ -13,7 +13,7 @@ from app.ScriptingFiles.FullDataScript.roster_status.domain import (
     ExternalRosterPlayer,
     StoredPlayer,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.schemas import AhlRoster, NhlRoster
+from app.ingestor.derived.roster_status.schemas import AhlRoster, NhlRoster
 
 
 def parse_nhl_roster(payload: NhlRoster, team: str) -> ExternalRoster:

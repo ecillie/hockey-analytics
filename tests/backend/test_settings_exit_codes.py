@@ -27,14 +27,14 @@ class TestInvalidLogLevel:
             pytest.param("backend.database.migration_smoke", ()),
             pytest.param("backend.database.backfill_team_stints", ()),
             pytest.param(
-                "app.ScriptingFiles.FullDataScript.populate_roster_status", ()
+                "app.ingestor.derived.roster_status.populate_roster_status", ()
             ),
             pytest.param("app.ingestor.sources.capspace.capspace", ()),
             pytest.param(
-                "app.ScriptingFiles.FullDataScript.fetch_data",
+                "app.ingestor.fetch_data",
                 ("--destination", "unused-destination"),
             ),
-            pytest.param("app.ScriptingFiles.FullDataScript.run_all", ()),
+            pytest.param("app.ingestor.run_all", ()),
         ),
     )
     def test_the_command_exits_2_and_names_the_field(

@@ -19,7 +19,7 @@ from app.util.tests.resources import (
     TeamStintQueryScenario,
 )
 from app.ingestor import ingestion
-from app.ScriptingFiles.FullDataScript import team_stints
+from app.ingestor.derived import team_stints
 from app.util.tests.fakes import StageOutcome
 from app.util.observability.tests.fakes import HostileValue
 from app.util.observability.domain import LogFormat, LoggingSettings
@@ -28,8 +28,8 @@ from app.ingestor.pipeline.contracts import repository as contracts
 from app.ingestor.sources.capwages import (
     active_repository as active_contracts,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.domain import RosterStatus
-from app.ScriptingFiles.FullDataScript.roster_status.repository import (
+from app.ingestor.derived.roster_status.domain import RosterStatus
+from app.ingestor.derived.roster_status.repository import (
     PostgresRosterRepository,
 )
 from app.ingestor.sources.moneypuck.domain import (

@@ -234,7 +234,7 @@ jobs:
           docker build --file backend/ingestion.Dockerfile --tag "tradevalue-ingestion:${{ github.sha }}" backend
           for command in fetch_data run_all; do
             docker run --rm "tradevalue-ingestion:${{ github.sha }}" \
-              python -m "app.ScriptingFiles.FullDataScript.$command" --help > /dev/null
+              python -m "app.ingestor.$command" --help > /dev/null
           done
       - name: Start and smoke-test backend container artifact
         env:

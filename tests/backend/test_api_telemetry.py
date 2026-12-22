@@ -195,7 +195,7 @@ class TestIngestionTelemetry:
 
     @pytest.fixture
     def logs(self, monkeypatch) -> InMemoryLogRecordExporter:
-        from app.ScriptingFiles.FullDataScript import run_all
+        from app.ingestor import run_all
 
         logs = InMemoryLogRecordExporter()
 

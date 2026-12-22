@@ -6,7 +6,7 @@ from typing import Self
 from io import BytesIO
 from urllib.error import HTTPError
 from app.util.config import DatabaseSettings
-from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
+from app.ingestor.derived.team_stints.repository import TeamStintQuery
 from collections.abc import Generator
 from contextlib import contextmanager
 from fastapi import Request

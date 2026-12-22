@@ -3,17 +3,17 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     StoredRoster,
     FetchResult,
     RosterStatus,
 )
 from io import BytesIO
 from urllib.request import Request
-from app.ScriptingFiles.FullDataScript.roster_status.ahl_roster_service import (
+from app.ingestor.derived.roster_status.ahl_roster_service import (
     AhlRosterService,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.services import (
+from app.ingestor.derived.roster_status.services import (
     RosterStatusService,
 )
 

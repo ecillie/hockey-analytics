@@ -8,11 +8,11 @@ from functools import partial
 from dataclasses import dataclass
 
 from app.database import connect_database, init_db
-from app.ScriptingFiles.FullDataScript.team_stints import (
+from app.ingestor.derived.team_stints import (
     apply_team_stint_backfill,
     plan_team_stint_backfill,
 )
-from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
+from app.ingestor.derived.team_stints.repository import TeamStintQuery
 from app.util.cleanup import complete_cleanup
 from app.util.cli import CommandOptionError, ExitCode, run_command
 from app.util.environment import load_logging_settings
