@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 import json
 from typing import Protocol, runtime_checkable
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.ScriptingFiles.FullDataScript.tracking.services import (
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.services import (
     report_ingestion_progress,
 )
 from app.util.observability.domain import LogLevel

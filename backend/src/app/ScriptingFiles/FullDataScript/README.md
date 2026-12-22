@@ -32,22 +32,23 @@ DATABASE_URL=postgresql://localhost/hockey_analytics_dev \
 
 ## Layout
 
-`ingestion.py` is the composition entrypoint. The shared pipeline and the NHL
-and MoneyPuck sources live in `app/ingestor/`:
+`app/ingestor/ingestion.py` is the composition entrypoint. The shared pipeline
+and the NHL and MoneyPuck sources live in `app/ingestor/`:
 
 | Concern | Location |
 | --- | --- |
 | Frozen values, validation, quality policy, normalization | `app/ingestor/pipeline/` (`domain.py`, `schemas.py`, `policy.py`, `errors.py`, `util.py`) |
 | Shared PostgreSQL helpers, retry sessions | `app/ingestor/pipeline/repository/` and `app/ingestor/pipeline/http.py` |
-| Test fakes and fixtures for the shared code | `app/ingestor/pipeline/tests/` |
+| Test fakes and fixtures | `app/ingestor/pipeline/tests/` (shared), `app/ingestor/sources/{nhl,moneypuck}/tests/` (per source), `app/ingestor/sources/tests/` (cross-source), `app/ingestor/tests/` (composition root) |
 | NHL metadata, traditional statistics, roster identity linking | `app/ingestor/sources/nhl/` |
 | Schedule pagination and game upserts | `app/ingestor/sources/nhl/schedule/` |
 | MoneyPuck fetching, quality gates, advanced-stat persistence | `app/ingestor/sources/moneypuck/` |
 
-Contract composition is in `ingestion.py` and `capspace.py`, backed by the
+Contract composition is in `app/ingestor/ingestion.py` and `capspace.py`, backed by the
 `contracts/` package. Roster synchronization is in `roster_status/`. Run
-records and advisory locks are in `tracking/`, which holds `domain.py`,
-`errors.py`, `repository.py`, `services.py` and `util.py`. Other areas use
+records and advisory locks are in `app/ingestor/pipeline/tracking/`, which
+holds `domain.py`, `errors.py`, `repository.py`, `services.py`, `util.py` and
+`ingestion_tracking.py`. Other areas use
 the same pattern where the files exist: frozen values in `domain.py`,
 validation in `schemas.py` (a package in `contracts/`), policy in `policy.py`,
 orchestration in `services.py` (a package in `contracts/`; absent from

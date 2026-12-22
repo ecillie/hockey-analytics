@@ -1,4 +1,5 @@
 import logging
+import os
 from datetime import date
 from pathlib import Path
 from app.util.tests.fakes import StageOutcome
@@ -16,11 +17,11 @@ import requests
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_cursor, open_database_transaction
 from psycopg2.errors import lookup
-from app.ScriptingFiles.FullDataScript import ingestion_tracking
-from app.ScriptingFiles.FullDataScript.tracking.repository import count_summary_records
+from app.ingestor.pipeline.tracking import ingestion_tracking
+from app.ingestor.pipeline.tracking.repository import count_summary_records
+from app.ingestor import ingestion
 from app.ScriptingFiles.FullDataScript import (
     capspace,
-    ingestion,
     populate_roster_status,
     team_stints,
 )
@@ -38,7 +39,10 @@ from app.ScriptingFiles.FullDataScript.roster_status.domain import (
     ExternalRosterPlayer,
     FetchResult,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import FixedRosterFeed
+from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import (
+    FixedRosterFeed,
+    RosterFeedScenario,
+)
 from app.ingestor.pipeline import util as source_utils
 from app.ingestor.pipeline.domain import PlayerKind
 from app.ingestor.pipeline.policy import (
@@ -57,8 +61,7 @@ from sqlalchemy import text
 from app.ingestor.pipeline.tests.responses import (
     FixtureStatsFactory,
 )
-from app.ingestor.pipeline.tests.scenarios import (
-    RosterFeedScenario,
+from app.ingestor.sources.tests.scenarios import (
     MoneyPuckFixtureOptions,
     RetainedStageScenario,
     RetainedMoneyPuckScenario,
@@ -367,6 +370,29 @@ def test_goalie_totals_allow_goals_without_a_recorded_shot(goals_against, accept
     }
     violation = find_stat_violation(PlayerKind.GOALIE, row, source="fixture")
     assert (violation is None) is accepted
+
+
+class TestMoneyPuckDefaultDataDirectory:
+    @pytest.fixture
+    def unconfigured_data_dir(self, monkeypatch):
+        monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+        monkeypatch.delenv("TRADEVALUE_DATA_DIR", raising=False)
+
+    @pytest.fixture
+    def repository_data_dir(self):
+        return Path(__file__).resolve().parents[2] / "backend" / "data"
+
+    @pytest.mark.usefixtures("unconfigured_data_dir")
+    def test_default_files_live_under_the_repository_backend_data_directory(
+        self, repository_data_dir
+    ):
+        options = ingestion.build_moneypuck_options()
+        assert options.skater_file == (
+            repository_data_dir / "skater advanced" / "skaters_2008_to_2024.csv"
+        )
+        assert options.goalie_file == (
+            repository_data_dir / "goalie_advanced" / "goalies_2008_to_2024.csv"
+        )
 
 
 class TestNhlApiParserRejectsSchemaDrift:

@@ -17,7 +17,9 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
     HistoricalFixtureSession,
     open_contract_scenario,
 )
-from app.ScriptingFiles.FullDataScript import capspace, ingestion, ingestion_tracking
+from app.ingestor import ingestion
+from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ScriptingFiles.FullDataScript.contracts import repository as persistence
 from app.ScriptingFiles.FullDataScript.contracts import services as contract_services
 from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
@@ -61,7 +63,7 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
     reject_resource_access,
 )
 from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
-from app.ScriptingFiles.FullDataScript.tracking.repository import (
+from app.ingestor.pipeline.tracking.repository import (
     close_run_resources,
     open_ingestion_run,
 )

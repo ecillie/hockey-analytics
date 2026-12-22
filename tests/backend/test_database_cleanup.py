@@ -18,7 +18,8 @@ from app.util.tests.resources import (
     ResourceProbe,
     TeamStintQueryScenario,
 )
-from app.ScriptingFiles.FullDataScript import ingestion, team_stints
+from app.ingestor import ingestion
+from app.ScriptingFiles.FullDataScript import team_stints
 from app.util.tests.fakes import StageOutcome
 from app.util.observability.tests.fakes import HostileValue
 from app.util.observability.domain import LogFormat, LoggingSettings

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from itertools import product
 from typing import Protocol, runtime_checkable
 from dataclasses import replace
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.ScriptingFiles.FullDataScript.tracking.services import (
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.services import (
     report_ingestion_progress,
 )
 from app.util.observability.domain import LogLevel
