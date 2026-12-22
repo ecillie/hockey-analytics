@@ -33,11 +33,11 @@ from app.ingestor.sources.capwages.schemas.active import (
     parse_capwages_birth_date,
     parse_active_players,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     ExternalRosterPlayer,
     FetchResult,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import (
+from app.ingestor.derived.roster_status.tests.fakes import (
     FixedRosterFeed,
     RosterFeedScenario,
 )

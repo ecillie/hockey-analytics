@@ -14,23 +14,23 @@ from functools import partial
 
 from app.database import open_database_transaction, init_db
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
-from app.ScriptingFiles.FullDataScript.roster_status.ahl_roster_service import (
+from app.ingestor.derived.roster_status.ahl_roster_service import (
     AhlRosterService,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.domain import AhlFeedOptions
-from app.ScriptingFiles.FullDataScript.roster_status.errors import (
+from app.ingestor.derived.roster_status.domain import AhlFeedOptions
+from app.ingestor.derived.roster_status.errors import (
     IncompleteRosterFeedError,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.http_json_client import (
+from app.ingestor.derived.roster_status.http_json_client import (
     JsonHttpClient,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.nhl_roster_service import (
+from app.ingestor.derived.roster_status.nhl_roster_service import (
     NhlRosterService,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.repository import (
+from app.ingestor.derived.roster_status.repository import (
     PostgresRosterRepository,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.services import (
+from app.ingestor.derived.roster_status.services import (
     RosterFeed,
     RosterStatusService,
 )

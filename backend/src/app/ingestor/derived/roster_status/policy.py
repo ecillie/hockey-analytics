@@ -1,6 +1,6 @@
 """Status precedence and conservative behavior when a feed is incomplete."""
 
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     RosterEvidence,
     RosterStatus,
     StoredPlayer,

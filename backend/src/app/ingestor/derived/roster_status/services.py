@@ -9,15 +9,15 @@ from app.ingestor.pipeline.tracking.services import (
 )
 from app.util.observability.domain import LogLevel
 
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     FetchResult,
     RosterEvidence,
     RosterStatus,
     SyncSummary,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.policy import classify_player
-from app.ScriptingFiles.FullDataScript.roster_status.repository import RosterRepository
-from app.ScriptingFiles.FullDataScript.roster_status.util import match_ahl_players
+from app.ingestor.derived.roster_status.policy import classify_player
+from app.ingestor.derived.roster_status.repository import RosterRepository
+from app.ingestor.derived.roster_status.util import match_ahl_players
 
 
 @runtime_checkable
