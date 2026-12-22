@@ -2,16 +2,16 @@
 
 from collections.abc import Mapping
 from psycopg2.extensions import cursor as PgCursor
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ActivePlayer,
     ContractSeason,
     ParsedContract,
     ActiveContractWrite,
     ActiveSeasonWrite,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository import active
+from app.ingestor.sources.capwages.repository import active
 
-from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
+from app.ingestor.sources.capwages.repository.active import (
     ActiveContractCounts,
     resolve_active_player as resolve_active_player,
     save_active_snapshot as save_active_snapshot,

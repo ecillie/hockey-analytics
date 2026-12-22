@@ -12,7 +12,7 @@ Alembic at head. Use `--help` on any module for its options.
 ```bash
 uv run python -m app.ScriptingFiles.FullDataScript.run_all
 uv run python -m app.ScriptingFiles.FullDataScript.populate_roster_status
-uv run python -m app.ScriptingFiles.FullDataScript.capspace --help
+uv run python -m app.ingestor.sources.capspace.capspace --help
 ```
 
 `run_all` performs the full idempotent load and then refreshes roster status.
@@ -39,21 +39,26 @@ and the NHL and MoneyPuck sources live in `app/ingestor/`:
 | --- | --- |
 | Frozen values, validation, quality policy, normalization | `app/ingestor/pipeline/` (`domain.py`, `schemas.py`, `policy.py`, `errors.py`, `util.py`) |
 | Shared PostgreSQL helpers, retry sessions | `app/ingestor/pipeline/repository/` and `app/ingestor/pipeline/http.py` |
-| Test fakes and fixtures | `app/ingestor/pipeline/tests/` (shared), `app/ingestor/sources/{nhl,moneypuck}/tests/` (per source), `app/ingestor/sources/tests/` (cross-source), `app/ingestor/tests/` (composition root) |
+| Test fakes and fixtures | `app/ingestor/pipeline/tests/` (shared), `app/ingestor/pipeline/contracts/tests/` (shared contracts), `app/ingestor/sources/{nhl,moneypuck}/tests/` and `app/ingestor/sources/capspace/tests/` (per source), `app/ingestor/sources/tests/` (cross-source), `app/ingestor/tests/` (composition root) |
 | NHL metadata, traditional statistics, roster identity linking | `app/ingestor/sources/nhl/` |
 | Schedule pagination and game upserts | `app/ingestor/sources/nhl/schedule/` |
 | MoneyPuck fetching, quality gates, advanced-stat persistence | `app/ingestor/sources/moneypuck/` |
+| Shared contract modules, repository, services and HTTP fetchers (CapSpace and CapWages parts stay together until #278) | `app/ingestor/pipeline/contracts/` |
+| CapSpace command and loader | `app/ingestor/sources/capspace/capspace.py` |
+| CapWages active snapshot | `app/ingestor/sources/capwages/` |
 
-Contract composition is in `app/ingestor/ingestion.py` and `capspace.py`, backed by the
-`contracts/` package. Roster synchronization is in `roster_status/`. Run
+Contract composition is in `app/ingestor/ingestion.py` and
+`app/ingestor/sources/capspace/capspace.py`, backed by the
+`app/ingestor/pipeline/contracts/` package and, for the active CapWages snapshot,
+`app/ingestor/sources/capwages/`. Roster synchronization is in `roster_status/`. Run
 records and advisory locks are in `app/ingestor/pipeline/tracking/`, which
 holds `domain.py`, `errors.py`, `repository.py`, `services.py`, `util.py` and
 `ingestion_tracking.py`. Other areas use
 the same pattern where the files exist: frozen values in `domain.py`,
-validation in `schemas.py` (a package in `contracts/`), policy in `policy.py`,
-orchestration in `services.py` (a package in `contracts/`; absent from
+validation in `schemas.py` (a package in `pipeline/contracts/`), policy in `policy.py`,
+orchestration in `services.py` (a package in `pipeline/contracts/`; absent from
 `app/ingestor/pipeline/`), and persistence in a transaction-injected repository
-(`repository.py` in `roster_status/`, a `repository/` package in `contracts/`).
+(`repository.py` in `roster_status/`, a `repository/` package in `pipeline/contracts/`).
 Test fakes and fixtures live in each package's `tests/`, with executable tests
 under root `tests/backend/`; no live upstream calls are needed.
 
@@ -75,7 +80,7 @@ Rules the pipeline keeps:
 
 ## Current contracts
 
-`ingest_current_contracts` in `capspace.py` refreshes contracts for every player
+`ingest_current_contracts` in `app/ingestor/sources/capspace/capspace.py` refreshes contracts for every player
 with a roster stint in the current season, for that season and the following
 eight. Players come from the roster, not from stats, and every run re-requests
 each rostered player so signings and extensions are picked up. It reuses the
@@ -92,7 +97,7 @@ historical fallback; it is off by default.
 
 ## Historical contract gap filling
 
-`capspace.py` selects NHL regular-season player-seasons with no
+`app/ingestor/sources/capspace/capspace.py` selects NHL regular-season player-seasons with no
 `contract_seasons` coverage, resolves the player's NHL external ID and queries
 CapSpace by it. With the CapWages fallback enabled, a bounded CapWages profile
 is tried when CapSpace has no covering contract; newer profiles must carry the
@@ -103,9 +108,9 @@ Run locally after applying migrations:
 
 ```bash
 ENV=dev DATABASE_URL=postgresql://... \
-  uv run python -m app.ScriptingFiles.FullDataScript.capspace --dry-run
+  uv run python -m app.ingestor.sources.capspace.capspace --dry-run
 ENV=dev DATABASE_URL=postgresql://... \
-  uv run python -m app.ScriptingFiles.FullDataScript.capspace --apply --nhl-id 8467514 --force
+  uv run python -m app.ingestor.sources.capspace.capspace --apply --nhl-id 8467514 --force
 ```
 
 The loader is advisory-lock protected, idempotent, and commits bounded batches

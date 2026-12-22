@@ -2,7 +2,7 @@
 
 import json
 
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     ContractDocumentError,
     DocumentFailure,
 )

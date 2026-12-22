@@ -220,7 +220,7 @@ class TestOperationalFailureLogging:
             id="roster",
         ),
         pytest.param(
-            ("app.ScriptingFiles.FullDataScript.capspace", "init_db"),
+            ("app.ingestor.sources.capspace.capspace", "init_db"),
             id="contracts",
         ),
         pytest.param(("ml.pipelines.load_salary_cap", "load_salary_cap"), id="ml-caps"),

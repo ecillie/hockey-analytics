@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ContractSeason,
     ParsedContract,
 )

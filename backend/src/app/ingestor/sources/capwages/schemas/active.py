@@ -6,11 +6,11 @@ from dataclasses import replace
 from datetime import date
 from decimal import ROUND_HALF_EVEN
 
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ActivePlayer,
     ParsedContract,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     ActiveContractError,
     ActiveSeasonSequenceError,
     CapSpaceParseError,
@@ -18,17 +18,17 @@ from app.ScriptingFiles.FullDataScript.contracts.errors import (
     DocumentFailure,
     ProfileSlugError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas import (
+from app.ingestor.pipeline.contracts.schemas import (
     parse_source_document,
     validate_page,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_mapping_contract,
     extract_mapping_rows,
     extract_page_player,
     find_uncounted_season_years,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import (
+from app.ingestor.pipeline.contracts.util import (
     clean_text,
     parse_optional_text,
 )

@@ -16,7 +16,7 @@ from app.ingestor.pipeline.tracking.services import (
     report_ingestion_progress,
 )
 from app.util.observability.domain import LogLevel
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     AbsenceReason,
     Candidate,
     ContractsAbsent,
@@ -26,19 +26,19 @@ from app.ScriptingFiles.FullDataScript.contracts.domain import (
     ProfileSource,
     build_parsed_profile,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import CapSpaceError
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.errors import CapSpaceError
+from app.ingestor.pipeline.contracts.policy import (
     find_profile_http_violation,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import ProfileHttpOptions
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.domain import ProfileHttpOptions
+from app.ingestor.pipeline.contracts.policy import (
     matches_capwages_document as _capwages_document_matches,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas import parse_source_document
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas import parse_source_document
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_capspace_page,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_contract_document as _parse_contract_document,
 )
 from app.ingestor.pipeline.repository.http import (

@@ -2,11 +2,11 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 import json
 from unittest.mock import MagicMock
-from app.ScriptingFiles.FullDataScript.contracts.domain import ProfileStatus
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.pipeline.contracts.domain import ProfileStatus
+from app.ingestor.sources.capspace import capspace
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

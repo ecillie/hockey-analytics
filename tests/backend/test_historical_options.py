@@ -4,8 +4,8 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from app.ScriptingFiles.FullDataScript import capspace
-from app.ScriptingFiles.FullDataScript.contracts.options import (
+from app.ingestor.sources.capspace import capspace
+from app.ingestor.pipeline.contracts.options import (
     HistoricalContractLimits,
     HistoricalContractOptions,
     ProfileHttpOptions,

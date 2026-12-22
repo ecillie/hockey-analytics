@@ -6,5 +6,5 @@ pytest_plugins = (
     "app.ScriptingFiles.FullDataScript.roster_status.tests.fixtures",
     "app.ingestor.sources.tests.fixtures",
     "app.ingestor.tests.fixtures",
-    "app.ScriptingFiles.FullDataScript.contracts.tests.fixtures",
+    "app.ingestor.pipeline.contracts.tests.fixtures",
 )

@@ -15,7 +15,7 @@ INGESTOR = APP.joinpath("ingestor")
 
 SUPPORTED_CLI_MODULES = frozenset(
     {
-        "app.ScriptingFiles.FullDataScript.capspace",
+        "app.ingestor.sources.capspace.capspace",
         "app.ScriptingFiles.FullDataScript.fetch_data",
         "app.ScriptingFiles.FullDataScript.populate_roster_status",
         "app.ScriptingFiles.FullDataScript.run_all",

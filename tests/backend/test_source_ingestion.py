@@ -47,7 +47,7 @@ from app.ingestor.pipeline import util as source_utils
 from app.ingestor.pipeline.repository import (
     http as source_http,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
+from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.repository.http import (
     SourceHttpOptions,
     SessionSourceClient,
