@@ -28,7 +28,7 @@ from app.util.observability.services import (
     finish_command,
 )
 from app.util.observability.telemetry import configure_telemetry
-from app.ScriptingFiles.FullDataScript.tracking.services import build_ingestion_context
+from app.ingestor.pipeline.tracking.services import build_ingestion_context
 
 logger = logging.getLogger(__name__)
 

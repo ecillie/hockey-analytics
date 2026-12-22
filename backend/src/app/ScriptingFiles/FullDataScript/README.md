@@ -46,8 +46,9 @@ and MoneyPuck sources live in `app/ingestor/`:
 
 Contract composition is in `ingestion.py` and `capspace.py`, backed by the
 `contracts/` package. Roster synchronization is in `roster_status/`. Run
-records and advisory locks are in `tracking/`, which holds `domain.py`,
-`errors.py`, `repository.py`, `services.py` and `util.py`. Other areas use
+records and advisory locks are in `app/ingestor/pipeline/tracking/`, which
+holds `domain.py`, `errors.py`, `repository.py`, `services.py`, `util.py` and
+`ingestion_tracking.py`. Other areas use
 the same pattern where the files exist: frozen values in `domain.py`,
 validation in `schemas.py` (a package in `contracts/`), policy in `policy.py`,
 orchestration in `services.py` (a package in `contracts/`; absent from

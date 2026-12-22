@@ -4,7 +4,7 @@ from collections.abc import Mapping
 import logging
 
 from app.util.observability.domain import InvocationContext, LogLevel
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.domain import IngestionContext
 
 
 logger = logging.getLogger(__name__)

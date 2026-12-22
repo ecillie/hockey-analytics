@@ -13,7 +13,7 @@ from datetime import date
 from functools import partial
 
 from app.database import open_database_transaction, init_db
-from app.ScriptingFiles.FullDataScript.ingestion_tracking import tracked_ingestion
+from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ScriptingFiles.FullDataScript.roster_status.ahl_roster_service import (
     AhlRosterService,
 )
@@ -43,8 +43,8 @@ from app.util.observability.services import (
     configure_command_exceptions,
     finish_command,
 )
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.ScriptingFiles.FullDataScript.tracking.services import build_ingestion_context
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.services import build_ingestion_context
 
 logger = logging.getLogger(__name__)
 

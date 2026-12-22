@@ -48,9 +48,9 @@ from app.ScriptingFiles.FullDataScript.contracts.policy import (
     find_active_option_violation,
 )
 from app.ScriptingFiles.FullDataScript.contracts.util import parse_money_cents
-from app.ScriptingFiles.FullDataScript.ingestion_tracking import tracked_ingestion
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.ScriptingFiles.FullDataScript.tracking.services import build_ingestion_context
+from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.services import build_ingestion_context
 from app.util.observability.domain import InvocationContext
 from app.util.cleanup import complete_cleanup
 from app.ingestor.pipeline.domain import (

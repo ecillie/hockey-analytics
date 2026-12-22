@@ -20,7 +20,8 @@ from app.util.observability.domain import (
     LoggingSettings,
 )
 from app.util.observability.sinks import build_diagnostic_handler
-from app.ScriptingFiles.FullDataScript import capspace, ingestion, ingestion_tracking
+from app.ScriptingFiles.FullDataScript import capspace, ingestion
+from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tests.responses import (
     SessionLifecycle,
 )
@@ -44,9 +45,9 @@ from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     OwnedClientFactory,
 )
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.ScriptingFiles.FullDataScript.tracking.errors import IngestionBatchError
-from app.ScriptingFiles.FullDataScript.tracking.tests.fakes import TrackingScenario
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.errors import IngestionBatchError
+from app.ingestor.pipeline.tracking.tests.fakes import TrackingScenario
 from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
 from app.ScriptingFiles.FullDataScript.contracts.domain import Candidate
 from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
@@ -83,7 +84,7 @@ def capture(format, level, monkeypatch):
     handler = build_diagnostic_handler(
         LoggingSettings(format=format, level=level), output
     )
-    target = logging.getLogger("app.ScriptingFiles.FullDataScript.tracking")
+    target = logging.getLogger("app.ingestor.pipeline.tracking")
     monkeypatch.setattr(target, "handlers", [handler])
     monkeypatch.setattr(target, "level", logging.DEBUG)
     monkeypatch.setattr(target, "propagate", False)
