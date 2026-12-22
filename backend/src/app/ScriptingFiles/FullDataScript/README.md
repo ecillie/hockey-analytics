@@ -39,7 +39,7 @@ and the NHL and MoneyPuck sources live in `app/ingestor/`:
 | --- | --- |
 | Frozen values, validation, quality policy, normalization | `app/ingestor/pipeline/` (`domain.py`, `schemas.py`, `policy.py`, `errors.py`, `util.py`) |
 | Shared PostgreSQL helpers, retry sessions | `app/ingestor/pipeline/repository/` and `app/ingestor/pipeline/http.py` |
-| Test fakes and fixtures | `app/ingestor/pipeline/tests/` (shared), `app/ingestor/sources/{nhl,moneypuck}/tests/` (per source), `app/ingestor/sources/tests/` (cross-source), `app/ingestor/tests/` (composition root) |
+| Test fakes and fixtures | `app/ingestor/pipeline/tests/` (shared), `app/ingestor/pipeline/contracts/tests/` (shared contracts), `app/ingestor/sources/{nhl,moneypuck}/tests/` and `app/ingestor/sources/capspace/tests/` (per source), `app/ingestor/sources/tests/` (cross-source), `app/ingestor/tests/` (composition root) |
 | NHL metadata, traditional statistics, roster identity linking | `app/ingestor/sources/nhl/` |
 | Schedule pagination and game upserts | `app/ingestor/sources/nhl/schedule/` |
 | MoneyPuck fetching, quality gates, advanced-stat persistence | `app/ingestor/sources/moneypuck/` |
@@ -49,7 +49,8 @@ and the NHL and MoneyPuck sources live in `app/ingestor/`:
 
 Contract composition is in `app/ingestor/ingestion.py` and
 `app/ingestor/sources/capspace/capspace.py`, backed by the
-`app/ingestor/pipeline/contracts/` package. Roster synchronization is in `roster_status/`. Run
+`app/ingestor/pipeline/contracts/` package and, for the active CapWages snapshot,
+`app/ingestor/sources/capwages/`. Roster synchronization is in `roster_status/`. Run
 records and advisory locks are in `app/ingestor/pipeline/tracking/`, which
 holds `domain.py`, `errors.py`, `repository.py`, `services.py`, `util.py` and
 `ingestion_tracking.py`. Other areas use

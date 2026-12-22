@@ -8,7 +8,7 @@ test support, `contracts/` and `tracking/`), `sources/nhl` (including
 `ingestion.py` (the composition root) are here. The CapSpace and CapWages parts
 of `pipeline/contracts` stay together until #278 reshapes them. Derived data
 (`roster_status`, `team_stints`) and `run_all.py`, plus `fetch_data.py` and the
-roster and team-stint entrypoints, still live in
+roster entrypoint, still live in
 `app/ScriptingFiles/FullDataScript` until #272.
 
 Test support follows the same layers. `pipeline/tests` holds the generic fakes
