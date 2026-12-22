@@ -212,9 +212,7 @@ class TestOperationalFailureLogging:
             ("backend.database.backfill_team_stints", "repair_team_stints"),
             id="repair",
         ),
-        pytest.param(
-            ("app.ScriptingFiles.FullDataScript.run_all", "run_all"), id="ingestion"
-        ),
+        pytest.param(("app.ingestor.run_all", "run_all"), id="ingestion"),
         pytest.param(
             ("app.ingestor.derived.roster_status.populate_roster_status", "init_db"),
             id="roster",
