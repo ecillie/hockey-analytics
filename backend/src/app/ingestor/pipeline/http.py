@@ -1,9 +1,9 @@
 """Compatibility imports for canonical source transport adapters."""
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     SourceHttpOptions as SourceHttpOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SourceResponse as SourceResponse,
     SourceSession as SourceSession,
     SourceClient as SourceClient,

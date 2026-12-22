@@ -5,28 +5,28 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 import requests
 from sqlalchemy import Engine
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import MoneyPuckSummary
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.pipeline.domain import MoneyPuckSummary
+from app.ingestor.sources.moneypuck.domain import (
     MoneyPuckSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsSnapshot,
 )
 from typing import Literal, TypedDict
 from pydantic import TypeAdapter
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import DataQualityReport
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.domain import DataQualityReport
+from app.ingestor.pipeline.errors import (
     IngestionValidationError,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     ManagedSession,
 )
 from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import FixedRosterFeed
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.repository import (
     PostgresMoneyPuckRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.repository import (
+from app.ingestor.sources.nhl.repository import (
     PostgresNhlStatsRepository,
 )
 

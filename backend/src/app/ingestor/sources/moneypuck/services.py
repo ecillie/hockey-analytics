@@ -9,32 +9,32 @@ from app.ScriptingFiles.FullDataScript.tracking.services import (
 )
 from app.util.observability.domain import LogLevel
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     PlayerKind,
     StatRow,
     StatLayout,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SourceClient,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import select_stat_layout
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.pipeline.domain import select_stat_layout
+from app.ingestor.sources.moneypuck.domain import (
     MoneyPuckOptions,
     MoneyPuckSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.pipeline.policy import (
     find_quality_violation,
     RowPolicy,
     validate_rows,
     find_quality_options_violation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (
+from app.ingestor.pipeline.schemas import (
     MoneyPuckRow,
     validate_payload,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import read_csv
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.repository import read_csv
+from app.ingestor.pipeline.util import (
     parse_number,
     parse_team_abbreviation,
     parse_csv,

@@ -4,18 +4,18 @@ from dataclasses import dataclass
 from app.database import open_database_cursor
 from psycopg2.extras import execute_values
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     NhlStatsSummary,
     PlayerKind,
     RosterSummary,
     WriteCounts,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import select_stat_layout
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.pipeline.domain import select_stat_layout
+from app.ingestor.sources.nhl.domain import (
     NhlRosterSnapshot,
     NhlStatsSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.repository import (
     TransactionFactory,
     load_source_ids,
     ensure_teams,
@@ -26,7 +26,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
     build_stat_values,
     write_stats,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import split_name
+from app.ingestor.pipeline.util import split_name
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

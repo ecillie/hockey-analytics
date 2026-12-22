@@ -41,12 +41,12 @@ from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
 from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
     parse_contract_document as _parse_contract_document,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     open_http_session,
     open_owned_http_session,
     report_request_recovery,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     build_player_slug as _slug_from_name,
 )
 

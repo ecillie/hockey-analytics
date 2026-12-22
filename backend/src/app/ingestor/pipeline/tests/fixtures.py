@@ -1,7 +1,7 @@
 """Fixture-shaped payloads for typed source ingestion tests."""
 
 import pytest
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.domain import (
     MoneyPuckOptions,
 )
 from contextlib import contextmanager
@@ -116,7 +116,7 @@ def migrated_database(monkeypatch, tmp_path, disposable_database_url):
             destination.write_text(
                 Path(__file__)
                 .resolve()
-                .parents[7]
+                .parents[6]
                 .joinpath("tests", "backend", "fixtures", "ingestion", fixture_name)
                 .read_text()
             )

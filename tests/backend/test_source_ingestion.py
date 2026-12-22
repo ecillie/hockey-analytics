@@ -6,13 +6,13 @@ import requests
 from app.util.tests.fakes import StageOutcome
 from copy import deepcopy
 from pydantic import TypeAdapter, ValidationError
-from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (
+from app.ingestor.pipeline.schemas import (
     Integer,
     SchedulePage,
     StatsPage,
     TeamAbbreviation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     RepositoryStage,
     ClientStage,
     BorrowedTransport,
@@ -29,52 +29,52 @@ from threading import Barrier, Lock
 import json
 from math import isfinite
 from hypothesis import given
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.strategies import (
+from app.ingestor.pipeline.tests.strategies import (
     generate_optional_numbers,
 )
 import pytest
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     PlayerKind,
     serialize_summary,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     IngestionValidationError,
     IntegerValueViolation,
     TeamAbbreviationViolation,
     OptionsViolation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion import util as source_utils
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline import util as source_utils
+from app.ingestor.pipeline.repository import (
     http as source_http,
 )
 from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SourceHttpOptions,
     SessionSourceClient,
     SynchronizedSourceClient,
 )
 from app.ScriptingFiles.FullDataScript.ingestion import BorrowedSourceClientFactory
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.sources.moneypuck.services import (
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsOptions,
     StatsJob,
     NhlRosterOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.services import (
     NhlStatsService,
     NhlRosterService,
     fetch_stats_pages,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.domain import (
     ScheduleOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.services import (
+from app.ingestor.sources.nhl.schedule.services import (
     ScheduleService,
     parse_schedule_page,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     OwnedClientFactory,
     ManagedResponse,

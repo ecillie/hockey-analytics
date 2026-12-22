@@ -11,6 +11,8 @@ APP = BACKEND.joinpath("src", "app")
 
 FULL_DATA_SCRIPT = APP.joinpath("ScriptingFiles", "FullDataScript")
 
+INGESTOR = APP.joinpath("ingestor")
+
 SUPPORTED_CLI_MODULES = frozenset(
     {
         "app.ScriptingFiles.FullDataScript.capspace",
@@ -28,7 +30,8 @@ def find_supported_python_files() -> list[Path]:
 def find_full_data_modules() -> list[str]:
     return [
         ".".join(path.relative_to(BACKEND.joinpath("src")).with_suffix("").parts)
-        for path in sorted(FULL_DATA_SCRIPT.rglob("*.py"))
+        for root in (FULL_DATA_SCRIPT, INGESTOR)
+        for path in sorted(root.rglob("*.py"))
         if path.name != "__init__.py" and "__pycache__" not in path.parts
     ]
 

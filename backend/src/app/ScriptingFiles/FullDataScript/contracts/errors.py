@@ -2,7 +2,7 @@
 
 from enum import StrEnum, auto
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     IngestionValidationError,
 )
 

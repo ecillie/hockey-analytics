@@ -4,6 +4,6 @@ pytest_plugins = (
     "app.util.observability.tests.fixtures",
     "app.api.tests.fixtures",
     "app.ScriptingFiles.FullDataScript.roster_status.tests.fixtures",
-    "app.ScriptingFiles.FullDataScript.source_ingestion.tests.fixtures",
+    "app.ingestor.pipeline.tests.fixtures",
     "app.ScriptingFiles.FullDataScript.contracts.tests.fixtures",
 )

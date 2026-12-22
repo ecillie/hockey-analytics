@@ -134,7 +134,7 @@ class DataQualityReport:
 def serialize_summary(
     summary: MoneyPuckSummary | NhlStatsSummary | RosterSummary | ScheduleSummary,
 ) -> dict[str, int | str]:
-    from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+    from app.ingestor.pipeline.util import (
         serialize_summary as serialize_report,
     )
 

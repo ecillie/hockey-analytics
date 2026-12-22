@@ -31,24 +31,24 @@ from app.ScriptingFiles.FullDataScript.roster_status.domain import RosterStatus
 from app.ScriptingFiles.FullDataScript.roster_status.repository import (
     PostgresRosterRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.domain import (
     MoneyPuckSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.repository import (
     PostgresMoneyPuckRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsSnapshot,
     NhlRosterSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.repository import (
+from app.ingestor.sources.nhl.repository import (
     PostgresNhlStatsRepository,
     PostgresNhlRosterRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.domain import (
     ScheduleSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.repository import (
+from app.ingestor.sources.nhl.schedule.repository import (
     PostgresScheduleRepository,
 )
 

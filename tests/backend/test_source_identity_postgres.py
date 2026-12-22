@@ -4,38 +4,38 @@ import pytest
 
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_cursor, open_database_transaction
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     PlayerKind,
     select_stat_layout,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.domain import (
     MoneyPuckSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.repository import (
     PostgresMoneyPuckRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.sources.moneypuck.services import (
     normalize_row,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.domain import (
     NhlStatsSnapshot,
     StatsJob,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.repository import (
+from app.ingestor.sources.nhl.repository import (
     PostgresNhlStatsRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.services import (
     normalize_stat_row,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.pipeline.policy import (
     RowPolicy,
     validate_rows,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     IdentityPersistence,
     IdentityRepositories,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.identities import (
+from app.ingestor.pipeline.tests.identities import (
     build_identity_rows,
 )
 
