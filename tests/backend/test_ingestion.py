@@ -31,7 +31,7 @@ from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
     PlayerKindViolation,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.active import (
+from app.ingestor.sources.capwages.schemas.active import (
     parse_capwages_birth_date,
     parse_active_players,
 )

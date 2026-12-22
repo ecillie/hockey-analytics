@@ -24,7 +24,7 @@ from app.ingestor.pipeline.contracts.errors import (
     ProfileSlugError,
     SigningDateParseError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.active import (
+from app.ingestor.sources.capwages.schemas.active import (
     parse_active_index,
     parse_active_profile,
 )

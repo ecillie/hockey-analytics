@@ -22,10 +22,10 @@ from app.ScriptingFiles.FullDataScript import capspace
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.contracts import repository as persistence
 from app.ingestor.pipeline.contracts import services as contract_services
-from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
+from app.ingestor.sources.capwages.repository.active import (
     open_active_repository,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services.active import (
+from app.ingestor.sources.capwages.services.active import (
     ActiveContractService,
 )
 from app.ingestor.pipeline.contracts.domain import Candidate, StoredContract

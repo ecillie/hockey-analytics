@@ -29,11 +29,11 @@ from app.database import (
 from app.database import open_database_cursor as open_database_cursor
 from app.util.environment import load_ingestion_settings
 from app.ScriptingFiles.FullDataScript import capspace
-from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
+from app.ingestor.sources.capwages.repository.active import (
     ContextualActiveRepositoryFactory,
     load_capwages_summary as load_capwages_summary,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services.active import (
+from app.ingestor.sources.capwages.services.active import (
     ActiveContractService,
 )
 from app.ingestor.pipeline.contracts.repository.http import (

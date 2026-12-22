@@ -25,7 +25,7 @@ from app.util.observability.tests.fakes import HostileValue
 from app.util.observability.domain import LogFormat, LoggingSettings
 from app.util.observability.formatting import SafeFormatter
 from app.ingestor.pipeline.contracts import repository as contracts
-from app.ScriptingFiles.FullDataScript.contracts import (
+from app.ingestor.sources.capwages import (
     active_repository as active_contracts,
 )
 from app.ScriptingFiles.FullDataScript.roster_status.domain import RosterStatus

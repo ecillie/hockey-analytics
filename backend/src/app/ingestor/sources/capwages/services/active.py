@@ -9,7 +9,7 @@ from app.ingestor.pipeline.tracking.services import (
 from app.util.observability.domain import LogLevel
 
 import requests
-from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
+from app.ingestor.sources.capwages.repository.active import (
     ActiveRepositoryFactory,
 )
 from app.ingestor.pipeline.contracts.domain import (
@@ -31,7 +31,7 @@ from app.ingestor.pipeline.contracts.domain import ActiveContractOptions
 from app.ingestor.pipeline.contracts.policy import (
     find_active_option_violation,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.active import (
+from app.ingestor.sources.capwages.schemas.active import (
     parse_active_index,
     parse_active_players,
     parse_active_profile,

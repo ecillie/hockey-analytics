@@ -9,9 +9,9 @@ from app.ingestor.pipeline.contracts.domain import (
     ActiveContractWrite,
     ActiveSeasonWrite,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository import active
+from app.ingestor.sources.capwages.repository import active
 
-from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
+from app.ingestor.sources.capwages.repository.active import (
     ActiveContractCounts,
     resolve_active_player as resolve_active_player,
     save_active_snapshot as save_active_snapshot,
