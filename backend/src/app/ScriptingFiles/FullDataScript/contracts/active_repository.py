@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from psycopg2.extensions import cursor as PgCursor
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ActivePlayer,
     ContractSeason,
     ParsedContract,

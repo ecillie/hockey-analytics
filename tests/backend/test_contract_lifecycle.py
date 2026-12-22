@@ -28,24 +28,24 @@ from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
 from app.ScriptingFiles.FullDataScript.contracts.services.active import (
     ActiveContractService,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import Candidate, StoredContract
-from app.ScriptingFiles.FullDataScript.contracts.errors import ReconciliationFailure
+from app.ingestor.pipeline.contracts.domain import Candidate, StoredContract
+from app.ingestor.pipeline.contracts.errors import ReconciliationFailure
 from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
     BorrowedProfileSessionFactory,
     SynchronizedProfileSession,
     calculate_retry_delay,
 )
-from app.ScriptingFiles.FullDataScript.contracts.options import (
+from app.ingestor.pipeline.contracts.options import (
     ActiveContractOptions,
     ContractOptionError,
     HistoricalContractOptions,
     HistoricalContractLimits,
     ProfileHttpOptions,
 )
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.policy import (
     ContractReconciliationPolicy,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_capspace_page,
 )
 from app.ScriptingFiles.FullDataScript.contracts.services import (

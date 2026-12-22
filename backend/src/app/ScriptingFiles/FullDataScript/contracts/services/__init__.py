@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     CandidateSelection,
     ProfileResult,
@@ -18,12 +18,12 @@ from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
     ProfileSessionFactory,
     fetch_profile_with_fallback,
 )
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.policy import (
     find_option_violation,
     find_profile_http_violation,
     WorkerLimitPolicy,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import (
+from app.ingestor.pipeline.contracts.util import (
     calculate_profile_metrics,
     count_unprocessed_records,
 )

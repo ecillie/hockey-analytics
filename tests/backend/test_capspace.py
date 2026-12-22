@@ -15,16 +15,16 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
 import pytest
 import requests
 from app.ScriptingFiles.FullDataScript import capspace
-from app.ScriptingFiles.FullDataScript.contracts import domain as contract_domain
+from app.ingestor.pipeline.contracts import domain as contract_domain
 from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.contracts import reporting as contract_reporting
+from app.ingestor.pipeline.contracts import reporting as contract_reporting
 from app.ScriptingFiles.FullDataScript.contracts import (
     repository as contract_repository,
 )
-from app.ScriptingFiles.FullDataScript.contracts.options import (
+from app.ingestor.pipeline.contracts.options import (
     HistoricalContractOptions,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas import documents
+from app.ingestor.pipeline.contracts.schemas import documents
 from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
     EmptyContractRepository,
 )

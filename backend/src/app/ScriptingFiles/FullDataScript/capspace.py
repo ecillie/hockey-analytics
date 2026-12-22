@@ -22,26 +22,26 @@ from enum import StrEnum, auto
 from functools import partial
 
 from app.database import init_db
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     Candidate as Candidate,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ContractSeason as ContractSeason,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ParsedContract as ParsedContract,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ProfileResult as ProfileResult,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ProfileSource,
     ProfileStatus,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     CapSpaceError as CapSpaceError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     CapSpaceParseError as CapSpaceParseError,
 )
 from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
@@ -56,16 +56,16 @@ from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
 from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
     ProfileSession as ProfileSession,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     CandidateSelection,
     CurrentContractOptions,
     HistoricalContractOptions,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     ProfileFailureRatioError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import ProfileHttpOptions
-from app.ScriptingFiles.FullDataScript.contracts.policy import find_option_violation
+from app.ingestor.pipeline.contracts.domain import ProfileHttpOptions
+from app.ingestor.pipeline.contracts.policy import find_option_violation
 from app.ScriptingFiles.FullDataScript.contracts.repository import (
     ContractRepositoryFactory,
     open_contract_repository as open_contract_repository,
@@ -85,20 +85,20 @@ from app.ingestor.pipeline.util import (
 from app.ScriptingFiles.FullDataScript.contracts.repository import (
     select_candidates as select_candidates,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     normalize_contracts as normalize_contracts,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_capspace_page as parse_capspace_page,
 )
 from app.ScriptingFiles.FullDataScript.contracts.services import (
     HistoricalContractService,
     ProfileFetcher,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import (
+from app.ingestor.pipeline.contracts.util import (
     parse_money_cents,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import (
+from app.ingestor.pipeline.contracts.util import (
     parse_season_start_year,
 )
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
 import json
 from unittest.mock import MagicMock
-from app.ScriptingFiles.FullDataScript.contracts.domain import ProfileStatus
+from app.ingestor.pipeline.contracts.domain import ProfileStatus
 from app.ScriptingFiles.FullDataScript import capspace
 
 

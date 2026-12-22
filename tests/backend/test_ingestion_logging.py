@@ -52,7 +52,7 @@ from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.errors import IngestionBatchError
 from app.ingestor.pipeline.tracking.tests.fakes import TrackingScenario
 from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.contracts.domain import Candidate
+from app.ingestor.pipeline.contracts.domain import Candidate
 from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
     BorrowedProfileSessionFactory,
 )

@@ -25,8 +25,8 @@ from app.ScriptingFiles.FullDataScript import (
     populate_roster_status,
     team_stints,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import ActivePlayer
-from app.ScriptingFiles.FullDataScript.contracts.errors import MoneyParseError
+from app.ingestor.pipeline.contracts.domain import ActivePlayer
+from app.ingestor.pipeline.contracts.errors import MoneyParseError
 from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
     PlayerKindViolation,

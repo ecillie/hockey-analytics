@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     ParsedContract,
     StoredContract,
@@ -13,21 +13,21 @@ from app.ScriptingFiles.FullDataScript.contracts.domain import (
     ActiveContractOptions,
     ProfileHttpOptions,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     CapSpaceParseError,
     ContractConflictError,
     ReconciliationFailure,
     ContractOptionError,
     ActiveSeasonCapError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas import SourceDocument
-from app.ScriptingFiles.FullDataScript.contracts.schemas.documents import PageSnapshots
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas import SourceDocument
+from app.ingestor.pipeline.contracts.schemas.documents import PageSnapshots
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     extract_embedded_nhl_id,
     extract_mapping_rows,
     extract_page_player,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import clean_text
+from app.ingestor.pipeline.contracts.util import clean_text
 from app.ingestor.pipeline.util import build_player_slug
 
 

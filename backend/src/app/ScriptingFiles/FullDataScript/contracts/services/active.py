@@ -12,13 +12,13 @@ import requests
 from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
     ActiveRepositoryFactory,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ActiveContractProfile,
     ActiveContractSnapshot,
     ActivePlayer,
     ParsedContract,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     ActiveProfileCoverageError,
 )
 from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
@@ -27,8 +27,8 @@ from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
 from app.ingestor.pipeline.repository.http import (
     report_request_recovery,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import ActiveContractOptions
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.domain import ActiveContractOptions
+from app.ingestor.pipeline.contracts.policy import (
     find_active_option_violation,
 )
 from app.ScriptingFiles.FullDataScript.contracts.schemas.active import (
