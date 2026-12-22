@@ -20,7 +20,7 @@ from app.ingestor.pipeline.policy import (
     find_quality_violation,
     validate_rows,
 )
-from app.ingestor.pipeline.tests.identities import (
+from app.ingestor.sources.tests.identities import (
     IdentityRows,
     build_equivalent_identity_rows,
 )

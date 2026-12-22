@@ -4,8 +4,8 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.ScriptingFiles.FullDataScript.tracking.repository import IngestionRun
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.repository import IngestionRun
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

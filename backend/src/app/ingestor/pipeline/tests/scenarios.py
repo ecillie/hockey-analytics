@@ -4,15 +4,6 @@ from dataclasses import dataclass
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 import requests
-from sqlalchemy import Engine
-from app.ingestor.pipeline.domain import MoneyPuckSummary
-from app.ingestor.sources.moneypuck.domain import (
-    MoneyPuckSnapshot,
-)
-from app.ingestor.sources.nhl.domain import (
-    NhlStatsSnapshot,
-)
-from typing import Literal, TypedDict
 from pydantic import TypeAdapter
 from app.ingestor.pipeline.domain import DataQualityReport
 from app.ingestor.pipeline.errors import (
@@ -21,13 +12,6 @@ from app.ingestor.pipeline.errors import (
 from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     ManagedSession,
-)
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import FixedRosterFeed
-from app.ingestor.sources.moneypuck.repository import (
-    PostgresMoneyPuckRepository,
-)
-from app.ingestor.sources.nhl.repository import (
-    PostgresNhlStatsRepository,
 )
 
 
@@ -125,47 +109,3 @@ class QualityScenario:
     minimum_rows: int
     maximum_duplicate_ratio: float
     error: type[IngestionValidationError] | None
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class IdentityPersistence:
-    moneypuck: MoneyPuckSnapshot
-    nhl: NhlStatsSnapshot
-    expected_puck_hash: str
-    expected_nhl_hash: str
-    advanced_table: str
-    basic_table: str
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class IdentityRepositories:
-    moneypuck: PostgresMoneyPuckRepository
-    nhl: PostgresNhlStatsRepository
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class RosterFeedScenario:
-    nhl: FixedRosterFeed
-    ahl: FixedRosterFeed
-
-
-type RetainedStage = Literal["capwages", "historical", "moneypuck"]
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class RetainedStageScenario:
-    failed_stage: RetainedStage
-    events: list[str]
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class RetainedMoneyPuckScenario:
-    database: Engine
-    first: MoneyPuckSummary
-    second: MoneyPuckSummary
-
-
-class MoneyPuckFixtureOptions(TypedDict):
-    expected_seasons: tuple[int, ...]
-    minimum_rows_per_kind: int
-    maximum_duplicate_ratio: float

@@ -8,19 +8,19 @@ import pytest
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_cursor
 from app.ScriptingFiles.FullDataScript import capspace
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.util.observability.domain import InvocationContext
 from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
     ContractDatabaseScenario,
     HistoricalFixtureSession,
     open_contract_scenario,
 )
-from app.ScriptingFiles.FullDataScript.tracking.errors import (
+from app.ingestor.pipeline.tracking.errors import (
     ConcurrentIngestionError,
     IngestionBatchError,
     UnknownIngestionSourceError,
 )
-from app.ScriptingFiles.FullDataScript.tracking.repository import (
+from app.ingestor.pipeline.tracking.repository import (
     build_advisory_lock_key,
     open_ingestion_run,
     PostgresIngestionRun,

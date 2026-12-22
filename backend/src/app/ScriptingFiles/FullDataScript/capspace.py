@@ -101,12 +101,12 @@ from app.ScriptingFiles.FullDataScript.contracts.util import (
 from app.ScriptingFiles.FullDataScript.contracts.util import (
     parse_season_start_year,
 )
-from app.ScriptingFiles.FullDataScript.ingestion_tracking import tracked_ingestion
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
+from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ScriptingFiles.FullDataScript.contracts.repository import (
     ContextualContractRepositoryFactory,
 )
-from app.ScriptingFiles.FullDataScript.tracking.services import build_ingestion_context
+from app.ingestor.pipeline.tracking.services import build_ingestion_context
 from app.util.environment import load_logging_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
