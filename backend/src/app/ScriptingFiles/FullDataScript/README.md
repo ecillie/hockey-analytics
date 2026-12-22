@@ -39,7 +39,7 @@ and the NHL and MoneyPuck sources live in `app/ingestor/`:
 | --- | --- |
 | Frozen values, validation, quality policy, normalization | `app/ingestor/pipeline/` (`domain.py`, `schemas.py`, `policy.py`, `errors.py`, `util.py`) |
 | Shared PostgreSQL helpers, retry sessions | `app/ingestor/pipeline/repository/` and `app/ingestor/pipeline/http.py` |
-| Test fakes and fixtures for the shared code | `app/ingestor/pipeline/tests/` |
+| Test fakes and fixtures | `app/ingestor/pipeline/tests/` (shared), `app/ingestor/sources/{nhl,moneypuck}/tests/` (per source), `app/ingestor/sources/tests/` (cross-source), `app/ingestor/tests/` (composition root) |
 | NHL metadata, traditional statistics, roster identity linking | `app/ingestor/sources/nhl/` |
 | Schedule pagination and game upserts | `app/ingestor/sources/nhl/schedule/` |
 | MoneyPuck fetching, quality gates, advanced-stat persistence | `app/ingestor/sources/moneypuck/` |

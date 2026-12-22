@@ -53,6 +53,12 @@ class FixedRosterFeed:
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
+class RosterFeedScenario:
+    nhl: FixedRosterFeed
+    ahl: FixedRosterFeed
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
 class MemoryHttpClient:
     responses: Mapping[str, object]
     calls: list[tuple[str, Mapping[str, str] | None]] = field(default_factory=list)

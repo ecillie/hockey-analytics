@@ -8,6 +8,12 @@ test support and `tracking/`), `sources/nhl` (including `schedule/`),
 Contracts, derived data, the other sources and `run_all.py` still live in
 `app/ScriptingFiles/FullDataScript` until later issues (#271 and #272).
 
+Test support follows the same layers. `pipeline/tests` holds the generic fakes
+and scenarios, `sources/nhl/tests` and `sources/moneypuck/tests` hold the
+per-source fakes, `sources/tests` holds the scenarios, identities and fixtures
+that name a source, and `tests/` holds the `migrated_database` fixture for the
+composition root.
+
 Planned layout:
 
 - `pipeline/`: shared steps (client, land raw, parse, rules, persist, record),

@@ -41,8 +41,10 @@ from app.ingestor.sources.nhl.domain import (
 from app.ingestor.sources.nhl.services import (
     NhlStatsService,
 )
-from app.ingestor.pipeline.tests.fakes import (
+from app.ingestor.sources.nhl.tests.fakes import (
     MemoryNhlStatsRepository,
+)
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     OwnedClientFactory,
 )

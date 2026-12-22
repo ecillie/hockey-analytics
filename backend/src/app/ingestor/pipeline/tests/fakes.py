@@ -13,24 +13,6 @@ from app.ingestor.pipeline.repository.http import (
 )
 from dataclasses import dataclass, field
 
-from app.ingestor.pipeline.domain import (
-    MoneyPuckSummary,
-    NhlStatsSummary,
-    RosterSummary,
-    ScheduleSummary,
-    WriteCounts,
-)
-from app.ingestor.sources.moneypuck.domain import (
-    MoneyPuckSnapshot,
-)
-from app.ingestor.sources.nhl.domain import (
-    NhlStatsSnapshot,
-    NhlRosterSnapshot,
-)
-from app.ingestor.sources.nhl.schedule.domain import (
-    ScheduleSnapshot,
-)
-
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class MemorySourceClient:
@@ -54,74 +36,6 @@ class MemorySourceClient:
 
     def __len__(self) -> int:
         return len(self.calls)
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class MemoryMoneyPuckRepository:
-    snapshots: list[MoneyPuckSnapshot] = field(default_factory=list)
-
-    def persist(self, snapshot: MoneyPuckSnapshot) -> MoneyPuckSummary:
-        self.snapshots.append(snapshot)
-        skaters = sum(row.kind == "skater" for row in snapshot.rows)
-        return MoneyPuckSummary(
-            players=len({row.external_id for row in snapshot.rows}),
-            skater=skaters,
-            goalie=len(snapshot.rows) - skaters,
-            counts=WriteCounts(
-                records_read=sum(r.records_read for r in snapshot.quality),
-                records_created=len(snapshot.rows),
-                records_updated=0,
-                records_skipped=sum(r.duplicate_records for r in snapshot.quality),
-            ),
-        )
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class MemoryNhlStatsRepository:
-    snapshots: list[NhlStatsSnapshot] = field(default_factory=list)
-
-    def persist(self, snapshot: NhlStatsSnapshot) -> NhlStatsSummary:
-        self.snapshots.append(snapshot)
-        skaters = sum(row.kind == "skater" for row in snapshot.rows)
-        return NhlStatsSummary(
-            skater=skaters,
-            goalie=len(snapshot.rows) - skaters,
-            team_stints=0,
-            counts=WriteCounts(
-                records_read=len(snapshot.rows),
-                records_created=len(snapshot.rows),
-                records_updated=0,
-                records_skipped=0,
-            ),
-        )
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class MemoryRosterRepository:
-    snapshots: list[NhlRosterSnapshot] = field(default_factory=list)
-
-    def persist(self, snapshot: NhlRosterSnapshot) -> RosterSummary:
-        self.snapshots.append(snapshot)
-        return RosterSummary(
-            teams=len(snapshot.teams), active_players=len(snapshot.players)
-        )
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class MemoryScheduleRepository:
-    snapshots: list[ScheduleSnapshot] = field(default_factory=list)
-
-    def persist(self, snapshot: ScheduleSnapshot) -> ScheduleSummary:
-        self.snapshots.append(snapshot)
-        return ScheduleSummary(
-            games=len(snapshot.games),
-            counts=WriteCounts(
-                records_read=snapshot.records_read,
-                records_created=len(snapshot.games),
-                records_updated=0,
-                records_skipped=snapshot.records_read - len(snapshot.games),
-            ),
-        )
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

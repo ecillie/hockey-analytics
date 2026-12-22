@@ -80,7 +80,11 @@ from app.ingestor.pipeline.tests.fakes import (
     ManagedResponse,
     ManagedSession,
     ManagedSessionFactory,
+)
+from app.ingestor.sources.moneypuck.tests.fakes import (
     MemoryMoneyPuckRepository,
+)
+from app.ingestor.sources.nhl.tests.fakes import (
     MemoryNhlStatsRepository,
     MemoryRosterRepository,
     MemoryScheduleRepository,

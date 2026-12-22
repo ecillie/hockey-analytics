@@ -38,7 +38,10 @@ from app.ScriptingFiles.FullDataScript.roster_status.domain import (
     ExternalRosterPlayer,
     FetchResult,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import FixedRosterFeed
+from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import (
+    FixedRosterFeed,
+    RosterFeedScenario,
+)
 from app.ingestor.pipeline import util as source_utils
 from app.ingestor.pipeline.domain import PlayerKind
 from app.ingestor.pipeline.policy import (
@@ -57,8 +60,7 @@ from sqlalchemy import text
 from app.ingestor.pipeline.tests.responses import (
     FixtureStatsFactory,
 )
-from app.ingestor.pipeline.tests.scenarios import (
-    RosterFeedScenario,
+from app.ingestor.sources.tests.scenarios import (
     MoneyPuckFixtureOptions,
     RetainedStageScenario,
     RetainedMoneyPuckScenario,
