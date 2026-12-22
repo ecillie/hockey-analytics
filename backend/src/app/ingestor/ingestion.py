@@ -221,7 +221,7 @@ def build_moneypuck_options(
 ) -> MoneyPuckOptions:
     configured = load_ingestion_settings().data_dir
     data_dir = (
-        Path(__file__).resolve().parents[4].joinpath("data")
+        Path(__file__).resolve().parents[3].joinpath("data")
         if configured is None
         else configured
     )
