@@ -217,7 +217,7 @@ saved fixtures rather than live upstream services.
 ## Data collection
 
 Run loaders separately from the API, after migrations. The
-[ingestion guide](src/app/ScriptingFiles/FullDataScript/README.md) documents the
+[ingestion guide](src/app/ingestor/README.md) documents the
 full pipeline, roster refresh, historical contract recovery, and team-stint repair.
 Command options and exit codes are in each script's `--help` and
 [AGENTS.md](../AGENTS.md).
