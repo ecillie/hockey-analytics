@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from functools import partial
 
 from app.database import init_db
-from app.ScriptingFiles.FullDataScript.ingestion import run_all
+from app.ingestor.ingestion import run_all
 from app.ScriptingFiles.FullDataScript.populate_roster_status import (
     sync_roster_status,
 )

@@ -20,7 +20,8 @@ from app.util.observability.domain import (
     LoggingSettings,
 )
 from app.util.observability.sinks import build_diagnostic_handler
-from app.ScriptingFiles.FullDataScript import capspace, ingestion
+from app.ingestor import ingestion
+from app.ScriptingFiles.FullDataScript import capspace
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tests.responses import (
     SessionLifecycle,

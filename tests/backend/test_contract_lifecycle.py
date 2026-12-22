@@ -17,7 +17,8 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
     HistoricalFixtureSession,
     open_contract_scenario,
 )
-from app.ScriptingFiles.FullDataScript import capspace, ingestion
+from app.ingestor import ingestion
+from app.ScriptingFiles.FullDataScript import capspace
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ScriptingFiles.FullDataScript.contracts import repository as persistence
 from app.ScriptingFiles.FullDataScript.contracts import services as contract_services

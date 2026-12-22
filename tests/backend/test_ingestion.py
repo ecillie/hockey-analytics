@@ -18,9 +18,9 @@ from app.database import open_database_cursor, open_database_transaction
 from psycopg2.errors import lookup
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tracking.repository import count_summary_records
+from app.ingestor import ingestion
 from app.ScriptingFiles.FullDataScript import (
     capspace,
-    ingestion,
     populate_roster_status,
     team_stints,
 )

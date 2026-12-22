@@ -53,7 +53,7 @@ from app.ingestor.pipeline.repository.http import (
     SessionSourceClient,
     SynchronizedSourceClient,
 )
-from app.ScriptingFiles.FullDataScript.ingestion import BorrowedSourceClientFactory
+from app.ingestor.ingestion import BorrowedSourceClientFactory
 from app.ingestor.sources.moneypuck.services import (
     MoneyPuckService,
 )

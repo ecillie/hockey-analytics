@@ -8,9 +8,7 @@ from contextlib import contextmanager
 from collections.abc import Generator
 from psycopg2.extensions import connection as PgConnection
 from pathlib import Path
-from app.ScriptingFiles.FullDataScript import (
-    ingestion,
-)
+from app.ingestor import ingestion
 from sqlalchemy import text
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_resources, open_database_transaction

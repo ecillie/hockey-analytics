@@ -32,8 +32,8 @@ DATABASE_URL=postgresql://localhost/hockey_analytics_dev \
 
 ## Layout
 
-`ingestion.py` is the composition entrypoint. The shared pipeline and the NHL
-and MoneyPuck sources live in `app/ingestor/`:
+`app/ingestor/ingestion.py` is the composition entrypoint. The shared pipeline
+and the NHL and MoneyPuck sources live in `app/ingestor/`:
 
 | Concern | Location |
 | --- | --- |
@@ -44,7 +44,7 @@ and MoneyPuck sources live in `app/ingestor/`:
 | Schedule pagination and game upserts | `app/ingestor/sources/nhl/schedule/` |
 | MoneyPuck fetching, quality gates, advanced-stat persistence | `app/ingestor/sources/moneypuck/` |
 
-Contract composition is in `ingestion.py` and `capspace.py`, backed by the
+Contract composition is in `app/ingestor/ingestion.py` and `capspace.py`, backed by the
 `contracts/` package. Roster synchronization is in `roster_status/`. Run
 records and advisory locks are in `app/ingestor/pipeline/tracking/`, which
 holds `domain.py`, `errors.py`, `repository.py`, `services.py`, `util.py` and
