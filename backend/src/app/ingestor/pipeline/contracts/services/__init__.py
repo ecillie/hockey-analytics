@@ -14,7 +14,7 @@ from app.ingestor.pipeline.contracts.domain import (
     HistoricalContractLimits,
     ProfileHttpOptions,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.repository.http import (
     ProfileSessionFactory,
     fetch_profile_with_fallback,
 )
@@ -27,7 +27,7 @@ from app.ingestor.pipeline.contracts.util import (
     calculate_profile_metrics,
     count_unprocessed_records,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository import (
+from app.ingestor.pipeline.contracts.repository import (
     ContractRepositoryFactory,
 )
 from app.ingestor.pipeline.tracking.errors import IngestionBatchError

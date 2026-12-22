@@ -21,7 +21,7 @@ from app.ingestor.pipeline.contracts.domain import (
 from app.ingestor.pipeline.contracts.errors import (
     ActiveProfileCoverageError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.repository.http import (
     ActiveSessionFactory,
 )
 from app.ingestor.pipeline.repository.http import (

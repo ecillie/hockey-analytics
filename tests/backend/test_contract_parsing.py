@@ -7,7 +7,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 import pytest
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
+from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.contracts.domain import (
     AbsenceReason,
     Candidate,

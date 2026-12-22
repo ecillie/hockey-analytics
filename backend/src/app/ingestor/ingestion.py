@@ -36,7 +36,7 @@ from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
 from app.ScriptingFiles.FullDataScript.contracts.services.active import (
     ActiveContractService,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.repository.http import (
     ActiveProfileSession,
     ActiveSessionFactory,
     BorrowedActiveSessionFactory,

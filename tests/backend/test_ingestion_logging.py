@@ -51,12 +51,12 @@ from app.ingestor.pipeline.tests.fakes import (
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.errors import IngestionBatchError
 from app.ingestor.pipeline.tracking.tests.fakes import TrackingScenario
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
+from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.contracts.domain import Candidate
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services import ProfileFetcher
+from app.ingestor.pipeline.contracts.services import ProfileFetcher
 from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import (
     SavedResponse,
     read_contract_fixture,

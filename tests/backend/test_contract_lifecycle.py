@@ -20,8 +20,8 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
 from app.ingestor import ingestion
 from app.ScriptingFiles.FullDataScript import capspace
 from app.ingestor.pipeline.tracking import ingestion_tracking
-from app.ScriptingFiles.FullDataScript.contracts import repository as persistence
-from app.ScriptingFiles.FullDataScript.contracts import services as contract_services
+from app.ingestor.pipeline.contracts import repository as persistence
+from app.ingestor.pipeline.contracts import services as contract_services
 from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
     open_active_repository,
 )
@@ -30,7 +30,7 @@ from app.ScriptingFiles.FullDataScript.contracts.services.active import (
 )
 from app.ingestor.pipeline.contracts.domain import Candidate, StoredContract
 from app.ingestor.pipeline.contracts.errors import ReconciliationFailure
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
     SynchronizedProfileSession,
     calculate_retry_delay,
@@ -48,7 +48,7 @@ from app.ingestor.pipeline.contracts.policy import (
 from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_capspace_page,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services import (
+from app.ingestor.pipeline.contracts.services import (
     HistoricalContractService,
     ProfileFetcher,
 )
