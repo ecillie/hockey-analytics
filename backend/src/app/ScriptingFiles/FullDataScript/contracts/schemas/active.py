@@ -32,8 +32,8 @@ from app.ScriptingFiles.FullDataScript.contracts.util import (
     clean_text,
     parse_optional_text,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import RowCountViolation
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import build_player_slug
+from app.ingestor.pipeline.errors import RowCountViolation
+from app.ingestor.pipeline.util import build_player_slug
 
 
 def parse_capwages_birth_date(value: object) -> str | None:

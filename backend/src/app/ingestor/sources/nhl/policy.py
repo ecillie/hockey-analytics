@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import OptionsViolation
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.pipeline.errors import OptionsViolation
+from app.ingestor.sources.nhl.domain import (
     NhlStatsOptions,
 )
 

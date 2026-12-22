@@ -2,15 +2,15 @@
 
 from dataclasses import dataclass
 from app.database import open_database_cursor
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     ScheduleSummary,
     WriteCounts,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.repository import (
     TransactionFactory,
     ensure_teams,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.domain import (
     ScheduleSnapshot,
 )
 

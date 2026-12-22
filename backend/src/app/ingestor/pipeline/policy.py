@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     DataQualityReport,
     PlayerKind,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     IngestionValidationError,
     RowCountViolation,
     DuplicateRatioViolation,
@@ -20,7 +20,7 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
     PayloadViolation,
     OptionsViolation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     parse_number,
     parse_strict_integer,
 )

@@ -34,7 +34,7 @@ from app.ScriptingFiles.FullDataScript.contracts.policy import (
     are_contracts_compatible,
 )
 from app.ScriptingFiles.FullDataScript.contracts.util import group_source_records
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline.repository import (
     ensure_seasons,
 )
 from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (

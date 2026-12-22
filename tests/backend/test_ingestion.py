@@ -2,7 +2,7 @@ import logging
 from datetime import date
 from pathlib import Path
 from app.util.tests.fakes import StageOutcome
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.ingestor.pipeline.tests.responses import (
     SavedJsonSession,
     MoneyPuckSession,
     CapWagesSession,
@@ -26,7 +26,7 @@ from app.ScriptingFiles.FullDataScript import (
 )
 from app.ScriptingFiles.FullDataScript.contracts.domain import ActivePlayer
 from app.ScriptingFiles.FullDataScript.contracts.errors import MoneyParseError
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
     PlayerKindViolation,
 )
@@ -39,25 +39,25 @@ from app.ScriptingFiles.FullDataScript.roster_status.domain import (
     FetchResult,
 )
 from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import FixedRosterFeed
-from app.ScriptingFiles.FullDataScript.source_ingestion import util as source_utils
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import PlayerKind
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.pipeline import util as source_utils
+from app.ingestor.pipeline.domain import PlayerKind
+from app.ingestor.pipeline.policy import (
     find_stat_violation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.repository import (
     PostgresMoneyPuckRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.sources.moneypuck.services import (
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
 )
 from sqlalchemy import text
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.ingestor.pipeline.tests.responses import (
     FixtureStatsFactory,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     RosterFeedScenario,
     MoneyPuckFixtureOptions,
     RetainedStageScenario,

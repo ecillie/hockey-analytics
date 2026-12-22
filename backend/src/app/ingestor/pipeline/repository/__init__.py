@@ -8,13 +8,13 @@ from pathlib import Path
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 from psycopg2.extras import Json, execute_values
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     Player,
     StatLayout,
     StatRow,
     Team,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     split_name,
     parse_team_abbreviation,
     parse_csv,

@@ -32,16 +32,17 @@ DATABASE_URL=postgresql://localhost/hockey_analytics_dev \
 
 ## Layout
 
-`ingestion.py` is the composition entrypoint. Source work lives in
-`source_ingestion/`:
+`ingestion.py` is the composition entrypoint. The shared pipeline and the NHL
+and MoneyPuck sources live in `app/ingestor/`:
 
-| Concern | Modules |
+| Concern | Location |
 | --- | --- |
-| MoneyPuck fetching, quality gates, advanced-stat persistence | `moneypuck/` |
-| NHL metadata, traditional statistics, roster identity linking | `nhl/` |
-| Schedule pagination and game upserts | `schedule/` |
-| Frozen values, validation, quality policy, normalization | `domain.py`, `schemas.py`, `policy.py`, `errors.py`, `util.py` |
-| Shared PostgreSQL helpers, retry sessions | `repository/` (package with `http.py`), `http.py` |
+| Frozen values, validation, quality policy, normalization | `app/ingestor/pipeline/` (`domain.py`, `schemas.py`, `policy.py`, `errors.py`, `util.py`) |
+| Shared PostgreSQL helpers, retry sessions | `app/ingestor/pipeline/repository/` and `app/ingestor/pipeline/http.py` |
+| Test fakes and fixtures for the shared code | `app/ingestor/pipeline/tests/` |
+| NHL metadata, traditional statistics, roster identity linking | `app/ingestor/sources/nhl/` |
+| Schedule pagination and game upserts | `app/ingestor/sources/nhl/schedule/` |
+| MoneyPuck fetching, quality gates, advanced-stat persistence | `app/ingestor/sources/moneypuck/` |
 
 Contract composition is in `ingestion.py` and `capspace.py`, backed by the
 `contracts/` package. Roster synchronization is in `roster_status/`. Run
@@ -50,7 +51,7 @@ records and advisory locks are in `tracking/`, which holds `domain.py`,
 the same pattern where the files exist: frozen values in `domain.py`,
 validation in `schemas.py` (a package in `contracts/`), policy in `policy.py`,
 orchestration in `services.py` (a package in `contracts/`; absent from
-`source_ingestion/`), and persistence in a transaction-injected repository
+`app/ingestor/pipeline/`), and persistence in a transaction-injected repository
 (`repository.py` in `roster_status/`, a `repository/` package in `contracts/`).
 Test fakes and fixtures live in each package's `tests/`, with executable tests
 under root `tests/backend/`; no live upstream calls are needed.

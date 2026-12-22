@@ -28,7 +28,7 @@ from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
     extract_page_player,
 )
 from app.ScriptingFiles.FullDataScript.contracts.util import clean_text
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import build_player_slug
+from app.ingestor.pipeline.util import build_player_slug
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

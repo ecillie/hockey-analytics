@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     DataQualityReport,
     PlayerKind,
     StatRow,

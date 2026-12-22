@@ -15,12 +15,12 @@ from pydantic import (
     ValidationError,
 )
 
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     IntegerValueViolation,
     PayloadViolation,
     TeamAbbreviationViolation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.util import (
+from app.ingestor.pipeline.util import (
     parse_strict_integer,
     parse_team_abbreviation,
 )
