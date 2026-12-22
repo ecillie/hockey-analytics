@@ -10,7 +10,7 @@ from app.database import open_database_cursor
 from app.ScriptingFiles.FullDataScript import capspace
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.util.observability.domain import InvocationContext
-from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
+from app.ingestor.pipeline.contracts.tests.postgres import (
     ContractDatabaseScenario,
     HistoricalFixtureSession,
     open_contract_scenario,

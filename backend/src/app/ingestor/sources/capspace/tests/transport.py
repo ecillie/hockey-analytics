@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 import json
 from unittest.mock import MagicMock
 from app.ingestor.pipeline.contracts.domain import ProfileStatus

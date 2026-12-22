@@ -9,10 +9,10 @@ import pytest
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.util.tests.fakes import StageOutcome
 from app.util.tests.resources import ResourceFailureScenario, ResourceProbe
-from app.ScriptingFiles.FullDataScript.contracts.tests import (
+from app.ingestor.pipeline.contracts.tests import (
     postgres as contract_postgres,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
+from app.ingestor.pipeline.contracts.tests.postgres import (
     ContractDatabaseScenario,
     HistoricalFixtureSession,
     open_contract_scenario,
@@ -52,7 +52,7 @@ from app.ingestor.pipeline.contracts.services import (
     HistoricalContractService,
     ProfileFetcher,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
+from app.ingestor.pipeline.contracts.tests.fakes import (
     ActiveSessionProbe,
     FailedControlConnection,
     FailedTrackingScenario,
@@ -62,12 +62,12 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
     ProfileSessionProbe,
     reject_resource_access,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.ingestor.pipeline.tracking.repository import (
     close_run_resources,
     open_ingestion_run,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
+from app.ingestor.pipeline.contracts.tests.fakes import (
     ProfileOptionScenario,
     ReconciliationScenario,
 )

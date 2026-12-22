@@ -1,12 +1,12 @@
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import (
+from app.ingestor.pipeline.contracts.tests.fixtures import (
     read_contract_fixture,
 )
 import json
 from pathlib import Path
 from dataclasses import replace
 from unittest.mock import patch
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
-from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
+from app.ingestor.sources.capspace.tests.transport import (
     CandidateCursor,
     ProfileScenario,
     ScriptedProfileSession,
@@ -25,10 +25,10 @@ from app.ingestor.pipeline.contracts.options import (
     HistoricalContractOptions,
 )
 from app.ingestor.pipeline.contracts.schemas import documents
-from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
+from app.ingestor.pipeline.contracts.tests.fakes import (
     EmptyContractRepository,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
+from app.ingestor.sources.capspace.tests.transport import (
     capwages_html,
     IdentityScenario,
     RequestScenario,

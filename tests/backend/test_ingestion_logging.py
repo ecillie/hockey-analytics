@@ -57,11 +57,11 @@ from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
 )
 from app.ingestor.pipeline.contracts.services import ProfileFetcher
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import (
+from app.ingestor.pipeline.contracts.tests.fixtures import (
     SavedResponse,
     read_contract_fixture,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
+from app.ingestor.sources.capspace.tests.transport import (
     ScriptedProfileSession,
     SleepRecorder,
 )

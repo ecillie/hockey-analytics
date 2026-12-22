@@ -13,7 +13,7 @@ from app.ingestor.pipeline.contracts.options import (
     HistoricalContractOptions,
 )
 from app.ingestor.pipeline.contracts.repository import ContractRepository
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.ingestor.pipeline.contracts.services import ProfileFetcher
 
 

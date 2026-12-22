@@ -31,7 +31,7 @@ from app.ScriptingFiles.FullDataScript.contracts.schemas.active import (
 from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_capspace_page,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import (
+from app.ingestor.pipeline.contracts.tests.fixtures import (
     SavedResponse,
     SavedSession,
     read_contract_fixture,
@@ -42,7 +42,7 @@ from app.ingestor.pipeline.contracts.util import (
     parse_signing_date,
 )
 from hypothesis import given
-from app.ScriptingFiles.FullDataScript.contracts.tests.strategies import (
+from app.ingestor.pipeline.contracts.tests.strategies import (
     currency_amounts,
     currency_examples,
     season_examples,
