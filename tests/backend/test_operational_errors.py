@@ -18,7 +18,7 @@ from app.util.tests.resources import (
     TeamStintQueryScenario,
     TeamStintQueryProbe,
 )
-from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
+from app.ingestor.derived.team_stints.repository import TeamStintQuery
 from backend.database import backfill_team_stints, container_smoke, migration_smoke
 
 

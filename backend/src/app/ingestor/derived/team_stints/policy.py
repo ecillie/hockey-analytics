@@ -1,7 +1,7 @@
 """Ordered optional season bounds for team-stint reconstruction."""
 
 from dataclasses import dataclass
-from app.ScriptingFiles.FullDataScript.team_stints.errors import SeasonRangeError
+from app.ingestor.derived.team_stints.errors import SeasonRangeError
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
