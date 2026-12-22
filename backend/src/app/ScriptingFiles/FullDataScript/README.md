@@ -32,8 +32,8 @@ DATABASE_URL=postgresql://localhost/hockey_analytics_dev \
 
 ## Layout
 
-`ingestion.py` is the composition entrypoint. Source work lives in
-`app/ingestor/`:
+`ingestion.py` is the composition entrypoint. The shared pipeline and the NHL
+and MoneyPuck sources live in `app/ingestor/`:
 
 | Concern | Location |
 | --- | --- |
