@@ -7,7 +7,7 @@ from app.database import open_database_cursor
 from typing import Protocol, runtime_checkable
 from psycopg2.extensions import connection as PgConnection
 
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     StoredRoster,
     RosterStatus,
     StoredPlayer,

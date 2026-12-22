@@ -2,21 +2,21 @@
 
 from dataclasses import dataclass, field
 
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     AhlFeedOptions,
     ExternalRosterPlayer,
     FetchResult,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.errors import FeedFetchError
-from app.ScriptingFiles.FullDataScript.roster_status.http_json_client import (
+from app.ingestor.derived.roster_status.errors import FeedFetchError
+from app.ingestor.derived.roster_status.http_json_client import (
     JsonClient,
     fetch_validated,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.schemas import (
+from app.ingestor.derived.roster_status.schemas import (
     AhlBootstrap,
     AhlRoster,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.util import (
+from app.ingestor.derived.roster_status.util import (
     parse_ahl_roster,
     index_ahl_players,
 )

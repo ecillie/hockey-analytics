@@ -8,7 +8,7 @@ from typing import BinaryIO
 
 import pytest
 
-from app.ScriptingFiles.FullDataScript.fetch_data import (
+from app.ingestor.fetch_data import (
     BlobNameError,
     EmptyBlobContainerError,
     fetch_data,

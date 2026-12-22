@@ -8,10 +8,10 @@ from functools import partial
 
 from app.database import init_db
 from app.ingestor.ingestion import run_all
-from app.ScriptingFiles.FullDataScript.populate_roster_status import (
+from app.ingestor.derived.roster_status.populate_roster_status import (
     sync_roster_status,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.errors import (
+from app.ingestor.derived.roster_status.errors import (
     IncompleteRosterFeedError,
 )
 from app.util.cli import ExitCode, run_command

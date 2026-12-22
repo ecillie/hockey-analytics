@@ -44,7 +44,7 @@ migration. The API serves at `http://localhost:8000`, with interactive docs at
 | Test, lint, and agent commands | [AGENTS.md](AGENTS.md) |
 | API setup, configuration, contract, and logging | [backend/README.md](backend/README.md) |
 | Database schema and migration rules | [backend/database/README.md](backend/database/README.md) |
-| Data ingestion | [FullDataScript README](backend/src/app/ScriptingFiles/FullDataScript/README.md) |
+| Data ingestion | [Ingestor README](backend/src/app/ingestor/README.md) |
 | Azure infrastructure and deployment | [infra/README.md](infra/README.md) |
 | Branch promotion and releases | [docs/ci-promotion.md](docs/ci-promotion.md) |
 | ML features, training, and evaluation | [ml/README.md](ml/README.md) |

@@ -12,9 +12,9 @@ from urllib.error import HTTPError, URLError
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from app.ScriptingFiles.FullDataScript.roster_status.domain import HttpOptions
+from app.ingestor.derived.roster_status.domain import HttpOptions
 from app.util.cleanup import complete_cleanup
-from app.ScriptingFiles.FullDataScript.roster_status.errors import (
+from app.ingestor.derived.roster_status.errors import (
     InvalidJsonResponseError,
     FeedFetchError,
 )

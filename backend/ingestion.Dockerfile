@@ -10,4 +10,4 @@ COPY src ./src
 RUN useradd --create-home --uid 10001 tradevalue && chown -R tradevalue:tradevalue /app
 USER tradevalue
 # Downloads the season CSVs from TRADEVALUE_DATA_BLOB_URL, then runs ingestion against them.
-CMD ["sh", "-c", "set -e; data_dir=$(mktemp -d); python -m app.ScriptingFiles.FullDataScript.fetch_data --destination \"$data_dir\"; TRADEVALUE_DATA_DIR=\"$data_dir\" exec python -m app.ScriptingFiles.FullDataScript.run_all"]
+CMD ["sh", "-c", "set -e; data_dir=$(mktemp -d); python -m app.ingestor.fetch_data --destination \"$data_dir\"; TRADEVALUE_DATA_DIR=\"$data_dir\" exec python -m app.ingestor.run_all"]

@@ -4,7 +4,6 @@ from app.util.tests.entrypoints import (
     ROOT,
     BACKEND,
     APP,
-    FULL_DATA_SCRIPT,
     INGESTOR,
     SUPPORTED_CLI_MODULES,
     find_supported_python_files,
@@ -72,14 +71,13 @@ def test_supported_tree_does_not_reference_removed_orm_or_save_scripts():
             failures.append(f"{source.relative_to(ROOT)}: {', '.join(forbidden)}")
 
     assert failures == []
-    assert list(FULL_DATA_SCRIPT.glob("save_*.py")) == []
+    assert list(INGESTOR.rglob("save_*.py")) == []
 
 
 def test_supported_cli_manifest_matches_executable_modules():
     executable_modules = {
         ".".join(path.relative_to(BACKEND.joinpath("src")).with_suffix("").parts)
-        for root in (FULL_DATA_SCRIPT, INGESTOR)
-        for path in root.rglob("*.py")
+        for path in INGESTOR.rglob("*.py")
         if has_main_guard(path)
     }
     assert executable_modules == SUPPORTED_CLI_MODULES

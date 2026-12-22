@@ -163,7 +163,7 @@ existing statuses that depend on the missing evidence and exit with code `2`.
 From `backend/`:
 
 ```bash
-uv run python -m app.ScriptingFiles.FullDataScript.populate_roster_status
+uv run python -m app.ingestor.derived.roster_status.populate_roster_status
 ```
 
 `AHL_SEASON_ID` overrides the AHL feed's automatic season selection.
