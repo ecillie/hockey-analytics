@@ -7,25 +7,25 @@ from dataclasses import replace
 from decimal import ROUND_HALF_UP
 from itertools import takewhile
 
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ContractSeason,
     ParsedContract,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     CapSpaceParseError,
     ContractDocumentError,
     DocumentFailure,
     ProfileIdentityError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.documents import PageSnapshots
-from app.ScriptingFiles.FullDataScript.contracts.schemas import (
+from app.ingestor.pipeline.contracts.schemas.documents import PageSnapshots
+from app.ingestor.pipeline.contracts.schemas import (
     SourceDocument,
     parse_source_document,
     tag_attribute,
     tag_text,
     validate_page,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import (
+from app.ingestor.pipeline.contracts.util import (
     clean_text,
     parse_contract_type,
     parse_signing_date,

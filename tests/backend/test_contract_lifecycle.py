@@ -9,50 +9,50 @@ import pytest
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.util.tests.fakes import StageOutcome
 from app.util.tests.resources import ResourceFailureScenario, ResourceProbe
-from app.ScriptingFiles.FullDataScript.contracts.tests import (
+from app.ingestor.pipeline.contracts.tests import (
     postgres as contract_postgres,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
+from app.ingestor.pipeline.contracts.tests.postgres import (
     ContractDatabaseScenario,
     HistoricalFixtureSession,
     open_contract_scenario,
 )
 from app.ingestor import ingestion
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.sources.capspace import capspace
 from app.ingestor.pipeline.tracking import ingestion_tracking
-from app.ScriptingFiles.FullDataScript.contracts import repository as persistence
-from app.ScriptingFiles.FullDataScript.contracts import services as contract_services
-from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
+from app.ingestor.pipeline.contracts import repository as persistence
+from app.ingestor.pipeline.contracts import services as contract_services
+from app.ingestor.sources.capwages.repository.active import (
     open_active_repository,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services.active import (
+from app.ingestor.sources.capwages.services.active import (
     ActiveContractService,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import Candidate, StoredContract
-from app.ScriptingFiles.FullDataScript.contracts.errors import ReconciliationFailure
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.domain import Candidate, StoredContract
+from app.ingestor.pipeline.contracts.errors import ReconciliationFailure
+from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
     SynchronizedProfileSession,
     calculate_retry_delay,
 )
-from app.ScriptingFiles.FullDataScript.contracts.options import (
+from app.ingestor.pipeline.contracts.options import (
     ActiveContractOptions,
     ContractOptionError,
     HistoricalContractOptions,
     HistoricalContractLimits,
     ProfileHttpOptions,
 )
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.policy import (
     ContractReconciliationPolicy,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_capspace_page,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services import (
+from app.ingestor.pipeline.contracts.services import (
     HistoricalContractService,
     ProfileFetcher,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
+from app.ingestor.pipeline.contracts.tests.fakes import (
     ActiveSessionProbe,
     FailedControlConnection,
     FailedTrackingScenario,
@@ -62,12 +62,12 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
     ProfileSessionProbe,
     reject_resource_access,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.ingestor.pipeline.tracking.repository import (
     close_run_resources,
     open_ingestion_run,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
+from app.ingestor.pipeline.contracts.tests.fakes import (
     ProfileOptionScenario,
     ReconciliationScenario,
 )

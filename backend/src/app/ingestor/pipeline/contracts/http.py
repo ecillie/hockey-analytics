@@ -1,6 +1,6 @@
 """Compatibility imports for canonical contract repository.http owners."""
 
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.repository.http import (
     ProfileResponse as ProfileResponse,
     ProfileSession as ProfileSession,
     ActiveProfileResponse as ActiveProfileResponse,

@@ -21,7 +21,7 @@ from app.util.observability.domain import (
 )
 from app.util.observability.sinks import build_diagnostic_handler
 from app.ingestor import ingestion
-from app.ScriptingFiles.FullDataScript import capspace
+from app.ingestor.sources.capspace import capspace
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tests.responses import (
     SessionLifecycle,
@@ -51,17 +51,17 @@ from app.ingestor.pipeline.tests.fakes import (
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.errors import IngestionBatchError
 from app.ingestor.pipeline.tracking.tests.fakes import TrackingScenario
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.contracts.domain import Candidate
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.repository import http as profile_http
+from app.ingestor.pipeline.contracts.domain import Candidate
+from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services import ProfileFetcher
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import (
+from app.ingestor.pipeline.contracts.services import ProfileFetcher
+from app.ingestor.pipeline.contracts.tests.fixtures import (
     SavedResponse,
     read_contract_fixture,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
+from app.ingestor.sources.capspace.tests.transport import (
     ScriptedProfileSession,
     SleepRecorder,
 )

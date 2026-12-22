@@ -13,7 +13,7 @@ from typing import Protocol, runtime_checkable
 
 from app.database import open_database_transaction
 from app.util.observability.domain import DiagnosticContext
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     CandidateSelection,
     ContractSeason,
@@ -23,24 +23,24 @@ from app.ScriptingFiles.FullDataScript.contracts.domain import (
     ProfileStatus,
     StoredContract,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     MissingContractError,
     MissingContractSourceError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import HistoricalContractOptions
-from app.ScriptingFiles.FullDataScript.contracts.policy import find_option_violation
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.domain import HistoricalContractOptions
+from app.ingestor.pipeline.contracts.policy import find_option_violation
+from app.ingestor.pipeline.contracts.policy import (
     ContractReconciliationPolicy,
     are_contracts_compatible,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import group_source_records
+from app.ingestor.pipeline.contracts.util import group_source_records
 from app.ingestor.pipeline.repository import (
     ensure_seasons,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     normalize_contracts,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import clean_text as _clean_text
+from app.ingestor.pipeline.contracts.util import clean_text as _clean_text
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json, execute_values
 

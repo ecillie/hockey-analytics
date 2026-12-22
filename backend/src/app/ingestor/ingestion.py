@@ -28,26 +28,26 @@ from app.database import (
 )
 from app.database import open_database_cursor as open_database_cursor
 from app.util.environment import load_ingestion_settings
-from app.ScriptingFiles.FullDataScript import capspace
-from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
+from app.ingestor.sources.capspace import capspace
+from app.ingestor.sources.capwages.repository.active import (
     ContextualActiveRepositoryFactory,
     load_capwages_summary as load_capwages_summary,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services.active import (
+from app.ingestor.sources.capwages.services.active import (
     ActiveContractService,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.repository.http import (
     ActiveProfileSession,
     ActiveSessionFactory,
     BorrowedActiveSessionFactory,
     SynchronizedActiveSession,
     open_active_session,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import ActiveContractOptions
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.domain import ActiveContractOptions
+from app.ingestor.pipeline.contracts.policy import (
     find_active_option_violation,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import parse_money_cents
+from app.ingestor.pipeline.contracts.util import parse_money_cents
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import build_ingestion_context

@@ -141,9 +141,9 @@ recorded as the one owner-approved exception.
 | `.../FullDataScript/source_ingestion/{http,policy,domain,errors,schemas,util,repository}` | `src/app/ingestor/pipeline/` |
 | `.../source_ingestion/nhl/`, `.../source_ingestion/schedule/` | `src/app/ingestor/sources/nhl/` (schedule as a subpackage) |
 | `.../source_ingestion/moneypuck/` | `src/app/ingestor/sources/moneypuck/` |
-| `.../contracts/` (shared parts), `active_*` | `src/app/ingestor/pipeline/contracts/` |
+| `.../contracts/` (shared parts) | `src/app/ingestor/pipeline/contracts/` |
 | `.../contracts/` CapSpace parts, `.../capspace.py` | `src/app/ingestor/sources/capspace/` |
-| `.../contracts/` CapWages parts | `src/app/ingestor/sources/capwages/` |
+| `.../contracts/` CapWages parts, `active_*` | `src/app/ingestor/sources/capwages/` |
 | `.../tracking/`, `.../ingestion_tracking.py` | `src/app/ingestor/pipeline/tracking/` |
 | `.../roster_status/`, `.../populate_roster_status.py` | `src/app/ingestor/derived/roster_status/` |
 | `.../team_stints/` | `src/app/ingestor/derived/team_stints/` |

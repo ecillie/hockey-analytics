@@ -1,6 +1,6 @@
 """Compatibility imports for contract reporting helpers."""
 
-from app.ScriptingFiles.FullDataScript.contracts.util import (
+from app.ingestor.pipeline.contracts.util import (
     SourceProfileRecords as SourceProfileRecords,
     serialize_profile_result as serialize_profile_result,
     group_source_records as group_source_records,

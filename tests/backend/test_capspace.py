@@ -1,12 +1,12 @@
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import (
+from app.ingestor.pipeline.contracts.tests.fixtures import (
     read_contract_fixture,
 )
 import json
 from pathlib import Path
 from dataclasses import replace
 from unittest.mock import patch
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
-from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
+from app.ingestor.sources.capspace.tests.transport import (
     CandidateCursor,
     ProfileScenario,
     ScriptedProfileSession,
@@ -14,21 +14,21 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
 )
 import pytest
 import requests
-from app.ScriptingFiles.FullDataScript import capspace
-from app.ScriptingFiles.FullDataScript.contracts import domain as contract_domain
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.contracts import reporting as contract_reporting
-from app.ScriptingFiles.FullDataScript.contracts import (
+from app.ingestor.sources.capspace import capspace
+from app.ingestor.pipeline.contracts import domain as contract_domain
+from app.ingestor.pipeline.contracts.repository import http as profile_http
+from app.ingestor.pipeline.contracts import reporting as contract_reporting
+from app.ingestor.pipeline.contracts import (
     repository as contract_repository,
 )
-from app.ScriptingFiles.FullDataScript.contracts.options import (
+from app.ingestor.pipeline.contracts.options import (
     HistoricalContractOptions,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas import documents
-from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
+from app.ingestor.pipeline.contracts.schemas import documents
+from app.ingestor.pipeline.contracts.tests.fakes import (
     EmptyContractRepository,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
+from app.ingestor.sources.capspace.tests.transport import (
     capwages_html,
     IdentityScenario,
     RequestScenario,

@@ -13,13 +13,13 @@ from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ActiveContractSnapshot,
     ActivePlayer,
     ActiveSeasonWrite,
     ActiveContractWrite,
 )
-from app.ScriptingFiles.FullDataScript.contracts.policy import ActiveSeasonCapPolicy
+from app.ingestor.pipeline.contracts.policy import ActiveSeasonCapPolicy
 from app.ingestor.pipeline.domain import Player
 from app.ingestor.pipeline.repository import (
     ensure_seasons as _ensure_seasons,

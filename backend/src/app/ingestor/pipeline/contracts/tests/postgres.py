@@ -5,7 +5,7 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Lock
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from psycopg2.extensions import connection as PgConnection
 from sqlalchemy import text
 from app.util.config import DatabaseSettings

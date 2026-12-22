@@ -4,14 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from app.ScriptingFiles.FullDataScript.capspace import parse_capspace_page
-from app.ScriptingFiles.FullDataScript.contracts.schemas.serialization import (
+from app.ingestor.sources.capspace.capspace import parse_capspace_page
+from app.ingestor.pipeline.contracts.schemas.serialization import (
     serialize_contract,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.documents import (
+from app.ingestor.pipeline.contracts.schemas.documents import (
     parse_source_document,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.domain import (
     ParsedContract,
 )
 
