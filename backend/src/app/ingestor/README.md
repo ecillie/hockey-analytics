@@ -3,13 +3,18 @@
 Everything that pulls data in. Excluded from the API wheel.
 
 Status: partly populated. `pipeline/` (shared modules, repository package,
-test support and `tracking/`), `sources/nhl` (including `schedule/`),
-`sources/moneypuck` and `ingestion.py` (the composition root) are here.
-Contracts, derived data, the other sources and `run_all.py` still live in
-`app/ScriptingFiles/FullDataScript` until later issues (#271 and #272).
+test support, `contracts/` and `tracking/`), `sources/nhl` (including
+`schedule/`), `sources/moneypuck`, `sources/capspace`, `sources/capwages` and
+`ingestion.py` (the composition root) are here. The CapSpace and CapWages parts
+of `pipeline/contracts` stay together until #278 reshapes them. Derived data
+(`roster_status`, `team_stints`) and `run_all.py`, plus `fetch_data.py` and the
+roster and team-stint entrypoints, still live in
+`app/ScriptingFiles/FullDataScript` until #272.
 
 Test support follows the same layers. `pipeline/tests` holds the generic fakes
-and scenarios, `sources/nhl/tests` and `sources/moneypuck/tests` hold the
+and scenarios, `pipeline/contracts/tests` holds the contract fakes, fixtures and
+strategies, `sources/capspace/tests` holds the CapSpace transport helper,
+`sources/nhl/tests` and `sources/moneypuck/tests` hold the
 per-source fakes, `sources/tests` holds the scenarios, identities and fixtures
 that name a source, and `tests/` holds the `migrated_database` fixture for the
 composition root.
