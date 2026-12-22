@@ -20,7 +20,7 @@ from app.ingestor.pipeline.domain import (
     ScheduleSummary,
     WriteCounts,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.domain import (
     MoneyPuckSnapshot,
 )
 from app.ingestor.sources.nhl.domain import (

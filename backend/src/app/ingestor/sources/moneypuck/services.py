@@ -19,7 +19,7 @@ from app.ingestor.pipeline.repository.http import (
     SourceClient,
 )
 from app.ingestor.pipeline.domain import select_stat_layout
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.domain import (
     MoneyPuckOptions,
     MoneyPuckSnapshot,
 )

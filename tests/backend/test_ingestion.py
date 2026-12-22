@@ -44,10 +44,10 @@ from app.ingestor.pipeline.domain import PlayerKind
 from app.ingestor.pipeline.policy import (
     find_stat_violation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.repository import (
     PostgresMoneyPuckRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.sources.moneypuck.services import (
     MoneyPuckService,
 )
 from app.ingestor.pipeline.tests.fakes import (

@@ -6,7 +6,7 @@ from contextlib import AbstractContextManager
 import requests
 from sqlalchemy import Engine
 from app.ingestor.pipeline.domain import MoneyPuckSummary
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.domain import (
     MoneyPuckSnapshot,
 )
 from app.ingestor.sources.nhl.domain import (
@@ -23,7 +23,7 @@ from app.ingestor.pipeline.tests.fakes import (
     ManagedSession,
 )
 from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import FixedRosterFeed
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.repository import (
     PostgresMoneyPuckRepository,
 )
 from app.ingestor.sources.nhl.repository import (

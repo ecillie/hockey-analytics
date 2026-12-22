@@ -54,7 +54,7 @@ from app.ingestor.pipeline.repository.http import (
     SynchronizedSourceClient,
 )
 from app.ScriptingFiles.FullDataScript.ingestion import BorrowedSourceClientFactory
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.sources.moneypuck.services import (
     MoneyPuckService,
 )
 from app.ingestor.sources.nhl.domain import (
