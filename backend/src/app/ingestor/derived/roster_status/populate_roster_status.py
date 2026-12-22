@@ -1,7 +1,7 @@
 """Populate player roster statuses from the free NHL/AHL roster feeds.
 
 Usage from the repository root:
-    uv run python -m app.ScriptingFiles.FullDataScript.populate_roster_status
+    uv run python -m app.ingestor.derived.roster_status.populate_roster_status
 """
 
 import argparse

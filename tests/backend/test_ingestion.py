@@ -21,7 +21,7 @@ from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tracking.repository import count_summary_records
 from app.ingestor import ingestion
 from app.ingestor.sources.capspace import capspace
-from app.ScriptingFiles.FullDataScript import populate_roster_status
+from app.ingestor.derived.roster_status import populate_roster_status
 from app.ingestor.derived import team_stints
 from app.ingestor.pipeline.contracts.domain import ActivePlayer
 from app.ingestor.pipeline.contracts.errors import MoneyParseError

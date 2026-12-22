@@ -27,7 +27,7 @@ class TestInvalidLogLevel:
             pytest.param("backend.database.migration_smoke", ()),
             pytest.param("backend.database.backfill_team_stints", ()),
             pytest.param(
-                "app.ScriptingFiles.FullDataScript.populate_roster_status", ()
+                "app.ingestor.derived.roster_status.populate_roster_status", ()
             ),
             pytest.param("app.ingestor.sources.capspace.capspace", ()),
             pytest.param(

@@ -17,7 +17,7 @@ SUPPORTED_CLI_MODULES = frozenset(
     {
         "app.ingestor.sources.capspace.capspace",
         "app.ScriptingFiles.FullDataScript.fetch_data",
-        "app.ScriptingFiles.FullDataScript.populate_roster_status",
+        "app.ingestor.derived.roster_status.populate_roster_status",
         "app.ScriptingFiles.FullDataScript.run_all",
     }
 )

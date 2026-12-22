@@ -216,7 +216,7 @@ class TestOperationalFailureLogging:
             ("app.ScriptingFiles.FullDataScript.run_all", "run_all"), id="ingestion"
         ),
         pytest.param(
-            ("app.ScriptingFiles.FullDataScript.populate_roster_status", "init_db"),
+            ("app.ingestor.derived.roster_status.populate_roster_status", "init_db"),
             id="roster",
         ),
         pytest.param(
