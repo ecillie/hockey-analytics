@@ -83,14 +83,14 @@ from app.ingestor.sources.moneypuck.services import (
     MoneyPuckRepository,
     MoneyPuckService,
 )
-from app.ingestor.sources.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
     StatsJob,
 )
-from app.ingestor.sources.nhl.repository import (
+from app.ingestor.sources.nhl.stats.persist import (
     PostgresNhlStatsRepository,
 )
-from app.ingestor.sources.nhl.services import (
+from app.ingestor.sources.nhl.stats.client import (
     NhlStatsRepository,
     NhlStatsService,
     SourceClientFactory,

@@ -57,11 +57,11 @@ from app.ingestor.ingestion import BorrowedSourceClientFactory
 from app.ingestor.sources.moneypuck.services import (
     MoneyPuckService,
 )
-from app.ingestor.sources.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
     StatsJob,
 )
-from app.ingestor.sources.nhl.services import (
+from app.ingestor.sources.nhl.stats.client import (
     NhlStatsService,
     fetch_stats_pages,
 )

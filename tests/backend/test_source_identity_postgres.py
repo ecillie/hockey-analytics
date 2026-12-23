@@ -17,15 +17,15 @@ from app.ingestor.sources.moneypuck.repository import (
 from app.ingestor.sources.moneypuck.services import (
     normalize_row,
 )
-from app.ingestor.sources.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsSnapshot,
     StatsJob,
 )
-from app.ingestor.sources.nhl.repository import (
-    PostgresNhlStatsRepository,
-)
-from app.ingestor.sources.nhl.services import (
+from app.ingestor.sources.nhl.stats.parse import (
     normalize_stat_row,
+)
+from app.ingestor.sources.nhl.stats.persist import (
+    PostgresNhlStatsRepository,
 )
 from app.ingestor.pipeline.policy import (
     RowPolicy,
