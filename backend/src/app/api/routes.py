@@ -5,12 +5,28 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
-from app.api import schemas
 from app.api.domain import PlayerQuery, PlayerSort, SortOrder
 from app.api.errors.common import DatabaseUnavailable
 from app.api.errors.league import InvalidSearchQuery, InvalidSearchTypes
 from app.api.errors.players import InvalidComparisonIds, InvalidComparisonSelection
 from app.api.repository import SqlApiRepository
+from app.api.schemas.common import ErrorResponse
+from app.api.schemas.comparison import CompareResponse
+from app.api.schemas.contracts import Contract, TeamContractsResponse
+from app.api.schemas.health import HealthResponse
+from app.api.schemas.league import OverviewResponse, SearchResponse, SeasonInfo
+from app.api.schemas.players import (
+    HockeyValue,
+    HockeyValueHistoryPoint,
+    PaginatedPlayers,
+    PlayerIdentity,
+    PlayerStats,
+    PlayerSummary,
+    Position,
+    SeasonHistoryRow,
+    TeamRosterResponse,
+)
+from app.api.schemas.teams import RosterStatus, Team, TeamCap, TeamSummary
 from app.api.service import TradeValueService
 
 
@@ -40,32 +56,32 @@ def create_router() -> APIRouter:
     router = APIRouter(
         prefix="/api",
         responses={
-            400: {"model": schemas.ErrorResponse, "description": "Invalid request"},
-            404: {"model": schemas.ErrorResponse, "description": "Resource not found"},
-            500: {"model": schemas.ErrorResponse, "description": "Internal API error"},
+            400: {"model": ErrorResponse, "description": "Invalid request"},
+            404: {"model": ErrorResponse, "description": "Resource not found"},
+            500: {"model": ErrorResponse, "description": "Internal API error"},
             503: {
-                "model": schemas.ErrorResponse,
+                "model": ErrorResponse,
                 "description": "Database unavailable",
             },
         },
     )
 
-    @router.get("/health", response_model=schemas.HealthResponse)
+    @router.get("/health", response_model=HealthResponse)
     def health(service: Service):
         service.check_health()
         return {"status": "ok"}
 
-    @router.get("/seasons", response_model=schemas.SeasonInfo)
+    @router.get("/seasons", response_model=SeasonInfo)
     def seasons(service: Service):
         return service.seasons()
 
-    @router.get("/players", response_model=schemas.PaginatedPlayers)
+    @router.get("/players", response_model=PaginatedPlayers)
     def players(
         service: Service,
         season: OptionalSeason = None,
         team: TeamFilter = None,
-        position: schemas.Position | None = None,
-        rosterStatus: schemas.RosterStatus | None = None,
+        position: Position | None = None,
+        rosterStatus: RosterStatus | None = None,
         search: PlayerSearch = None,
         sort: PlayerSort = "hockeyValue",
         order: SortOrder = "desc",
@@ -87,7 +103,7 @@ def create_router() -> APIRouter:
             )
         )
 
-    @router.get("/players/compare", response_model=schemas.CompareResponse)
+    @router.get("/players/compare", response_model=CompareResponse)
     def compare_players(service: Service, ids: str, season: Season):
         try:
             player_ids = [
@@ -104,42 +120,40 @@ def create_router() -> APIRouter:
             raise InvalidComparisonSelection()
         return service.compare(player_ids, season)
 
-    @router.get("/players/{player_id}", response_model=schemas.PlayerIdentity)
+    @router.get("/players/{player_id}", response_model=PlayerIdentity)
     def player(service: Service, player_id: PlayerId):
         return service.player_identity(player_id)
 
-    @router.get("/players/{player_id}/stats", response_model=schemas.PlayerStats)
+    @router.get("/players/{player_id}/stats", response_model=PlayerStats)
     def player_stats(service: Service, player_id: PlayerId, season: Season):
         return service.player_stats(player_id, season)
 
-    @router.get(
-        "/players/{player_id}/seasons", response_model=list[schemas.SeasonHistoryRow]
-    )
+    @router.get("/players/{player_id}/seasons", response_model=list[SeasonHistoryRow])
     def player_seasons(service: Service, player_id: PlayerId):
         return service.player_seasons(player_id)
 
     @router.get(
         "/players/{player_id}/value/history",
-        response_model=list[schemas.HockeyValueHistoryPoint],
+        response_model=list[HockeyValueHistoryPoint],
     )
     def value_history(service: Service, player_id: PlayerId):
         return service.value_history(player_id)
 
-    @router.get("/players/{player_id}/value", response_model=schemas.HockeyValue)
+    @router.get("/players/{player_id}/value", response_model=HockeyValue)
     def hockey_value(
         service: Service, player_id: PlayerId, season: OptionalSeason = None
     ):
         return service.hockey_value(player_id, season)
 
-    @router.get("/players/{player_id}/contract", response_model=schemas.Contract | None)
+    @router.get("/players/{player_id}/contract", response_model=Contract | None)
     def contract(service: Service, player_id: PlayerId):
         return service.contract(player_id)
 
-    @router.get("/rankings/hockey-value", response_model=list[schemas.PlayerSummary])
+    @router.get("/rankings/hockey-value", response_model=list[PlayerSummary])
     def hockey_value_leaders(
         service: Service,
         season: Season,
-        position: schemas.Position | None = None,
+        position: Position | None = None,
         team: TeamFilter = None,
         limit: PageSize = 10,
     ):
@@ -147,34 +161,32 @@ def create_router() -> APIRouter:
             season, position.value if position else None, team, limit
         )
 
-    @router.get("/teams", response_model=list[schemas.TeamSummary])
+    @router.get("/teams", response_model=list[TeamSummary])
     def teams(service: Service):
         return service.teams()
 
-    @router.get("/teams/{team_id}", response_model=schemas.Team)
+    @router.get("/teams/{team_id}", response_model=Team)
     def team(service: Service, team_id: TeamId):
         return service.team(team_id)
 
-    @router.get("/teams/{team_id}/roster", response_model=schemas.TeamRosterResponse)
+    @router.get("/teams/{team_id}/roster", response_model=TeamRosterResponse)
     def roster(
         service: Service,
         team_id: TeamId,
         season: Season,
-        status: schemas.RosterStatus | None = None,
+        status: RosterStatus | None = None,
     ):
         return service.roster(team_id, season, status.value if status else None)
 
-    @router.get(
-        "/teams/{team_id}/contracts", response_model=schemas.TeamContractsResponse
-    )
+    @router.get("/teams/{team_id}/contracts", response_model=TeamContractsResponse)
     def team_contracts(service: Service, team_id: TeamId, season: Season):
         return service.team_contracts(team_id, season)
 
-    @router.get("/teams/{team_id}/cap", response_model=schemas.TeamCap)
+    @router.get("/teams/{team_id}/cap", response_model=TeamCap)
     def team_cap(service: Service, team_id: TeamId, season: Season):
         return service.team_cap(team_id, season)
 
-    @router.get("/search", response_model=schemas.SearchResponse)
+    @router.get("/search", response_model=SearchResponse)
     def search(
         service: Service,
         q: SearchQuery,
@@ -190,7 +202,7 @@ def create_router() -> APIRouter:
             raise InvalidSearchTypes()
         return service.search(q, requested, limit)
 
-    @router.get("/overview", response_model=schemas.OverviewResponse)
+    @router.get("/overview", response_model=OverviewResponse)
     def overview(service: Service, season: Season):
         return service.overview(season)
 
