@@ -4,7 +4,7 @@ ENV GIT_COMMIT_SHA=$GIT_COMMIT_SHA
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8000
 WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /usr/local/bin/uv
-COPY requirements.txt pyproject.toml ./
+COPY requirements/requirements.txt pyproject.toml ./
 COPY src ./src
 RUN uv pip install --system --no-cache -r requirements.txt && rm -rf src
 RUN useradd --create-home --uid 10001 tradevalue && chown -R tradevalue:tradevalue /app

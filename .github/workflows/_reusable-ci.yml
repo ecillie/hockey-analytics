@@ -46,7 +46,7 @@ jobs:
           for area in ml backend frontend; do
             selected=$shared
             if grep -q "^$area/" <<< "$files"; then selected=true; fi
-            if [[ "$area" == ml ]] && grep -qx 'backend/requirements-dev.txt' <<< "$files"; then selected=true; fi
+            if [[ "$area" == ml ]] && grep -qx 'backend/requirements/requirements-dev.txt' <<< "$files"; then selected=true; fi
             if [[ "$area" == ml ]] && grep -q '^backend/' <<< "$files"; then selected=true; fi
             echo "$area=$selected" >> "$GITHUB_OUTPUT"
           done
