@@ -19,7 +19,7 @@ from sqlalchemy import text
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.database import open_database_resources
 from sqlalchemy.orm import Session
-from app.api.repository import SqlApiRepository
+from app.queries.repository import SqlApiRepository
 
 
 @pytest.fixture

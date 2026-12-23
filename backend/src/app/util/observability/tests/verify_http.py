@@ -11,7 +11,9 @@ from uuid import uuid4
 
 import httpx
 from pydantic import StringConstraints, TypeAdapter
-from app.api.schemas import ErrorResponse, HealthResponse, SeasonInfo
+from app.api.schemas.common import ErrorResponse
+from app.api.schemas.health import HealthResponse
+from app.api.schemas.league import SeasonInfo
 
 from app.util.cli import ExitCode
 from app.util.environment import load_logging_settings
