@@ -40,10 +40,14 @@ from app.ingestor.sources.moneypuck.repository import (
 )
 from app.ingestor.sources.nhl.domain import (
     NhlStatsSnapshot,
-    NhlRosterSnapshot,
 )
 from app.ingestor.sources.nhl.repository import (
     PostgresNhlStatsRepository,
+)
+from app.ingestor.sources.nhl.rosters.rules import (
+    NhlRosterSnapshot,
+)
+from app.ingestor.sources.nhl.rosters.persist import (
     PostgresNhlRosterRepository,
 )
 from app.ingestor.sources.nhl.schedule.rules import (

@@ -60,12 +60,16 @@ from app.ingestor.sources.moneypuck.services import (
 from app.ingestor.sources.nhl.domain import (
     NhlStatsOptions,
     StatsJob,
-    NhlRosterOptions,
 )
 from app.ingestor.sources.nhl.services import (
     NhlStatsService,
-    NhlRosterService,
     fetch_stats_pages,
+)
+from app.ingestor.sources.nhl.rosters.rules import (
+    NhlRosterOptions,
+)
+from app.ingestor.sources.nhl.rosters.client import (
+    NhlRosterService,
 )
 from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleOptions,

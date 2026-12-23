@@ -84,17 +84,13 @@ from app.ingestor.sources.moneypuck.services import (
     MoneyPuckService,
 )
 from app.ingestor.sources.nhl.domain import (
-    NhlRosterOptions,
     NhlStatsOptions,
     StatsJob,
 )
 from app.ingestor.sources.nhl.repository import (
-    PostgresNhlRosterRepository,
     PostgresNhlStatsRepository,
 )
 from app.ingestor.sources.nhl.services import (
-    NhlRosterRepository,
-    NhlRosterService,
     NhlStatsRepository,
     NhlStatsService,
     SourceClientFactory,
@@ -105,6 +101,16 @@ from app.ingestor.pipeline.policy import (
     RowPolicy,
     find_stat_violation,
     validate_rows,
+)
+from app.ingestor.sources.nhl.rosters.rules import (
+    NhlRosterOptions,
+)
+from app.ingestor.sources.nhl.rosters.persist import (
+    PostgresNhlRosterRepository,
+)
+from app.ingestor.sources.nhl.rosters.client import (
+    NhlRosterRepository,
+    NhlRosterService,
 )
 from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleOptions,

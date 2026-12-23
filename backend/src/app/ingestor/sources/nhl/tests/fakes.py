@@ -10,6 +10,8 @@ from app.ingestor.pipeline.domain import (
 )
 from app.ingestor.sources.nhl.domain import (
     NhlStatsSnapshot,
+)
+from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterSnapshot,
 )
 from app.ingestor.sources.nhl.schedule.rules import (
