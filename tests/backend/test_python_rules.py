@@ -442,7 +442,6 @@ class TestSourceScope:
         for directory in (
             "backend/src",
             "backend/database",
-            "backend/migrations",
             "ml/src",
             "tests",
             "backend/.venv",

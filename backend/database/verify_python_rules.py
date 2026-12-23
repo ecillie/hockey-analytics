@@ -142,7 +142,6 @@ def find_source_paths(root: Path) -> tuple[Path, ...]:
     directories = (
         "backend/src",
         "backend/database",
-        "backend/migrations",
         "ml/src",
         "tests",
     )

@@ -61,7 +61,7 @@ jobs:
             while IFS= read -r file; do
               case "$file" in
                 .github/workflows/*|scripts/*|.python-version|.nvmrc|constraints.txt|pyproject.toml|uv.lock) selective=false ;;
-                conftest.py|*/conftest.py|*/fixtures/*|backend/migrations/*|backend/database/migrations/*) selective=false ;;
+                conftest.py|*/conftest.py|*/fixtures/*|backend/src/app/db/migrations/*|backend/database/migrations/*) selective=false ;;
                 backend/*.py|ml/*.py|tests/*.py) ;;
                 backend/*.md|ml/*.md|tests/*.md) ;;
                 backend/*|ml/*|tests/*) selective=false ;;
@@ -216,11 +216,11 @@ jobs:
           if [ "$SELECTIVE" = true ]; then
             env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run pytest --no-cov -m unit -q tests/backend --testmon-forceselect --testmon-nocollect
           else
-            env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run pytest -m unit -q tests/backend -o addopts="--strict-markers --cov=app --cov=backend --cov=backend/database --cov=backend/migrations --cov=backend/migrations/versions --cov-branch --cov-fail-under=0"
+            env -u DATABASE_URL -u DEV_DATABASE_URL -u TEST_DATABASE_URL ENV='' TRADEVALUE_ENV_FILE=/dev/null uv run pytest -m unit -q tests/backend -o addopts="--strict-markers --cov=app --cov=backend --cov=backend/database --cov-branch --cov-fail-under=0"
           fi
       - name: Run backend tests with coverage
         if: ${{ needs.changes.outputs.selective != 'true' }}
-        run: uv run pytest -q tests/backend -m "not unit" -o addopts="--strict-markers --cov-append --cov=app --cov=backend --cov=backend/database --cov=backend/migrations --cov=backend/migrations/versions --cov-branch --cov-report=term-missing --cov-report=html:coverage/python/html --cov-report=xml:coverage/python/coverage.xml --cov-report=lcov:coverage/python/lcov.info --cov-fail-under=58.80"
+        run: uv run pytest -q tests/backend -m "not unit" -o addopts="--strict-markers --cov-append --cov=app --cov=backend --cov=backend/database --cov-branch --cov-report=term-missing --cov-report=html:coverage/python/html --cov-report=xml:coverage/python/coverage.xml --cov-report=lcov:coverage/python/lcov.info --cov-fail-under=58.80"
       - name: Run affected backend tests
         if: ${{ needs.changes.outputs.selective == 'true' }}
         run: uv run pytest --no-cov -q tests/backend -m "not unit" --testmon-nocollect

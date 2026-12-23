@@ -35,7 +35,7 @@ from sqlalchemy.exc import ArgumentError, DBAPIError
 ROOT = Path(__file__).parents[2]
 ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
 SCRATCH_PREFIX = "tradevalue_test"
-# Must equal `revision` in backend/migrations/versions/20261220_0001_baseline.py.
+# Must equal `revision` in backend/src/app/db/migrations/versions/20261220_0001_baseline.py.
 BASELINE_REVISION = "20261220_0001"
 
 type Row = tuple[str, ...]

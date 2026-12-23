@@ -63,7 +63,13 @@ class TestDiffCatalogs:
 class TestBaselineRevision:
     def test_the_constant_matches_the_baseline_revision_module(self):
         module = ROOT.joinpath(
-            "backend", "migrations", "versions", f"{BASELINE_REVISION}_baseline.py"
+            "backend",
+            "src",
+            "app",
+            "db",
+            "migrations",
+            "versions",
+            f"{BASELINE_REVISION}_baseline.py",
         )
         match = re.search(r'^revision: str = "([^"]+)"', module.read_text(), re.M)
         assert match is not None

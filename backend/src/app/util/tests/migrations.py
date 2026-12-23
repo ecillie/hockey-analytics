@@ -103,5 +103,11 @@ def run_command(database_url: str, *arguments: str, success=True):
 
 ROOT = Path(__file__).parents[5]
 INITIAL_REVISION = ROOT.joinpath(
-    "backend", "migrations", "versions", "20260910_0001_initial_schema.py"
+    "backend",
+    "src",
+    "app",
+    "db",
+    "migrations",
+    "versions",
+    "20260910_0001_initial_schema.py",
 )
