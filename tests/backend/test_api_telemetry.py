@@ -11,7 +11,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 import pytest
 
-from app.api.routes import get_service
+from app.routes.dependencies import get_service
 from app.main import create_app
 from app.util.config import ConfigurationError
 from app.util.environment import load_telemetry_settings

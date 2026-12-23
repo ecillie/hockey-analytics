@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from fastapi import Request
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
-from app.api.routes import get_service
+from app.routes.dependencies import get_service
 from app.queries.repository import SqlApiRepository
 from app.api.service import TradeValueService
 from app.main import create_app

@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.types import ASGIApp
 
-from app.api.routes import create_router
+from app.routes.router import create_router
 from app.api.errors.common import ApiProblem
 from app.util.config import (
     ApiSettings,

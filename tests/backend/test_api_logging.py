@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 from starlette.routing import Route
 
-from app.api.routes import get_service
+from app.routes.dependencies import get_service
 from app.main import create_app
 from app.util.observability.domain import LogLevel
 from app.util.observability.formatting import SafeFormatter
