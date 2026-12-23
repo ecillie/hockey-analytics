@@ -106,13 +106,13 @@ from app.ingestor.pipeline.policy import (
     find_stat_violation,
     validate_rows,
 )
-from app.ingestor.sources.nhl.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleOptions,
 )
-from app.ingestor.sources.nhl.schedule.repository import (
+from app.ingestor.sources.nhl.schedule.persist import (
     PostgresScheduleRepository,
 )
-from app.ingestor.sources.nhl.schedule.services import (
+from app.ingestor.sources.nhl.schedule.client import (
     ScheduleRepository,
     ScheduleService,
 )

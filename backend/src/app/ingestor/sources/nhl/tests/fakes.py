@@ -12,7 +12,7 @@ from app.ingestor.sources.nhl.domain import (
     NhlStatsSnapshot,
     NhlRosterSnapshot,
 )
-from app.ingestor.sources.nhl.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleSnapshot,
 )
 

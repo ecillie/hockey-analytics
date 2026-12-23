@@ -67,11 +67,13 @@ from app.ingestor.sources.nhl.services import (
     NhlRosterService,
     fetch_stats_pages,
 )
-from app.ingestor.sources.nhl.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleOptions,
 )
-from app.ingestor.sources.nhl.schedule.services import (
+from app.ingestor.sources.nhl.schedule.client import (
     ScheduleService,
+)
+from app.ingestor.sources.nhl.schedule.parse import (
     parse_schedule_page,
 )
 from app.ingestor.pipeline.tests.fakes import (

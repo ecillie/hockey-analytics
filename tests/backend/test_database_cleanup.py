@@ -46,10 +46,10 @@ from app.ingestor.sources.nhl.repository import (
     PostgresNhlStatsRepository,
     PostgresNhlRosterRepository,
 )
-from app.ingestor.sources.nhl.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleSnapshot,
 )
-from app.ingestor.sources.nhl.schedule.repository import (
+from app.ingestor.sources.nhl.schedule.persist import (
     PostgresScheduleRepository,
 )
 
