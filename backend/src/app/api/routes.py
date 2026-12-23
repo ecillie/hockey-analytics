@@ -3,12 +3,24 @@
 from collections.abc import Generator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.api.domain import PlayerQuery, PlayerSort, SortOrder
 from app.api.errors.common import DatabaseUnavailable
 from app.api.errors.league import InvalidSearchQuery, InvalidSearchTypes
 from app.api.errors.players import InvalidComparisonIds, InvalidComparisonSelection
+from app.api.params.query import (
+    OptionalSeason,
+    PageNumber,
+    PageSize,
+    PlayerId,
+    PlayerSearch,
+    SearchLimit,
+    SearchQuery,
+    Season,
+    TeamFilter,
+    TeamId,
+)
 from app.api.repository import SqlApiRepository
 from app.api.schemas.common import ErrorResponse
 from app.api.schemas.comparison import CompareResponse
@@ -39,17 +51,6 @@ def get_service(request: Request) -> Generator[TradeValueService, None, None]:
 
 
 type Service = Annotated[TradeValueService, Depends(get_service)]
-type PlayerId = Annotated[int, Path(gt=0)]
-type TeamId = Annotated[int, Path(gt=0)]
-type Season = Annotated[int, Query(ge=1900, le=2200)]
-type OptionalSeason = Annotated[int | None, Query(ge=1900, le=2200)]
-
-type TeamFilter = Annotated[str | None, Query(min_length=2, max_length=4)]
-type PlayerSearch = Annotated[str | None, Query(max_length=120)]
-type PageNumber = Annotated[int, Query(ge=1)]
-type PageSize = Annotated[int, Query(ge=1, le=100)]
-type SearchQuery = Annotated[str, Query(min_length=2, max_length=120)]
-type SearchLimit = Annotated[int, Query(ge=1, le=20)]
 
 
 def create_router() -> APIRouter:

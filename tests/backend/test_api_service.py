@@ -7,11 +7,11 @@ import pytest
 
 from app.api.domain import GoalieRow, PlayerQuery
 from app.api.errors.common import ApiProblem
-from app.api.policy import calculate_buried_relief_cents, latest_started_season
+from app.api.params.policy import calculate_buried_relief_cents, latest_started_season
 from app.api.repository import ApiRepository
 from app.api.service import TradeValueService
 from app.api.tests.fakes import MemoryApiRepository, ServiceScenario
-from app.api.util import build_identity_data, build_summary_data
+from app.api.responses.util import build_identity_data, build_summary_data
 
 
 class TestSeasonPolicy:
