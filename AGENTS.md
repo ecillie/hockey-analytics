@@ -12,7 +12,7 @@ uv sync --locked --all-groups          # setup
 uv run ruff check                      # lint
 uv run ruff format --check             # format check
 uv run ty check                        # type check
-uv run python -m backend.database.verify_python_rules   # structural rules (CI)
+uv run python -m app.db.tooling.verify_python_rules   # structural rules (CI)
 bash scripts/export-requirements.sh --check              # requirements match lock (CI)
 bash scripts/verify-packages.sh                          # wheel contents (CI) (unverified: slow, CI only)
 uv run python backend/export_openapi.py --check          # OpenAPI export is current (CI)
@@ -85,7 +85,7 @@ checks both.
   Alembic command errors (`1` with `--raiseerr`).
 - Tests carry `unit` or `integration` markers (strict). A test using the
   disposable-database fixture without `integration` fails collection.
-- Do not edit applied Alembic revisions. Follow `backend/database/README.md`.
+- Do not edit applied Alembic revisions. Follow `backend/src/app/db/README.md`.
   The rebaseline (#267), which replaced the original revisions with one baseline,
   was the single owner-approved exception; the rule itself stays. New seasons
   arrive by a yearly data revision.
