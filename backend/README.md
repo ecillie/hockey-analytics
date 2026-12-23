@@ -32,7 +32,7 @@ with `DATABASE_UNAVAILABLE`. The API never creates or migrates tables on startup
 Use `ENV=dev`, `nonprod`, or `prod`. Dev accepts local `DB_*` components or a
 connection URL. Deployed environments use `DATABASE_URL` or the matching scoped
 URL (`NONPROD_DATABASE_URL` or `PROD_DATABASE_URL`); scoped URLs take precedence.
-See [database setup](database/README.md#initial-setup).
+See [database setup](src/app/db/tooling/README.md#initial-setup).
 
 Exported variables override dotenv values. Source installations default to
 `backend/.env`; `TRADEVALUE_ENV_FILE` selects another file. Deployed applications
@@ -243,7 +243,7 @@ season-ending assignments:
 
 ```bash
 DATABASE_URL=postgresql://... \
-  uv run python backend/database/backfill_team_stints.py --apply
+  uv run python backend/src/app/db/tooling/backfill_team_stints.py --apply
 ```
 
 The repair never overwrites an existing `player_team_stints` season.

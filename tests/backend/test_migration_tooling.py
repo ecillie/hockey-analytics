@@ -19,7 +19,7 @@ from sqlalchemy import create_engine, event, text
 from app.db import database
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import open_database_resources
-from backend.database import (
+from app.db.tooling import (
     migration_preflight,
     migration_smoke,
     verify_migrations,
@@ -55,7 +55,11 @@ class TestMigrationHistory:
         return subprocess.run(
             [
                 sys.executable,
-                str(ROOT.joinpath("backend", "database", "verify_migrations.py")),
+                str(
+                    ROOT.joinpath(
+                        "backend", "src", "app", "db", "tooling", "verify_migrations.py"
+                    )
+                ),
             ],
             cwd=ROOT,
             env=environment
@@ -389,13 +393,17 @@ class TestCompleteMigrationLifecycle:
 
     @pytest.fixture
     def unversioned_preflight(self, isolated_database, isolated_resources):
-        run_command(isolated_database, "backend/database/verify_migrations.py")
-        run_command(isolated_database, "backend/database/migration_preflight.py")
+        run_command(
+            isolated_database, "backend/src/app/db/tooling/verify_migrations.py"
+        )
+        run_command(
+            isolated_database, "backend/src/app/db/tooling/migration_preflight.py"
+        )
         with isolated_resources.engine.begin() as connection:
             connection.execute(text("CREATE TABLE players (id bigint PRIMARY KEY)"))
         unsafe = run_command(
             isolated_database,
-            "backend/database/migration_preflight.py",
+            "backend/src/app/db/tooling/migration_preflight.py",
             success=False,
         )
         with isolated_resources.engine.begin() as connection:
@@ -430,10 +438,10 @@ class TestCompleteMigrationLifecycle:
         run_command(database_url, *self.alembic, "upgrade", "head")
         current = run_command(database_url, *self.alembic, "current", "--check-heads")
         assert f"{BASELINE_REVISION} (head)" in current.stdout
-        run_command(database_url, "backend/database/migration_smoke.py")
+        run_command(database_url, "backend/src/app/db/tooling/migration_smoke.py")
 
         run_command(database_url, *self.alembic, "downgrade", "base")
-        run_command(database_url, "backend/database/migration_preflight.py")
+        run_command(database_url, "backend/src/app/db/tooling/migration_preflight.py")
         run_command(database_url, *self.alembic, "upgrade", "head")
 
         with isolated_resources.engine.connect() as connection:

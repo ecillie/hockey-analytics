@@ -61,7 +61,7 @@ jobs:
             while IFS= read -r file; do
               case "$file" in
                 .github/workflows/*|scripts/*|.python-version|.nvmrc|constraints.txt|pyproject.toml|uv.lock) selective=false ;;
-                conftest.py|*/conftest.py|*/fixtures/*|backend/src/app/db/migrations/*|backend/database/migrations/*) selective=false ;;
+                conftest.py|*/conftest.py|*/fixtures/*|backend/src/app/db/migrations/*|backend/src/app/db/tooling/migrations/*) selective=false ;;
                 backend/*.py|ml/*.py|tests/*.py) ;;
                 backend/*.md|ml/*.md|tests/*.md) ;;
                 backend/*|ml/*|tests/*) selective=false ;;
@@ -175,7 +175,7 @@ jobs:
           uv run ruff format --check
           uv run ty check
       - name: Verify Python structural rules
-        run: uv run python -m backend.database.verify_python_rules
+        run: uv run python -m app.db.tooling.verify_python_rules
       - name: Verify dependency exports
         run: bash scripts/export-requirements.sh --check
       - name: Verify isolated wheel installations
@@ -185,19 +185,19 @@ jobs:
       - name: Compile and import supported backend entrypoints
         run: uv run pytest --no-cov -q tests/backend/test_supported_entrypoints.py
       - name: Validate linear migration history
-        run: uv run python backend/database/verify_migrations.py
+        run: uv run python backend/src/app/db/tooling/verify_migrations.py
       - name: Generate reviewable migration SQL
         run: |
           mkdir -p coverage/migrations
           uv run python -m alembic -c backend/alembic.ini upgrade head --sql > coverage/migrations/upgrade.sql
       - name: Check database migration preconditions
-        run: uv run python backend/database/migration_preflight.py
+        run: uv run python backend/src/app/db/tooling/migration_preflight.py
       - name: Upgrade empty database to head
         run: uv run python -m alembic -c backend/alembic.ini upgrade head
       - name: Create scratch database for the catalog comparison
         run: psql -h localhost -U postgres -d postgres -c 'CREATE DATABASE tradevalue_test_scratch'
       - name: Verify migrated schema against the baseline
-        run: uv run python backend/database/catalog_diff.py --target-url "$DATABASE_URL" --scratch-url postgresql://postgres:postgres@localhost:5432/tradevalue_test_scratch
+        run: uv run python backend/src/app/db/tooling/catalog_diff.py --target-url "$DATABASE_URL" --scratch-url postgresql://postgres:postgres@localhost:5432/tradevalue_test_scratch
       - name: Verify repeated upgrade is a no-op
         run: |
           uv run python -m alembic -c backend/alembic.ini upgrade head
@@ -206,9 +206,9 @@ jobs:
         run: |
           uv run python -m alembic -c backend/alembic.ini downgrade base
           uv run python -m alembic -c backend/alembic.ini upgrade head
-          uv run python backend/database/catalog_diff.py --target-url "$DATABASE_URL" --scratch-url postgresql://postgres:postgres@localhost:5432/tradevalue_test_scratch
+          uv run python backend/src/app/db/tooling/catalog_diff.py --target-url "$DATABASE_URL" --scratch-url postgresql://postgres:postgres@localhost:5432/tradevalue_test_scratch
       - name: Smoke-test migrated API
-        run: uv run python backend/database/migration_smoke.py
+        run: uv run python backend/src/app/db/tooling/migration_smoke.py
       - name: Run deterministic ingestion and data-quality gate
         run: uv run pytest --no-cov -q tests/backend/test_ingestion.py
       - name: Run isolated Python unit tests
@@ -259,7 +259,7 @@ jobs:
             --env DATABASE_URL=postgresql://postgres:postgres@host.docker.internal:5432/tradevalue_test \
             --env CORS_ORIGINS=http://localhost:5173 \
             "$IMAGE_NAME"
-          uv run python backend/database/container_smoke.py
+          uv run python backend/src/app/db/tooling/container_smoke.py
       - name: Upload Python coverage reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

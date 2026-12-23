@@ -15,9 +15,9 @@ import pytest
 from app.util import environment
 from app.util.config import ConfigurationError
 from app.util.environment import resolve_database_url, resolve_migration_database_url
-from backend.database import catalog_diff, migration_preflight, stamp_baseline
-from backend.database.catalog_diff import Catalog
-from backend.database.migrations import services
+from app.db.tooling import catalog_diff, migration_preflight, stamp_baseline
+from app.db.tooling.catalog_diff import Catalog
+from app.db.tooling.migrations import services
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("isolate_command_logging")]
 

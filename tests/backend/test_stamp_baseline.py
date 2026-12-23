@@ -7,8 +7,8 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from app.util.tests.migrations import run_command
-from backend.database import catalog_diff, stamp_baseline
-from backend.database.catalog_diff import BASELINE_REVISION, Catalog
+from app.db.tooling import catalog_diff, stamp_baseline
+from app.db.tooling.catalog_diff import BASELINE_REVISION, Catalog
 from tests.backend.test_catalog_diff import (
     ALEMBIC,
     CATALOG_MUTATIONS,
@@ -20,7 +20,7 @@ from tests.backend.test_catalog_diff import (
 
 pytestmark = pytest.mark.usefixtures("isolate_command_logging")
 
-SCRIPT = "backend/database/stamp_baseline.py"
+SCRIPT = "backend/src/app/db/tooling/stamp_baseline.py"
 
 
 @pytest.mark.unit

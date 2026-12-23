@@ -10,8 +10,8 @@ rebaseline; the old schema SQL survives only as a test fixture in
 independent: join them by player and season, and never require a contract row
 for statistics ingestion.
 
-Setup, commands, and environment: see [AGENTS.md](../../AGENTS.md). Backend
-behavior: [backend/README.md](../README.md). Deployment: [infra/README.md](../../infra/README.md).
+Setup, commands, and environment: see [AGENTS.md](../../../../../AGENTS.md). Backend
+behavior: [backend/README.md](../../../../README.md). Deployment: [infra/README.md](../../../../../infra/README.md).
 
 ## Conventions
 
@@ -47,7 +47,7 @@ Workflow from the repository root:
 
 ```bash
 uv run python -m alembic -c backend/alembic.ini revision -m "describe the change"
-uv run python backend/database/verify_migrations.py
+uv run python backend/src/app/db/tooling/verify_migrations.py
 uv run python -m alembic -c backend/alembic.ini upgrade head
 uv run python -m alembic -c backend/alembic.ini downgrade -1
 uv run python -m alembic -c backend/alembic.ini upgrade head
@@ -78,7 +78,7 @@ constraints and indexes, and `created_at` / `updated_at` of the seed rows. The
 owner checks grants and extensions by hand.
 
 ```bash
-uv run python backend/database/catalog_diff.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
+uv run python backend/src/app/db/tooling/catalog_diff.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
 ```
 
 Flags (`catalog_diff.py` and `stamp_baseline.py` share the first three):
@@ -127,19 +127,19 @@ sync never ran reports a difference. Add the row, then run the steps again.
 1. Diff. Stop on any difference and reconcile the drift first.
 
    ```bash
-   uv run python backend/database/catalog_diff.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
+   uv run python backend/src/app/db/tooling/catalog_diff.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
    ```
 
 2. Dry run of the stamp.
 
    ```bash
-   uv run python backend/database/stamp_baseline.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL" --dry-run
+   uv run python backend/src/app/db/tooling/stamp_baseline.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL" --dry-run
    ```
 
 3. Stamp.
 
    ```bash
-   uv run python backend/database/stamp_baseline.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
+   uv run python backend/src/app/db/tooling/stamp_baseline.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
    ```
 
 4. Confirm. The output must show `20261220_0001 (head)`.

@@ -1,7 +1,7 @@
 """Alembic-owned bootstrap; success returns control to the framework."""
 
 from app.util.cli import ExitCode
-from backend.database.migrations.services import main
+from app.db.tooling.migrations.services import main
 
 
 if (exit_code := main()) != ExitCode.SUCCESS:

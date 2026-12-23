@@ -30,7 +30,7 @@ from app.util.observability.services import (
 from sqlalchemy import create_engine, text
 
 try:
-    from backend.database.catalog_diff import (
+    from app.db.tooling.catalog_diff import (
         ALEMBIC_CONFIG,
         BASELINE_REVISION,
         ROOT,

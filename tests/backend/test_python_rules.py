@@ -7,7 +7,7 @@ import subprocess
 import pytest
 
 from app.util.tests.python_rules import SyntaxCase
-from backend.database.verify_python_rules import (
+from app.db.tooling.verify_python_rules import (
     Rule,
     SourceScopeError,
     find_source_paths,
@@ -441,7 +441,6 @@ class TestSourceScope:
     def root(self, tmp_path):
         for directory in (
             "backend/src",
-            "backend/database",
             "ml/src",
             "tests",
             "backend/.venv",
