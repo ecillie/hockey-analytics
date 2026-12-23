@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_resources
+from app.db.database import open_database_resources
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

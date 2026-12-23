@@ -43,7 +43,7 @@ migration. The API serves at `http://localhost:8000`, with interactive docs at
 | --- | --- |
 | Test, lint, and agent commands | [AGENTS.md](AGENTS.md) |
 | API setup, configuration, contract, and logging | [backend/README.md](backend/README.md) |
-| Database schema and migration rules | [backend/database/README.md](backend/database/README.md) |
+| Database schema and migration rules | [backend/src/app/db/README.md](backend/src/app/db/README.md) |
 | Data ingestion | [Ingestor README](backend/src/app/ingestor/README.md) |
 | Azure infrastructure and deployment | [infra/README.md](infra/README.md) |
 | Branch promotion and releases | [docs/ci-promotion.md](docs/ci-promotion.md) |
@@ -57,7 +57,7 @@ Feature branches start from current `origin/Dev` and every feature PR targets
 | Location | Purpose |
 | --- | --- |
 | `backend/src/app/` | API, ingestion, and shared Python code |
-| `backend/database/`, `backend/migrations/` | Frozen initial schema, database tools, and migrations |
+| `backend/src/app/db/` | Database engine, models, migrations, and tooling |
 | `backend/data/` | Historical source CSVs |
 | `frontend/src/` | React app and API client |
 | `ml/src/ml/` | Features, training, and evaluation |

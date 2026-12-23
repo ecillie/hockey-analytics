@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 import app.main
 import app.util.config
-from app.database import DatabaseResources
+from app.db.database import DatabaseResources
 from app.main import create_app, create_runtime_app
 from app.util.config import AppEnvironment, ConfigurationError, DatabaseSettings
 from app.util.environment import load_database_settings

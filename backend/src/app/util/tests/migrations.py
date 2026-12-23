@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import make_url
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_resources
+from app.db.database import open_database_resources
 from app.util.cleanup import complete_cleanup
 
 
@@ -103,5 +103,11 @@ def run_command(database_url: str, *arguments: str, success=True):
 
 ROOT = Path(__file__).parents[5]
 INITIAL_REVISION = ROOT.joinpath(
-    "backend", "migrations", "versions", "20260910_0001_initial_schema.py"
+    "backend",
+    "src",
+    "app",
+    "db",
+    "migrations",
+    "versions",
+    "20260910_0001_initial_schema.py",
 )

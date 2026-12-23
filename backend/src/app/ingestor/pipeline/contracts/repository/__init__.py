@@ -6,12 +6,12 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from app.database import open_database_cursor
+from app.db.database import open_database_cursor
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 
-from app.database import open_database_transaction
+from app.db.database import open_database_transaction
 from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,

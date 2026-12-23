@@ -27,7 +27,7 @@ from ml.pipelines import (
 )
 from ml.training import train_skater_value
 from backend import export_openapi
-from backend.database import (
+from app.db.tooling import (
     backfill_team_stints,
     catalog_diff,
     container_smoke,
@@ -139,7 +139,7 @@ class TestCommandBoundaries:
     @classmethod
     def start_help(cls, pool, module):
         invocation = ["-m", module.__name__]
-        if module.__name__.startswith("backend."):
+        if module.__name__.startswith(("backend.", "app.db.tooling.")):
             invocation = [module.__file__]
         return pool.submit(
             subprocess.run,

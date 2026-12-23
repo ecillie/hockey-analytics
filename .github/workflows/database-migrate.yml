@@ -70,15 +70,15 @@ jobs:
       - name: Install migration dependencies
         run: uv sync --locked --no-default-groups --group migration
       - name: Validate linear migration history
-        run: uv run --no-default-groups --group migration python backend/database/verify_migrations.py
+        run: uv run --no-default-groups --group migration python backend/src/app/db/tooling/verify_migrations.py
       - name: Check database migration preconditions
-        run: uv run --no-default-groups --group migration python backend/database/migration_preflight.py
+        run: uv run --no-default-groups --group migration python backend/src/app/db/tooling/migration_preflight.py
       - name: Record current revision
         run: uv run --no-default-groups --group migration python -m alembic -c backend/alembic.ini current
       - name: Apply migrations
         run: uv run --no-default-groups --group migration python -m alembic -c backend/alembic.ini upgrade head
       - name: Smoke-test migrated API
-        run: uv run --no-default-groups --group migration python backend/database/migration_smoke.py
+        run: uv run --no-default-groups --group migration python backend/src/app/db/tooling/migration_smoke.py
       - name: Write migration summary
         if: ${{ always() }}
         run: |

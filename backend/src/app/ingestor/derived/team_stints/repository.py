@@ -1,7 +1,7 @@
 """Set-based reconstruction of canonical season-ending team assignments."""
 
 from psycopg2.extensions import connection as PgConnection
-from app.database import open_database_cursor
+from app.db.database import open_database_cursor
 from typing import Protocol, runtime_checkable
 from app.ingestor.derived.team_stints.policy import SeasonRangePolicy
 

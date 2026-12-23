@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from starlette.types import ASGIApp, Message
 
 from app.util.config import DatabaseSettings
-from app.database import DatabaseResources
+from app.db.database import DatabaseResources
 from app.util.tests.resources import ResourceProbe
 from app.util.observability.tests.requests import CapturedRecords
 

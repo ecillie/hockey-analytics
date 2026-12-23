@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from backend.database.verify_python_rules import Rule
+from app.db.tooling.verify_python_rules import Rule
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

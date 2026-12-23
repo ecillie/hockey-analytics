@@ -17,7 +17,7 @@ from app.queries.repository import SqlApiRepository
 from app.api.service import TradeValueService
 from app.main import create_app
 from app.util.cleanup import complete_cleanup
-from app.database import (
+from app.db.database import (
     DatabaseResources,
     open_database_cursor,
     open_database_transaction,

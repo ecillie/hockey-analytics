@@ -6,7 +6,7 @@ import logging
 
 import pytest
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_cursor
+from app.db.database import open_database_cursor
 from app.ingestor.sources.capspace import capspace
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.util.observability.domain import InvocationContext

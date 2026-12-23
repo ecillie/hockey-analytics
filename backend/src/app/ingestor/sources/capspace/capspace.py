@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 from functools import partial
 
-from app.database import init_db
+from app.db.database import init_db
 from app.ingestor.pipeline.contracts.domain import (
     Candidate as Candidate,
 )

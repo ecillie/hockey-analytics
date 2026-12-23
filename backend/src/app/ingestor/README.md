@@ -35,9 +35,9 @@ preview and then apply the idempotent repair:
 
 ```bash
 DATABASE_URL=postgresql://localhost/hockey_analytics_dev \
-  uv run python backend/database/backfill_team_stints.py
+  uv run python backend/src/app/db/tooling/backfill_team_stints.py
 DATABASE_URL=postgresql://localhost/hockey_analytics_dev \
-  uv run python backend/database/backfill_team_stints.py --apply
+  uv run python backend/src/app/db/tooling/backfill_team_stints.py --apply
 ```
 
 Test support follows the same layers. `pipeline/tests` holds the generic fakes

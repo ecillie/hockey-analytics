@@ -183,7 +183,7 @@ class TestOperationalFailureLogging:
             module_name, action = sys.argv[1:]
             command = importlib.import_module(module_name)
             setattr(command, action, FailingAction())
-            if module_name == 'backend.database.migration_smoke':
+            if module_name == 'app.db.tooling.migration_smoke':
                 command.load_database_settings = Mock()
             return command.main([])
         if __name__ == '__main__':
@@ -192,24 +192,22 @@ class TestOperationalFailureLogging:
 
     commands = (
         pytest.param(
-            ("backend.database.container_smoke", "execute_command"), id="container"
+            ("app.db.tooling.container_smoke", "execute_command"), id="container"
         ),
         pytest.param(
-            ("backend.database.verify_migrations", "execute_command"), id="history"
+            ("app.db.tooling.verify_migrations", "execute_command"), id="history"
         ),
         pytest.param(
-            ("backend.database.verify_python_rules", "inspect_repository"),
+            ("app.db.tooling.verify_python_rules", "inspect_repository"),
             id="rules",
         ),
         pytest.param(
-            ("backend.database.migration_preflight", "execute_command"),
+            ("app.db.tooling.migration_preflight", "execute_command"),
             id="preflight",
         ),
+        pytest.param(("app.db.tooling.migration_smoke", "execute_command"), id="smoke"),
         pytest.param(
-            ("backend.database.migration_smoke", "execute_command"), id="smoke"
-        ),
-        pytest.param(
-            ("backend.database.backfill_team_stints", "repair_team_stints"),
+            ("app.db.tooling.backfill_team_stints", "repair_team_stints"),
             id="repair",
         ),
         pytest.param(("app.ingestor.run_all", "run_all"), id="ingestion"),
@@ -374,7 +372,7 @@ class TestCatalogDiffFailureLogging(TestOperationalFailureLogging):
     commands = (
         pytest.param(
             (
-                "backend.database.catalog_diff",
+                "app.db.tooling.catalog_diff",
                 "build_scratch_catalog",
                 "--target-url",
                 "postgresql://u:p@localhost/target",
@@ -404,7 +402,7 @@ class TestStampBaselineFailureLogging(TestOperationalFailureLogging):
     commands = (
         pytest.param(
             (
-                "backend.database.stamp_baseline",
+                "app.db.tooling.stamp_baseline",
                 "build_scratch_catalog",
                 "--target-url",
                 "postgresql://u:p@localhost/target",

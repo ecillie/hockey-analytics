@@ -62,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path(__file__).resolve().parents[1].joinpath("alembic.ini"),
+        default=Path(__file__).resolve().parents[4].joinpath("alembic.ini"),
     )
     return parser
 

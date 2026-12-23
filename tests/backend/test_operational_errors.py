@@ -19,7 +19,7 @@ from app.util.tests.resources import (
     TeamStintQueryProbe,
 )
 from app.ingestor.derived.team_stints.repository import TeamStintQuery
-from backend.database import backfill_team_stints, container_smoke, migration_smoke
+from app.db.tooling import backfill_team_stints, container_smoke, migration_smoke
 
 
 class TestInjectedTeamStintQuery:

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Protocol, runtime_checkable
 
 from app.util.cleanup import complete_cleanup as close_run_resources
-from app.database import connect_database
+from app.db.database import connect_database
 from app.ingestor.pipeline.tracking.errors import (
     ConcurrentIngestionError,
     IngestionBatchError,

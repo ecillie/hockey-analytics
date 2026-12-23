@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from backend.database import catalog_diff, stamp_baseline
+from app.db.tooling import catalog_diff, stamp_baseline
 
 SCRATCH_URL = "postgresql://u:p@localhost/tradevalue_test_scratch"
 TARGET_URL = "postgresql://u:p@localhost/tradevalue_target"
@@ -18,14 +18,14 @@ class TestInvalidLogLevel:
     @pytest.mark.parametrize(
         ("module", "arguments"),
         (
-            pytest.param("backend.database.catalog_diff", DATABASE_ARGUMENTS),
-            pytest.param("backend.database.stamp_baseline", DATABASE_ARGUMENTS),
-            pytest.param("backend.database.migration_preflight", ()),
-            pytest.param("backend.database.verify_migrations", ()),
-            pytest.param("backend.database.container_smoke", ()),
-            pytest.param("backend.database.verify_python_rules", ()),
-            pytest.param("backend.database.migration_smoke", ()),
-            pytest.param("backend.database.backfill_team_stints", ()),
+            pytest.param("app.db.tooling.catalog_diff", DATABASE_ARGUMENTS),
+            pytest.param("app.db.tooling.stamp_baseline", DATABASE_ARGUMENTS),
+            pytest.param("app.db.tooling.migration_preflight", ()),
+            pytest.param("app.db.tooling.verify_migrations", ()),
+            pytest.param("app.db.tooling.container_smoke", ()),
+            pytest.param("app.db.tooling.verify_python_rules", ()),
+            pytest.param("app.db.tooling.migration_smoke", ()),
+            pytest.param("app.db.tooling.backfill_team_stints", ()),
             pytest.param(
                 "app.ingestor.derived.roster_status.populate_roster_status", ()
             ),
