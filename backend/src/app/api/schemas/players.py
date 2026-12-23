@@ -1,21 +1,11 @@
-"""Response schemas shared by every TradeValue endpoint."""
+"""Player schemas."""
 
 from datetime import date
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
-
-
-class ApiModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class RosterStatus(StrEnum):
-    ACTIVE = "ACTIVE"
-    MINORS = "MINORS"
-    LTIR = "LTIR"
-    UNKNOWN = "UNKNOWN"
+from app.api.schemas.common import ApiModel, Pagination
+from app.api.schemas.teams import RosterStatus, TeamSummary
 
 
 class Position(StrEnum):
@@ -25,19 +15,6 @@ class Position(StrEnum):
     D = "D"
     G = "G"
     F = "F"
-
-
-class TeamSummary(ApiModel):
-    id: int
-    nhlTeamId: int | None
-    abbreviation: str
-    name: str
-    city: str | None
-    active: bool
-
-
-class Team(TeamSummary):
-    rosterCounts: dict[RosterStatus, int]
 
 
 class PlayerIdentity(ApiModel):
@@ -149,41 +126,6 @@ class HockeyValueHistoryPoint(ApiModel):
     hockeyValue: float | None
 
 
-class ContractSeason(ApiModel):
-    season: int
-    owningTeam: TeamSummary | None
-    baseSalaryCents: int | None
-    signingBonusCents: int | None
-    performanceBonusCents: int | None
-    totalCashCents: int | None
-    capHitCents: int
-    capPercentage: float | None
-    isSlide: bool
-
-
-class Contract(ApiModel):
-    id: int
-    playerId: int
-    signingTeam: TeamSummary | None
-    signedOn: date | None
-    startSeason: int
-    endSeason: int
-    termYears: int
-    contractType: str | None
-    expiryStatus: Literal["RFA", "UFA"] | None
-    totalValueCents: int | None
-    averageValueCents: int | None
-    isEntryLevel: bool
-    seasons: list[ContractSeason]
-
-
-class Pagination(ApiModel):
-    page: int
-    pageSize: int
-    totalItems: int
-    totalPages: int
-
-
 class PaginatedPlayers(ApiModel):
     data: list[PlayerSummary]
     pagination: Pagination
@@ -194,90 +136,3 @@ class TeamRosterResponse(ApiModel):
     season: int
     status: RosterStatus | None
     players: list[PlayerSummary]
-
-
-class TeamContractRow(ApiModel):
-    player: PlayerIdentity
-    contract: Contract
-    season: ContractSeason
-
-
-class TeamContractsResponse(ApiModel):
-    team: TeamSummary
-    season: int
-    contracts: list[TeamContractRow]
-
-
-class TeamCap(ApiModel):
-    teamId: int
-    season: int
-    salaryCapCents: int | None
-    activeRosterCapCents: int
-    ltirCapCents: int
-    minorsCapCents: int
-    totalCommitmentsCents: int
-    capSpaceCents: int | None
-    calculationStatus: Literal["ESTIMATE", "AUTHORITATIVE"]
-
-
-class AvailableSeason(ApiModel):
-    startYear: int
-    endYear: int
-    label: str
-    salaryCapCents: int | None
-
-
-class SeasonInfo(ApiModel):
-    currentSeason: int
-    availableSeasons: list[AvailableSeason]
-
-
-class SearchResponse(ApiModel):
-    players: list[PlayerIdentity]
-    teams: list[TeamSummary]
-
-
-class LeagueOverview(ApiModel):
-    players: int
-    goals: int
-    gamesPlayed: int
-    averageHockeyValue: float | None
-
-
-class OverviewLeaders(ApiModel):
-    hockeyValue: list[PlayerSummary]
-    points: list[PlayerSummary]
-    goals: list[PlayerSummary]
-    gameScorePer60: list[PlayerSummary]
-
-
-class OverviewResponse(ApiModel):
-    season: int
-    league: LeagueOverview
-    leaders: OverviewLeaders
-
-
-class CompareRow(ApiModel):
-    player: PlayerIdentity
-    stats: PlayerStats
-    value: HockeyValue | None
-    contract: Contract | None
-
-
-class CompareResponse(ApiModel):
-    season: int
-    players: list[CompareRow]
-
-
-class HealthResponse(ApiModel):
-    status: Literal["ok"]
-
-
-class ErrorDetail(ApiModel):
-    code: str
-    message: str
-    details: dict[str, list[str]] | None = None
-
-
-class ErrorResponse(ApiModel):
-    error: ErrorDetail

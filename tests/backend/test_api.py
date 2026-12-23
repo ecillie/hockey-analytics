@@ -4,7 +4,7 @@ from dataclasses import replace
 from collections.abc import Generator
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
-from app.api.routes import get_service
+from app.routes.dependencies import get_service
 from app.main import create_app
 from app.api.tests.fakes import (
     HttpScenario,

@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm import Session
-from app.api.repository import SqlApiRepository
+from app.queries.repository import SqlApiRepository
 from app.util.config import (
     AppEnvironment,
     DatabaseSettings,
