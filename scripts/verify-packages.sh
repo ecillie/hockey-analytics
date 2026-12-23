@@ -17,7 +17,7 @@ grep -E '^app/util/observability/(domain|formatting|policy|services|sinks|teleme
 grep -E '^ml/resources/skater_value_model_metadata.json$' "$package_scratch/ml-files"
 uv venv --python 3.12 "$package_scratch/api-environment"
 uv venv --python 3.12 "$package_scratch/ml-environment"
-grep -v '^\.$' backend/requirements.txt > "$package_scratch/api-requirements.txt"
+grep -v '^\.$' backend/requirements/requirements.txt > "$package_scratch/api-requirements.txt"
 uv pip install --python "$package_scratch/api-environment/bin/python" -r "$package_scratch/api-requirements.txt" "$package_scratch"/wheels/tradevalue_backend-*.whl
 uv pip install --python "$package_scratch/ml-environment/bin/python" -r ml/requirements.txt "$package_scratch"/wheels/*.whl
 cd "$package_scratch"

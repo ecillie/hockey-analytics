@@ -253,7 +253,7 @@ The repair never overwrites an existing `player_team_stints` season.
 From the repository root:
 
 ```bash
-docker build -t tradevalue-api backend
+docker build -t tradevalue-api --file backend/docker/Dockerfile backend
 docker run --rm -p 8000:8000 --env-file backend/.env tradevalue-api
 ```
 
@@ -261,7 +261,7 @@ The image runs as a non-root user and excludes ingestion code and local source
 data. Its database must be reachable from inside the container. CI smoke-tests
 health, seasons, and teams against a disposable PostgreSQL service.
 
-Ingestion has its own image, `backend/ingestion.Dockerfile`, with the ingestion
+Ingestion has its own image, `backend/docker/ingestion.Dockerfile`, with the ingestion
 code and dependencies but no data. On Azure it downloads the season CSVs from
 the blob container in `TRADEVALUE_DATA_BLOB_URL` before running `run_all`
 (see the [infrastructure guide](../infra/README.md#ingestion-job)). Running

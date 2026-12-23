@@ -308,7 +308,8 @@ az staticwebapp show --name hockey-analytics-prod-swa --resource-group hockey-an
 `.github/workflows/api-deploy.yml` runs when `backend/` or the workflow changes
 on a `Release-x.y.z`, `Hotfix-x.y.z`, or `Prod` push, or when run manually.
 
-1. It builds `backend/Dockerfile` and `backend/ingestion.Dockerfile`, fails if
+1. It builds `backend/docker/Dockerfile` and
+   `backend/docker/ingestion.Dockerfile`, fails if
    either image contains a `.env` file, and pushes
    `ghcr.io/ecillie/hockey-analytics-api:<commit SHA>` and
    `ghcr.io/ecillie/hockey-analytics-ingestion:<commit SHA>`.
@@ -321,8 +322,8 @@ on a `Release-x.y.z`, `Hotfix-x.y.z`, or `Prod` push, or when run manually.
 The Container App's health probes also use `/api/health`. Terraform sets
 `CORS_ORIGINS` on the API to the environment's Static Web App default URL.
 
-The API image copies only `requirements.txt`, `pyproject.toml`, `src` (removed
-after install) and `database`, and the build fails on a `.env` file, so no
+The API image copies only `requirements/requirements.txt`, `pyproject.toml` and
+`src` (removed after install), and the build fails on a `.env` file, so no
 secret is baked into the public image. Secrets come from Key Vault at runtime.
 
 Deploys share a concurrency group with Terraform applies for the same
