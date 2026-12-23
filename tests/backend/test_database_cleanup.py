@@ -8,7 +8,7 @@ from itertools import product
 
 import pytest
 
-from app import database
+from app.db import database
 from app.util.tests import resources as test_resources
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.util.tests.resources import (

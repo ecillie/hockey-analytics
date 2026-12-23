@@ -12,7 +12,7 @@ from dataclasses import asdict
 from datetime import date
 from functools import partial
 
-from app.database import open_database_transaction, init_db
+from app.db.database import open_database_transaction, init_db
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.derived.roster_status.ahl_roster_service import (
     AhlRosterService,

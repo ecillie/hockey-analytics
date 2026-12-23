@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import make_url
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_resources
+from app.db.database import open_database_resources
 from app.util.cleanup import complete_cleanup
 
 

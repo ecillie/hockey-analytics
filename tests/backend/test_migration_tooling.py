@@ -16,9 +16,9 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, event, text
-from app import database
+from app.db import database
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_resources
+from app.db.database import open_database_resources
 from backend.database import (
     migration_preflight,
     migration_smoke,

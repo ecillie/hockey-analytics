@@ -1,7 +1,7 @@
 """Atomic, retain-missing schedule upserts."""
 
 from dataclasses import dataclass
-from app.database import open_database_cursor
+from app.db.database import open_database_cursor
 from app.ingestor.pipeline.domain import (
     ScheduleSummary,
     WriteCounts,

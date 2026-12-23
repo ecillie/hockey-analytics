@@ -5,7 +5,7 @@ from psycopg2 import sql
 import pytest
 import logging
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_cursor, open_database_transaction
+from app.db.database import open_database_cursor, open_database_transaction
 from app.util.observability.domain import InvocationContext
 from app.util.tests.resources import (
     TransactionScenario,

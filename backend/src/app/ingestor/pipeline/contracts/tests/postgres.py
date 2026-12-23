@@ -9,7 +9,7 @@ from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from psycopg2.extensions import connection as PgConnection
 from sqlalchemy import text
 from app.util.config import DatabaseSettings
-from app.database import connect_database, open_database_cursor
+from app.db.database import connect_database, open_database_cursor
 from app.util.cleanup import complete_cleanup
 
 

@@ -3,7 +3,7 @@
 from datetime import date
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from app.database import open_database_cursor
+from app.db.database import open_database_cursor
 from typing import Protocol, runtime_checkable
 from psycopg2.extensions import connection as PgConnection
 

@@ -3,7 +3,7 @@
 import pytest
 
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_cursor, open_database_transaction
+from app.db.database import open_database_cursor, open_database_transaction
 from app.ingestor.pipeline.domain import (
     PlayerKind,
     select_stat_layout,

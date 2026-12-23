@@ -6,7 +6,7 @@ import logging
 from collections.abc import Sequence
 from functools import partial
 
-from app.database import init_db
+from app.db.database import init_db
 from app.ingestor.ingestion import run_all
 from app.ingestor.derived.roster_status.populate_roster_status import (
     sync_roster_status,

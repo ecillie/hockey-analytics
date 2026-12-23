@@ -1,7 +1,7 @@
 """Atomic MoneyPuck identity and advanced-stat persistence."""
 
 from dataclasses import dataclass
-from app.database import open_database_cursor
+from app.db.database import open_database_cursor
 from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     Player,
