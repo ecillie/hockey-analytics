@@ -64,7 +64,7 @@ class TestLoggingBootstrap:
         import asyncio
         from sqlalchemy.orm import sessionmaker
         import app.main
-        from app.database import DatabaseResources
+        from app.db.database import DatabaseResources
         from app.util.cli import ExitCode
         from app.util.tests.resources import open_sqlite_engine
         from app.util.observability.tests.requests import parse_probe_number

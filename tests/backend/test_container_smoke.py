@@ -14,7 +14,7 @@ from app.util.tests.fakes import (
     StageOutcome,
 )
 from app.util.tests.resources import HttpErrorScenario
-from backend.database import container_smoke
+from app.db.tooling import container_smoke
 
 
 class TestOwnedHttpErrorResponses:

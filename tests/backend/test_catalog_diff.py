@@ -13,14 +13,14 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from app.util.tests.migrations import ROOT, run_command
-from backend.database import catalog_diff
-from backend.database.catalog_diff import BASELINE_REVISION, Catalog, diff_catalogs
+from app.db.tooling import catalog_diff
+from app.db.tooling.catalog_diff import BASELINE_REVISION, Catalog, diff_catalogs
 
 pytestmark = pytest.mark.usefixtures("isolate_command_logging")
 
 LEGACY_SCHEMA = ROOT.joinpath("tests", "backend", "fixtures", "legacy_schema")
 ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
-SCRIPT = "backend/database/catalog_diff.py"
+SCRIPT = "backend/src/app/db/tooling/catalog_diff.py"
 
 
 def build_catalog(**overrides: tuple[tuple[str, ...], ...]) -> Catalog:
@@ -63,7 +63,13 @@ class TestDiffCatalogs:
 class TestBaselineRevision:
     def test_the_constant_matches_the_baseline_revision_module(self):
         module = ROOT.joinpath(
-            "backend", "migrations", "versions", f"{BASELINE_REVISION}_baseline.py"
+            "backend",
+            "src",
+            "app",
+            "db",
+            "migrations",
+            "versions",
+            f"{BASELINE_REVISION}_baseline.py",
         )
         match = re.search(r'^revision: str = "([^"]+)"', module.read_text(), re.M)
         assert match is not None

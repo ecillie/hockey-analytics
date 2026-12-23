@@ -9,8 +9,8 @@ from alembic.runtime.migration import MigrationContext, MigrationInfo
 from alembic.util import CommandError
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.engine import Connection
-from backend.database.migrations.domain import MigrationOptions
-from backend.database.migrations.util import classify_migration_failure
+from app.db.tooling.migrations.domain import MigrationOptions
+from app.db.tooling.migrations.util import classify_migration_failure
 
 from app.db.models import Base
 from app.util.cli import ExitCode

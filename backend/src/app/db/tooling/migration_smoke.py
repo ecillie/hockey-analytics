@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from functools import partial
 
 from app.util.config import DatabaseSettings
-from app.database import open_database_resources
+from app.db.database import open_database_resources
 from app.main import create_runtime_app
 from app.util.smoke import (
     is_valid_health_response,

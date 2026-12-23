@@ -17,7 +17,7 @@ from app.api.service import TradeValueService
 from app.api.tests.fakes import MemoryApiRepository
 from sqlalchemy import text
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_resources
+from app.db.database import open_database_resources
 from sqlalchemy.orm import Session
 from app.queries.repository import SqlApiRepository
 

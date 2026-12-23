@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from functools import partial
 from dataclasses import dataclass
 
-from app.database import connect_database, init_db
+from app.db.database import connect_database, init_db
 from app.ingestor.derived.team_stints import (
     apply_team_stint_backfill,
     plan_team_stint_backfill,

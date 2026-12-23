@@ -22,8 +22,8 @@ from app.util.environment import (
     load_database_settings,
     snapshot_environment,
 )
-from app import database
-from app.database import DatabaseResources
+from app.db import database
+from app.db.database import DatabaseResources
 from app.main import create_app
 from app.util.tests.resources import (
     ResourceScenario,
@@ -98,7 +98,7 @@ class TestImportIsolation:
         before = dict(os.environ)
         with patch("dotenv.main.DotEnv.dict", side_effect=AssertionError("dotenv read")), patch("sqlalchemy.create_engine", side_effect=AssertionError("engine constructed")), patch("psycopg2.connect", side_effect=AssertionError("connection opened")):
             import app.util.config
-            import app.database
+            import app.db.database
             import app.api.service
             import app.ingestor.sources.capspace.capspace
             import app.ingestor.ingestion

@@ -141,8 +141,6 @@ def inspect_source(source: str, path: Path) -> tuple[Violation, ...]:
 def find_source_paths(root: Path) -> tuple[Path, ...]:
     directories = (
         "backend/src",
-        "backend/database",
-        "backend/migrations",
         "ml/src",
         "tests",
     )
@@ -182,7 +180,7 @@ logger = logging.getLogger(__name__)
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--root", type=Path, default=Path(__file__).resolve().parents[2]
+        "--root", type=Path, default=Path(__file__).resolve().parents[5]
     )
     return parser
 

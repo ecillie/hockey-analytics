@@ -1,7 +1,7 @@
 """Atomic NHL identity, traditional-stat, and roster persistence."""
 
 from dataclasses import dataclass
-from app.database import open_database_cursor
+from app.db.database import open_database_cursor
 from psycopg2.extras import execute_values
 
 from app.ingestor.pipeline.domain import (

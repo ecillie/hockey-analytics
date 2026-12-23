@@ -21,7 +21,7 @@ from app.util.config import (
     LoggingSettings,
     TelemetrySettings,
 )
-from app.database import DatabaseResources, create_database_resources
+from app.db.database import DatabaseResources, create_database_resources
 from app.util.environment import (
     load_api_settings,
     load_database_settings,

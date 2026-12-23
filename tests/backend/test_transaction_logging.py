@@ -7,7 +7,7 @@ import logging
 
 import pytest
 
-from app import database
+from app.db import database
 from app.util.observability.domain import (
     InvocationContext,
     LogFormat,

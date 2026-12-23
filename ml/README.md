@@ -1,7 +1,7 @@
 # ML pipeline
 
 Commands and environment: see [AGENTS.md](../AGENTS.md). Database schema:
-[backend/database/README.md](../backend/database/README.md).
+[backend/src/app/db/README.md](../backend/src/app/db/README.md).
 
 - `uv run python -m ml.pipelines.run_pipeline` loads each source once and prints
   dataset diagnostics. Pass `players=` and `salary_caps=` frames to

@@ -21,12 +21,12 @@ from app.ingestor.pipeline.errors import (
 from app.ingestor.pipeline.errors import (
     PlayerKindViolation,
 )
-from app.database import (
+from app.db.database import (
     DatabaseTransactionFactory,
     open_database_transaction,
     init_db,
 )
-from app.database import open_database_cursor as open_database_cursor
+from app.db.database import open_database_cursor as open_database_cursor
 from app.util.environment import load_ingestion_settings
 from app.ingestor.sources.capspace import capspace
 from app.ingestor.sources.capwages.repository.active import (

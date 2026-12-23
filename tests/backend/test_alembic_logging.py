@@ -154,7 +154,7 @@ class TestAlembicProgrammaticOwnership:
         from alembic import command
         from alembic.config import Config
         from alembic.util import CommandError
-        from backend.database.migrations import services
+        from app.db.tooling.migrations import services
         from app.util.tests.fakes import StageOutcome
         from contextlib import ExitStack, closing
         from app.util.cli import ExitCode
