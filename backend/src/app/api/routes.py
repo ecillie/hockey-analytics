@@ -21,7 +21,7 @@ from app.api.params.query import (
     TeamFilter,
     TeamId,
 )
-from app.api.repository import SqlApiRepository
+from app.queries.repository import SqlApiRepository
 from app.api.schemas.common import ErrorResponse
 from app.api.schemas.comparison import CompareResponse
 from app.api.schemas.contracts import Contract, TeamContractsResponse

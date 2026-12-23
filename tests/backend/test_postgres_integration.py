@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.api.errors.common import ApiProblem
-from app.api.repository import SqlApiRepository
+from app.queries.repository import SqlApiRepository
 from app.api.service import TradeValueService
 
 

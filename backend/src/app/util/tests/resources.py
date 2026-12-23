@@ -13,7 +13,7 @@ from fastapi import Request
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 from app.api.routes import get_service
-from app.api.repository import SqlApiRepository
+from app.queries.repository import SqlApiRepository
 from app.api.service import TradeValueService
 from app.main import create_app
 from app.util.cleanup import complete_cleanup
