@@ -1,1 +1,0 @@
-"""CapWages source ingestion."""

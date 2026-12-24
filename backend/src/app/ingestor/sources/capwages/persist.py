@@ -1,12 +1,11 @@
 """Typed PostgreSQL adapter for the active CapWages snapshot."""
 
 from collections import defaultdict
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from app.db.database import open_database_cursor
 from decimal import Decimal
-from typing import Protocol, runtime_checkable
 
 from app.db.database import open_database_transaction
 from app.util.observability.domain import DiagnosticContext
@@ -45,6 +44,7 @@ from app.ingestor.pipeline.util import (
 from app.ingestor.pipeline.util import (
     split_name as _split_name,
 )
+from app.ingestor.sources.capwages.client import ActiveContractRepository
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json
 
@@ -153,6 +153,22 @@ def upsert_active_contract(
     return int(not contract_existed), seasons_created
 
 
+def name_match_is_player(
+    cursor: PgCursor, player_id: int, capwages_id: int, item: ActivePlayer
+) -> bool:
+    # The slug mapping decides; birth dates are compared only when unmapped.
+    cursor.execute(
+        """SELECT COALESCE(
+               (SELECT player_id FROM player_external_ids
+                 WHERE source_id=%s AND external_id=%s) = id,
+               birth_date = %s,
+               TRUE)
+           FROM players WHERE id=%s""",
+        (capwages_id, item.slug, item.birth_date, player_id),
+    )
+    return cursor.fetchone()[0]
+
+
 def resolve_active_player(
     cursor: PgCursor,
     item: ActivePlayer,
@@ -160,7 +176,11 @@ def resolve_active_player(
     by_name: dict[tuple[str, str], list[int]],
 ) -> int:
     first, last = _split_name(item.name)
-    matches = by_name.get((first.lower(), last.lower()), [])
+    matches = [
+        candidate_id
+        for candidate_id in by_name.get((first.lower(), last.lower()), [])
+        if name_match_is_player(cursor, candidate_id, capwages_id, item)
+    ]
     if len(matches) == 1:
         player_id = matches[0]
         _link_external_id(
@@ -256,24 +276,12 @@ def save_active_snapshot(
     }
 
 
-@runtime_checkable
-class ActiveContractRepository(Protocol):
-    def save_snapshot(
-        self, snapshot: ActiveContractSnapshot
-    ) -> dict[str, int | str]: ...
-
-
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresActiveContractRepository:
     cursor: PgCursor
 
     def save_snapshot(self, snapshot: ActiveContractSnapshot) -> dict[str, int | str]:
         return save_active_snapshot(self.cursor, snapshot)
-
-
-type ActiveRepositoryFactory = Callable[
-    [], AbstractContextManager[ActiveContractRepository]
-]
 
 
 @contextmanager

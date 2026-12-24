@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app.ingestor.sources.capspace.capspace import parse_capspace_page
+from app.ingestor.pipeline.contracts.schemas.contracts import parse_capspace_page
 from app.ingestor.pipeline.contracts.schemas.serialization import (
     serialize_contract,
 )

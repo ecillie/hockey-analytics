@@ -1,16 +1,8 @@
-"""NHL contract ingestion from CapSpace, queried by NHL player ID.
+"""Command that gap-fills historical NHL contracts from CapSpace.
 
-Two stages share one fetch-and-reconcile path:
-
-- current contracts: every player on a roster this season, refreshed for this
-  season and the following ``horizon_years`` on every run;
-- historical contracts: played seasons in a range that still have no contract
-  season, filled once.
-
-CapWages profiles are kept as an optional fallback for the historical stage,
-off by default because capwages.com returns 403 to the ingestion client.
-Parsing and money normalisation are deliberately independent of PostgreSQL so
-saved source pages can be regression-tested without network access.
+It previews by default, applies the backfill with ``--apply`` and prints current
+coverage with ``--coverage``. The historical and current-contract ingestion
+stages live in ``client.py``.
 """
 
 import argparse
@@ -22,328 +14,26 @@ from enum import StrEnum, auto
 from functools import partial
 
 from app.db.database import init_db
-from app.ingestor.pipeline.contracts.domain import (
-    Candidate as Candidate,
-)
-from app.ingestor.pipeline.contracts.domain import (
-    ContractSeason as ContractSeason,
-)
-from app.ingestor.pipeline.contracts.domain import (
-    ParsedContract as ParsedContract,
-)
-from app.ingestor.pipeline.contracts.domain import (
-    ProfileResult as ProfileResult,
-)
-from app.ingestor.pipeline.contracts.domain import (
-    ProfileSource,
-    ProfileStatus,
-)
-from app.ingestor.pipeline.contracts.errors import (
-    CapSpaceError as CapSpaceError,
-)
-from app.ingestor.pipeline.contracts.errors import (
-    CapSpaceParseError as CapSpaceParseError,
-)
-from app.ingestor.pipeline.contracts.repository.http import (
-    BorrowedProfileSessionFactory,
-    ProfileSessionFactory,
-    SynchronizedProfileSession,
-    open_profile_session,
-)
-from app.ingestor.pipeline.contracts.repository.http import (
-    ProfileResponse as ProfileResponse,
-)
-from app.ingestor.pipeline.contracts.repository.http import (
-    ProfileSession as ProfileSession,
-)
-from app.ingestor.pipeline.contracts.domain import (
-    CandidateSelection,
-    CurrentContractOptions,
-    HistoricalContractOptions,
-)
-from app.ingestor.pipeline.contracts.errors import (
-    ProfileFailureRatioError,
-)
-from app.ingestor.pipeline.contracts.domain import ProfileHttpOptions
+from app.ingestor.pipeline.contracts.domain import HistoricalContractOptions
 from app.ingestor.pipeline.contracts.policy import find_option_violation
-from app.ingestor.pipeline.contracts.repository import (
-    ContractRepositoryFactory,
-    open_contract_repository as open_contract_repository,
-)
 from app.ingestor.pipeline.contracts.repository import (
     load_coverage_report as coverage_report,
 )
-from app.ingestor.pipeline.contracts.repository import (
-    load_current_contract_summary as load_current_contract_snapshot,
-)
-from app.ingestor.pipeline.errors import (
-    MissingSourceSnapshotError,
-)
-from app.ingestor.pipeline.util import (
-    parse_season_start_year as current_season_start_year,
-)
-from app.ingestor.pipeline.contracts.repository import (
-    select_candidates as select_candidates,
-)
-from app.ingestor.pipeline.contracts.schemas.contracts import (
-    normalize_contracts as normalize_contracts,
-)
-from app.ingestor.pipeline.contracts.schemas.contracts import (
-    parse_capspace_page as parse_capspace_page,
-)
-from app.ingestor.pipeline.contracts.services import (
-    HistoricalContractService,
-    ProfileFetcher,
-)
-from app.ingestor.pipeline.contracts.util import (
-    parse_money_cents,
-)
-from app.ingestor.pipeline.contracts.util import (
-    parse_season_start_year,
-)
-from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.pipeline.tracking.domain import IngestionContext
-from app.ingestor.pipeline.contracts.repository import (
-    ContextualContractRepositoryFactory,
-)
 from app.ingestor.pipeline.tracking.services import build_ingestion_context
+from app.ingestor.sources.capspace.client import (
+    run_historical_contracts,
+    track_historical_contracts,
+)
+from app.util.cli import ExitCode, run_command
 from app.util.environment import load_logging_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
-    configure_logging,
-    start_command,
     configure_command_exceptions,
+    configure_logging,
     finish_command,
+    start_command,
 )
-from app.util.cli import ExitCode, run_command
-
-CAPSPACE_BASE_URL = ProfileHttpOptions().capspace_base_url
-CAPWAGES_BASE_URL = ProfileHttpOptions().capwages_base_url
-CAPSPACE_SOURCE = ProfileSource.CAPSPACE
-CAPWAGES_SOURCE = ProfileSource.CAPWAGES
-STATUS_FAILED = ProfileStatus.FAILED
-STATUS_NO_CONTRACTS = ProfileStatus.NO_CONTRACTS
-STATUS_NO_MATCHING_CONTRACTS = ProfileStatus.NO_MATCHING_CONTRACTS
-STATUS_NO_NHL_ID = ProfileStatus.NO_NHL_ID
-STATUS_NOT_FOUND = ProfileStatus.NOT_FOUND
-STATUS_PARSE_FAILED = ProfileStatus.PARSE_FAILED
-STATUS_SUCCEEDED = ProfileStatus.SUCCEEDED
-FAILURE_STATUSES = frozenset({STATUS_FAILED, STATUS_PARSE_FAILED})
-RETRYABLE_HTTP_STATUSES = frozenset(ProfileHttpOptions().retryable_statuses)
-CAPWAGES_SLUG_SUFFIXES = ProfileHttpOptions().capwages_slug_suffixes
-DEFAULT_FIRST_SEASON = HistoricalContractOptions().first_season
-DEFAULT_LAST_SEASON = HistoricalContractOptions().last_season
-MAX_WORKERS = HistoricalContractOptions().limits.maximum_workers
-DEFAULT_BATCH_SIZE = HistoricalContractOptions().batch_size
-MAX_BATCH_SIZE = HistoricalContractOptions().limits.maximum_batch_size
-
-
-def run_contract_sync(
-    session: ProfileSession | None,
-    *,
-    dry_run: bool,
-    first_season: int = DEFAULT_FIRST_SEASON,
-    last_season: int = DEFAULT_LAST_SEASON,
-    limit: int | None = None,
-    workers: int = HistoricalContractOptions().workers,
-    batch_size: int = DEFAULT_BATCH_SIZE,
-    player_id: int | None = None,
-    nhl_id: str | None = None,
-    force: bool = False,
-    context: IngestionContext | None = None,
-) -> dict[str, int]:
-    options = HistoricalContractOptions(
-        first_season=first_season,
-        last_season=last_season,
-        limit=limit,
-        workers=workers,
-        batch_size=batch_size,
-        player_id=player_id,
-        nhl_id=nhl_id,
-        force=force,
-    )
-    if violation := find_option_violation(options):
-        raise violation
-    return run_historical_contracts(
-        session, options=options, dry_run=dry_run, context=context
-    )
-
-
-def run_historical_contracts(
-    session: ProfileSession | None,
-    *,
-    options: HistoricalContractOptions,
-    dry_run: bool,
-    repository_factory: ContractRepositoryFactory | None = None,
-    context: IngestionContext | None = None,
-) -> dict[str, int]:
-    if violation := find_option_violation(options):
-        raise violation
-    session_factory: ProfileSessionFactory = open_profile_session
-    if session is not None:
-        session_factory = BorrowedProfileSessionFactory(
-            session=SynchronizedProfileSession(session=session)
-        )
-    service = HistoricalContractService(
-        repository_factory=ContextualContractRepositoryFactory(context=context)
-        if repository_factory is None
-        else repository_factory,
-        fetcher=ProfileFetcher(session_factory=session_factory, context=context),
-        context=context,
-    )
-    return service.run(options, dry_run=dry_run)
-
-
-@tracked_ingestion(CAPSPACE_SOURCE, "populate_historical_contracts")
-def track_historical_contracts(
-    session: ProfileSession | None,
-    options: HistoricalContractOptions,
-    *,
-    context: IngestionContext | None = None,
-) -> dict[str, int]:
-    return run_historical_contracts(
-        session, options=options, dry_run=False, context=context
-    )
-
-
-def ingest_historical_contracts(
-    session: ProfileSession | None = None,
-    *,
-    first_season: int = DEFAULT_FIRST_SEASON,
-    last_season: int = DEFAULT_LAST_SEASON,
-    limit: int | None = None,
-    workers: int = HistoricalContractOptions().workers,
-    batch_size: int = DEFAULT_BATCH_SIZE,
-    player_id: int | None = None,
-    nhl_id: str | None = None,
-    force: bool = False,
-    context: IngestionContext | None = None,
-) -> dict[str, int]:
-    options = HistoricalContractOptions(
-        first_season=first_season,
-        last_season=last_season,
-        limit=limit,
-        workers=workers,
-        batch_size=batch_size,
-        player_id=player_id,
-        nhl_id=nhl_id,
-        force=force,
-    )
-    if violation := find_option_violation(options):
-        raise violation
-    return track_historical_contracts(session, options, context=context)
-
-
-def preview_historical_contracts(
-    session: ProfileSession | None = None,
-    *,
-    first_season: int = DEFAULT_FIRST_SEASON,
-    last_season: int = DEFAULT_LAST_SEASON,
-    limit: int | None = None,
-    workers: int = HistoricalContractOptions().workers,
-    batch_size: int = DEFAULT_BATCH_SIZE,
-    player_id: int | None = None,
-    nhl_id: str | None = None,
-    force: bool = False,
-    context: IngestionContext | None = None,
-) -> dict[str, int]:
-    return run_contract_sync(
-        session,
-        dry_run=True,
-        first_season=first_season,
-        last_season=last_season,
-        limit=limit,
-        workers=workers,
-        batch_size=batch_size,
-        player_id=player_id,
-        nhl_id=nhl_id,
-        force=force,
-        context=context,
-    )
-
-
-def build_current_selection(
-    options: CurrentContractOptions,
-) -> HistoricalContractOptions:
-    return HistoricalContractOptions(
-        first_season=options.season,
-        last_season=options.season + options.horizon_years,
-        workers=options.workers,
-        batch_size=options.batch_size,
-        selection=CandidateSelection.CURRENT_ROSTER,
-    )
-
-
-def find_profile_failure_violation(
-    summary: Mapping[str, int], maximum_ratio: float
-) -> ProfileFailureRatioError | None:
-    requested = summary.get("profiles_requested", 0)
-    failed = summary.get("profiles_failed", 0)
-    if requested > 0 and failed / requested > maximum_ratio:
-        return ProfileFailureRatioError(
-            failed=failed, requested=requested, maximum_ratio=maximum_ratio
-        )
-    return None
-
-
-@tracked_ingestion(CAPSPACE_SOURCE, "ingest_current_contracts")
-def track_current_contracts(
-    session: ProfileSession | None,
-    options: CurrentContractOptions,
-    *,
-    context: IngestionContext | None = None,
-) -> dict[str, int]:
-    selection = build_current_selection(options)
-    if violation := find_option_violation(selection):
-        raise violation
-    summary = run_historical_contracts(
-        session, options=selection, dry_run=False, context=context
-    )
-    if violation := find_profile_failure_violation(
-        summary, options.maximum_profile_failure_ratio
-    ):
-        raise violation
-    return summary
-
-
-def ingest_current_contracts(
-    session: ProfileSession | None = None,
-    *,
-    season: int | None = None,
-    horizon_years: int = CurrentContractOptions(season=0).horizon_years,
-    workers: int = CurrentContractOptions(season=0).workers,
-    batch_size: int = CurrentContractOptions(season=0).batch_size,
-    context: IngestionContext | None = None,
-) -> dict[str, int]:
-    options = CurrentContractOptions(
-        season=current_season_start_year() if season is None else season,
-        horizon_years=horizon_years,
-        workers=workers,
-        batch_size=batch_size,
-    )
-    return track_current_contracts(session, options, context=context)
-
-
-def load_current_contract_summary(*, season: int | None = None) -> dict[str, int]:
-    resolved = current_season_start_year() if season is None else season
-    summary = load_current_contract_snapshot(season=resolved)
-    if summary["contracts"] == 0:
-        raise MissingSourceSnapshotError(source="CapSpace")
-    return summary
-
-
-def load_historical_contract_summary() -> dict[str, object]:
-    report = coverage_report()
-    report.update(
-        {
-            "cached": 1,
-            "records_read": report["total_player_seasons"],
-            "records_created": 0,
-            "records_updated": 0,
-            "records_skipped": 0,
-        }
-    )
-    return report
 
 
 class HistoricalCommandMode(StrEnum):
@@ -467,10 +157,6 @@ def execute_historical_command(
         None, options=options.ingestion, dry_run=True, context=context
     )
 
-
-existing_historical_contract_summary = load_historical_contract_summary
-money_to_cents = parse_money_cents
-season_start_year = parse_season_start_year
 
 if __name__ == "__main__":
     raise SystemExit(main())

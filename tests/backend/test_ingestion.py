@@ -20,7 +20,7 @@ from psycopg2.errors import lookup
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tracking.repository import count_summary_records
 from app.ingestor import ingestion
-from app.ingestor.sources.capspace import capspace
+from app.ingestor.sources.capspace import client as capspace_client
 from app.ingestor.derived.roster_status import populate_roster_status
 from app.ingestor.derived import team_stints
 from app.ingestor.pipeline.contracts.domain import ActivePlayer
@@ -29,7 +29,7 @@ from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
     PlayerKindViolation,
 )
-from app.ingestor.sources.capwages.schemas.active import (
+from app.ingestor.sources.capwages.parse import (
     parse_capwages_birth_date,
     parse_active_players,
 )
@@ -473,7 +473,7 @@ class TestRetainedSnapshots:
                 StageOutcome(result={}, name="stats", events=events),
             ),
             (
-                capspace,
+                capspace_client,
                 "ingest_current_contracts",
                 StageOutcome(
                     result={},
@@ -485,14 +485,14 @@ class TestRetainedSnapshots:
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "load_current_contract_summary",
                 StageOutcome(
                     result=dict(self.expected), name="active-cache", events=events
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "ingest_historical_contracts",
                 StageOutcome(
                     result=dict(self.historical),
@@ -504,7 +504,7 @@ class TestRetainedSnapshots:
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "load_historical_contract_summary",
                 StageOutcome(
                     result=dict(self.historical), name="historical-cache", events=events
@@ -552,7 +552,7 @@ class TestUnavailableSourceWithoutSnapshot:
         ):
             monkeypatch.setattr(ingestion, name, stage)
         monkeypatch.setattr(
-            capspace,
+            capspace_client,
             "ingest_current_contracts",
             StageOutcome(
                 result={},
@@ -560,7 +560,7 @@ class TestUnavailableSourceWithoutSnapshot:
             ),
         )
         monkeypatch.setattr(
-            capspace,
+            capspace_client,
             "load_current_contract_summary",
             StageOutcome(
                 result={}, failure=MissingSourceSnapshotError(source="CapSpace")
