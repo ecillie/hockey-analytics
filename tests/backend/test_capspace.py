@@ -14,7 +14,19 @@ from app.ingestor.sources.capspace.tests.transport import (
 )
 import pytest
 import requests
-from app.ingestor.sources.capspace import capspace
+from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.sources.capspace import rules as capspace_rules
+from app.ingestor.pipeline.contracts.domain import Candidate, ProfileResult
+from app.ingestor.pipeline.contracts.errors import CapSpaceParseError
+from app.ingestor.pipeline.contracts.repository import select_candidates
+from app.ingestor.pipeline.contracts.schemas.contracts import (
+    normalize_contracts,
+    parse_capspace_page,
+)
+from app.ingestor.pipeline.contracts.util import (
+    parse_money_cents,
+    parse_season_start_year,
+)
 from app.ingestor.pipeline.contracts import domain as contract_domain
 from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.contracts import reporting as contract_reporting
@@ -46,9 +58,7 @@ class TestDatsyukContractFixture:
         return read_contract_fixture("capspace_datsyuk.html")
 
     def test_datsyuk_fixture_parses_identity_money_team_and_clause(self, datsyuk_html):
-        contract = capspace.parse_capspace_page(
-            datsyuk_html, expected_nhl_id="8467514"
-        )[0]
+        contract = parse_capspace_page(datsyuk_html, expected_nhl_id="8467514")[0]
 
         assert contract.external_id == "datsyuk-2007"
         assert contract.signed_on is not None
@@ -70,7 +80,7 @@ class TestEntryLevelContractFixture:
         return read_contract_fixture("capspace_elc.html")
 
     def test_elc_slide_is_explicit_and_does_not_fake_base_salary(self, elc_html):
-        contract = capspace.parse_capspace_page(elc_html)[0]
+        contract = parse_capspace_page(elc_html)[0]
 
         assert contract.is_entry_level is True
         slide = contract.seasons[0]
@@ -93,7 +103,7 @@ class TestEntryLevelContractFixture:
     ],
 )
 def test_money_conversion_is_exact(value, expected):
-    assert capspace.money_to_cents(value) == expected
+    assert parse_money_cents(value) == expected
 
 
 @pytest.mark.parametrize(
@@ -105,27 +115,25 @@ def test_money_conversion_is_exact(value, expected):
     ],
 )
 def test_malformed_money_is_rejected(value):
-    with pytest.raises(capspace.CapSpaceParseError):
-        capspace.money_to_cents(value)
+    with pytest.raises(CapSpaceParseError):
+        parse_money_cents(value)
 
 
 def test_changed_markup_and_malformed_season_are_not_silently_accepted():
-    with pytest.raises(capspace.CapSpaceParseError):
-        capspace.parse_capspace_page(
-            "<html><body><h1>Changed markup</h1></body></html>"
-        )
-    with pytest.raises(capspace.CapSpaceParseError):
-        capspace.season_start_year("not-a-season")
+    with pytest.raises(CapSpaceParseError):
+        parse_capspace_page("<html><body><h1>Changed markup</h1></body></html>")
+    with pytest.raises(CapSpaceParseError):
+        parse_season_start_year("not-a-season")
 
 
 def test_page_with_no_contracts_is_distinct_from_malformed_markup():
-    assert capspace.parse_capspace_page("<h1>Contract History</h1>") == ()
+    assert parse_capspace_page("<h1>Contract History</h1>") == ()
 
 
 class TestProfileRequests:
     @pytest.fixture
     def candidate(self):
-        return capspace.Candidate(
+        return Candidate(
             player_id=7,
             first_name="Pavel",
             last_name="Datsyuk",
@@ -258,7 +266,7 @@ class TestJsonContractPayloadIsSupported:
 
     def test_json_contract_payload_is_supported(self, scenario):
         html = scenario
-        contract = capspace.parse_capspace_page(html)[0]
+        contract = parse_capspace_page(html)[0]
 
         assert contract.external_id == "json-contract"
         assert contract.seasons[0].base_salary_cents == 90_000_000
@@ -281,7 +289,7 @@ class TestInvalidNextDataFallsBackToRenderedContractTable:
 
     def test_invalid_next_data_falls_back_to_rendered_contract_table(self, scenario):
         html = scenario
-        contract = capspace.parse_capspace_page(html)[0]
+        contract = parse_capspace_page(html)[0]
 
         assert contract.external_id == "html-contract"
         assert contract.seasons[0].season_start_year == 2020
@@ -327,7 +335,7 @@ class TestJsonDatePluralBonusKeysAndIdentityAreSupported:
 
     def test_json_date_plural_bonus_keys_and_identity_are_supported(self, scenario):
         html = scenario
-        contract = capspace.parse_capspace_page(html, expected_nhl_id="8470281")[0]
+        contract = parse_capspace_page(html, expected_nhl_id="8470281")[0]
 
         assert contract.signed_on is not None
         assert contract.signed_on.isoformat() == "2009-12-03"
@@ -348,8 +356,8 @@ class TestEmbeddedPageIdentityMustMatchTheCandidateNhlId:
 
     def test_embedded_page_identity_must_match_the_candidate_nhl_id(self, scenario):
         html = scenario
-        with pytest.raises(capspace.CapSpaceParseError, match="does not match"):
-            capspace.parse_capspace_page(html, expected_nhl_id="2")
+        with pytest.raises(CapSpaceParseError, match="does not match"):
+            parse_capspace_page(html, expected_nhl_id="2")
 
 
 @pytest.fixture
@@ -358,8 +366,8 @@ def capwages_without_identity():
 
 
 def test_capwages_name_lookup_requires_an_embedded_nhl_id(capwages_without_identity):
-    with pytest.raises(capspace.CapSpaceParseError, match="does not expose"):
-        capspace.parse_capspace_page(
+    with pytest.raises(CapSpaceParseError, match="does not expose"):
+        parse_capspace_page(
             capwages_without_identity,
             expected_nhl_id="8470000",
             require_nhl_id=True,
@@ -369,7 +377,7 @@ def test_capwages_name_lookup_requires_an_embedded_nhl_id(capwages_without_ident
 class TestLegacyCapwagesIdentityRequiresNameSlugAndNhlStatsOverlap:
     @pytest.fixture
     def scenario(self):
-        candidate = capspace.Candidate(
+        candidate = Candidate(
             player_id=7,
             first_name="Cory",
             last_name="Stillman",
@@ -438,7 +446,7 @@ class TestLegacyCapwagesIdentityRequiresPositiveNhlGames:
     @pytest.fixture(params=cases)
     def scenario(self, request):
         stats = json.loads(request.param)
-        candidate = capspace.Candidate(
+        candidate = Candidate(
             player_id=7,
             first_name="Cory",
             last_name="Stillman",
@@ -476,7 +484,7 @@ class TestLegacyCapwagesIdentityRequiresPositiveNhlGames:
 class TestCapwagesFallbackTriesDisambiguatedSlugAndPreservesSource:
     @pytest.fixture
     def scenario(self):
-        candidate = capspace.Candidate(
+        candidate = Candidate(
             player_id=7,
             first_name="Colin",
             last_name="White",
@@ -526,7 +534,7 @@ class TestCapwagesFallbackIsOffByDefault:
     def test_uncovered_capspace_profile_is_returned_without_a_capwages_request(
         self,
     ):
-        candidate = capspace.Candidate(
+        candidate = Candidate(
             player_id=7,
             first_name="Colin",
             last_name="White",
@@ -556,7 +564,7 @@ class TestCapwagesFallbackIsOffByDefault:
 class TestMissingCapwagesBaseSlugDoesNotFanOutNumberedRequests:
     @pytest.fixture
     def scenario(self):
-        candidate = capspace.Candidate(
+        candidate = Candidate(
             player_id=7,
             first_name="Absent",
             last_name="Player",
@@ -582,7 +590,7 @@ class TestMissingCapwagesBaseSlugDoesNotFanOutNumberedRequests:
 class TestCapwagesHostFailureStopsSlugFanout:
     @pytest.fixture
     def scenario(self):
-        candidate = capspace.Candidate(
+        candidate = Candidate(
             player_id=7,
             first_name="Blocked",
             last_name="Player",
@@ -607,7 +615,7 @@ class TestCapwagesHostFailureStopsSlugFanout:
 class TestCapwagesSuccessParsesTheDocumentOnce:
     @pytest.fixture
     def scenario(self):
-        candidate = capspace.Candidate(
+        candidate = Candidate(
             player_id=7,
             first_name="Fixture",
             last_name="Player",
@@ -644,7 +652,7 @@ class TestCapwagesSuccessParsesTheDocumentOnce:
         outcome = profile_http.fetch_capwages_profile(
             scenario.session, scenario.candidate
         )
-        assert outcome.status == capspace.STATUS_SUCCEEDED
+        assert outcome.status == capspace_rules.STATUS_SUCCEEDED
         assert parser_calls.parse.call_count == 1
         assert parser_calls.decode.call_count == 1
 
@@ -668,17 +676,17 @@ class TestTeamResolutionPrefersSourceThenUniqueStint:
 class TestProfileMetricsAndSourceGroupingAreCentralized:
     @pytest.fixture
     def scenario(self):
-        contract = capspace.parse_capspace_page(
-            read_contract_fixture("capspace_datsyuk.html")
-        )[0]
-        covered = capspace.Candidate(
+        contract = parse_capspace_page(read_contract_fixture("capspace_datsyuk.html"))[
+            0
+        ]
+        covered = Candidate(
             player_id=7,
             first_name="Pavel",
             last_name="Datsyuk",
             nhl_id="8467514",
             missing_seasons=(2008,),
         )
-        missing_id = capspace.Candidate(
+        missing_id = Candidate(
             player_id=8,
             first_name="No",
             last_name="Identifier",
@@ -688,17 +696,17 @@ class TestProfileMetricsAndSourceGroupingAreCentralized:
         success = contract_domain.build_parsed_profile(
             candidate=covered,
             url="https://capwages.com/players/pavel-datsyuk",
-            source_code=capspace.CAPWAGES_SOURCE,
+            source_code=capspace_rules.CAPWAGES_SOURCE,
             fallback_attempted=True,
-            primary_status=capspace.STATUS_NO_CONTRACTS,
-            fallback_status=capspace.STATUS_SUCCEEDED,
+            primary_status=capspace_rules.STATUS_NO_CONTRACTS,
+            fallback_status=capspace_rules.STATUS_SUCCEEDED,
             contracts=(contract,),
         )
-        failure = capspace.ProfileResult(
+        failure = ProfileResult(
             candidate=covered,
             url="https://cap-space.com/person/nhl:8467514",
             fallback_attempted=True,
-            fallback_status=capspace.STATUS_PARSE_FAILED,
+            fallback_status=capspace_rules.STATUS_PARSE_FAILED,
             outcome=contract_domain.ProfileFailure(
                 reason=contract_domain.FailureReason.FAILED, detail="fixture failure"
             ),
@@ -722,27 +730,27 @@ class TestProfileMetricsAndSourceGroupingAreCentralized:
         assert metrics["profiles_failed"] == 1
         assert metrics["capwages_fallbacks_attempted"] == 2
         assert metrics["capwages_fallbacks_failed"] == 1
-        assert grouped[capspace.CAPSPACE_SOURCE] == [
-            (missing_id, {"status": capspace.STATUS_NO_NHL_ID})
+        assert grouped[capspace_rules.CAPSPACE_SOURCE] == [
+            (missing_id, {"status": capspace_rules.STATUS_NO_NHL_ID})
         ]
-        assert grouped[capspace.CAPWAGES_SOURCE][0][0] == covered
+        assert grouped[capspace_rules.CAPWAGES_SOURCE][0][0] == covered
         assert (
-            grouped[capspace.CAPWAGES_SOURCE][0][1]["status"]
-            == capspace.STATUS_SUCCEEDED
+            grouped[capspace_rules.CAPWAGES_SOURCE][0][1]["status"]
+            == capspace_rules.STATUS_SUCCEEDED
         )
 
 
 class TestNormalizeContractsPreservesTypedSeasonRows:
     @pytest.fixture
     def scenario(self):
-        contract = capspace.parse_capspace_page(
-            read_contract_fixture("capspace_datsyuk.html")
-        )[0]
+        contract = parse_capspace_page(read_contract_fixture("capspace_datsyuk.html"))[
+            0
+        ]
         return contract
 
     def test_normalize_contracts_preserves_typed_season_rows(self, scenario):
         contract = scenario
-        normalized = capspace.normalize_contracts((contract,), "8467514")[0]
+        normalized = normalize_contracts((contract,), "8467514")[0]
 
         assert normalized.external_id == "datsyuk-2007"
         assert normalized.seasons[0].season_start_year == 2008
@@ -767,7 +775,7 @@ class TestBuyoutRowsAreIgnoredAfterRealSalaryRows:
 
     def test_buyout_rows_are_ignored_after_real_salary_rows(self, scenario):
         html = scenario
-        contract = capspace.parse_capspace_page(html)[0]
+        contract = parse_capspace_page(html)[0]
 
         assert [row.season_start_year for row in contract.seasons] == [2018, 2019]
 
@@ -795,13 +803,13 @@ class TestNamedCapRecaptureSectionIsNotParsedAsContractSeasons:
         self, scenario
     ):
         html = scenario
-        contract = capspace.parse_capspace_page(html)[0]
+        contract = parse_capspace_page(html)[0]
 
         assert [row.season_start_year for row in contract.seasons] == [2018, 2019]
 
 
 def test_no_recorded_contracts_is_not_a_markup_failure():
-    assert capspace.parse_capspace_page("<h1>No recorded contracts</h1>") == ()
+    assert parse_capspace_page("<h1>No recorded contracts</h1>") == ()
 
 
 class TestOneBadContractBlockDoesNotDiscardValidContractBlocks:
@@ -829,7 +837,7 @@ class TestOneBadContractBlockDoesNotDiscardValidContractBlocks:
         self, scenario
     ):
         html = scenario
-        contracts = capspace.parse_capspace_page(html)
+        contracts = parse_capspace_page(html)
 
         assert len(contracts) == 1
         assert contracts[0].external_id == "valid-contract"
@@ -845,9 +853,7 @@ class TestCandidateQueryUsesBothStatTablesAndGapFilter:
 
     def test_candidate_query_uses_both_stat_tables_and_gap_filter(self, scenario):
         cursor = scenario
-        candidates = capspace.select_candidates(
-            cursor, first_season=2008, last_season=2025
-        )
+        candidates = select_candidates(cursor, first_season=2008, last_season=2025)
 
         sql = cursor.statements[0][0]
         assert "skater_season_stats" in sql
@@ -867,7 +873,7 @@ class TestCandidateQueryForceCanTargetACompletePlayerWithoutNameMatching:
         self, scenario
     ):
         cursor = scenario
-        capspace.select_candidates(cursor, player_id=42, force=True)
+        select_candidates(cursor, player_id=42, force=True)
 
         sql = cursor.statements[0][0]
         params = cursor.statements[0][1]
@@ -887,7 +893,7 @@ class TestTargetedPlayerStillSelectsOnlyMissingSeasonsWithoutForce:
         self, scenario
     ):
         cursor = scenario
-        capspace.select_candidates(cursor, player_id=42)
+        select_candidates(cursor, player_id=42)
 
         sql = cursor.statements[0][0]
         assert "p.id = %s" in sql
@@ -898,15 +904,19 @@ class TestTargetedPlayerStillSelectsOnlyMissingSeasonsWithoutForce:
     "options",
     [
         pytest.param((("workers", 0),), id="zero-workers"),
-        pytest.param((("workers", capspace.MAX_WORKERS + 1),), id="excess-workers"),
+        pytest.param(
+            (("workers", capspace_rules.MAX_WORKERS + 1),), id="excess-workers"
+        ),
         pytest.param((("batch_size", 0),), id="zero-batch"),
-        pytest.param((("batch_size", capspace.MAX_BATCH_SIZE + 1),), id="excess-batch"),
+        pytest.param(
+            (("batch_size", capspace_rules.MAX_BATCH_SIZE + 1),), id="excess-batch"
+        ),
     ],
     indirect=True,
 )
 def test_run_rejects_unsafe_worker_and_batch_bounds(options):
     with pytest.raises(ValueError):
-        capspace.run_contract_sync(None, dry_run=True, **options)
+        capspace_client.run_contract_sync(None, dry_run=True, **options)
 
 
 @pytest.fixture
@@ -928,7 +938,7 @@ class TestRunReturnsCompleteEmptySummaryWithoutFetching:
         self, scenario, options
     ):
         repository = scenario
-        summary = capspace.run_historical_contracts(
+        summary = capspace_client.run_historical_contracts(
             None,
             options=options,
             dry_run=True,

@@ -28,12 +28,12 @@ from app.db.database import (
 )
 from app.db.database import open_database_cursor as open_database_cursor
 from app.util.environment import load_ingestion_settings
-from app.ingestor.sources.capspace import capspace
-from app.ingestor.sources.capwages.repository.active import (
+from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.sources.capwages.persist import (
     ContextualActiveRepositoryFactory,
     load_capwages_summary as load_capwages_summary,
 )
-from app.ingestor.sources.capwages.services.active import (
+from app.ingestor.sources.capwages.client import (
     ActiveContractService,
 )
 from app.ingestor.pipeline.contracts.repository.http import (
@@ -453,7 +453,7 @@ def run_all(
             context, source="capspace", stage="ingest_current_contracts"
         )
         try:
-            results["current_contracts"] = capspace.ingest_current_contracts(
+            results["current_contracts"] = capspace_client.ingest_current_contracts(
                 context=current_context
             )
         except (
@@ -462,7 +462,9 @@ def run_all(
             IngestionValidationError,
         ) as exc:
             log_source_unavailable(exc, current_context)
-            results["current_contracts"] = capspace.load_current_contract_summary()
+            results["current_contracts"] = (
+                capspace_client.load_current_contract_summary()
+            )
             LOGGER.warning(
                 "Current contract refresh unavailable; retained last-good database snapshot: %s",
                 exc,
@@ -473,8 +475,8 @@ def run_all(
             context, source="capspace", stage="populate_historical_contracts"
         )
         try:
-            results["historical_contracts"] = capspace.ingest_historical_contracts(
-                context=historical_context
+            results["historical_contracts"] = (
+                capspace_client.ingest_historical_contracts(context=historical_context)
             )
         except (
             requests.RequestException,
@@ -483,7 +485,7 @@ def run_all(
         ) as exc:
             log_source_unavailable(exc, historical_context)
             results["historical_contracts"] = (
-                capspace.load_historical_contract_summary()
+                capspace_client.load_historical_contract_summary()
             )
             LOGGER.warning(
                 "Historical contract refresh unavailable; retained last-good snapshot: %s",

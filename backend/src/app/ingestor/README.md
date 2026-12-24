@@ -8,8 +8,18 @@ Status: `pipeline/` (shared modules, repository package, test support,
 `persist.py`), `sources/moneypuck` (`client.py`, `parse.py`, `rules.py` and
 `persist.py`), `sources/capspace`, `sources/capwages`, `derived/`
 (`roster_status`, `team_stints`), `ingestion.py` (the composition root),
-`run_all.py` and `fetch_data.py` are here. The CapSpace and CapWages parts of
-`pipeline/contracts` stay together until #278 reshapes them.
+`run_all.py` and `fetch_data.py` are here.
+
+The two contract sources use the same file names. Contract code that both need
+stays in `pipeline/contracts`.
+
+- `sources/capspace`: `client.py` (run, preview, track and load), `rules.py`
+  (current-season selection, profile failure ratio and constants) and
+  `capspace.py` (the command entry point). `parse.py` and `persist.py` hold only
+  a docstring, because that code is shared.
+- `sources/capwages`: `client.py` (the service and the repository protocol),
+  `parse.py` and `persist.py`. `rules.py` holds only a docstring, because the
+  rules are shared.
 
 The schema-native ingestion pipeline replaces the former ORM-based `save_*`
 scripts, which depended on the removed `app.models` module. They were deleted
@@ -82,13 +92,14 @@ Rules the pipeline keeps:
 
 ## Current contracts
 
-`ingest_current_contracts` in `app/ingestor/sources/capspace/capspace.py` refreshes contracts for every player
-with a roster stint in the current season, for that season and the following
-eight. Players come from the roster, not from stats, and every run re-requests
-each rostered player so signings and extensions are picked up. It reuses the
-historical reconciliation path, so a re-run matches existing contracts instead
-of duplicating them, and a different cap hit for an existing season is recorded
-as a reconciliation conflict instead of overwriting it.
+`ingest_current_contracts` in `app/ingestor/sources/capspace/client.py`
+refreshes contracts for every player with a roster stint in the current season,
+for that season and the following eight. Players come from the roster, not from
+stats, and every run re-requests each rostered player so signings and extensions
+are picked up. It reuses the historical reconciliation path, so a re-run matches
+existing contracts instead of duplicating them, and a different cap hit for an
+existing season is recorded as a reconciliation conflict instead of overwriting
+it.
 
 The stage fails when more than 2% of requested CapSpace profiles fail. `run_all`
 then keeps the stored current contracts if any exist, and fails otherwise.
@@ -99,12 +110,12 @@ historical fallback; it is off by default.
 
 ## Historical contract gap filling
 
-`app/ingestor/sources/capspace/capspace.py` selects NHL regular-season player-seasons with no
-`contract_seasons` coverage, resolves the player's NHL external ID and queries
-CapSpace by it. With the CapWages fallback enabled, a bounded CapWages profile
-is tried when CapSpace has no covering contract; newer profiles must carry the
-same NHL ID, legacy profiles must match the canonical name and slug. Each source
-keeps its own provenance.
+`run_historical_contracts` in `app/ingestor/sources/capspace/client.py` selects
+NHL regular-season player-seasons with no `contract_seasons` coverage, resolves
+the player's NHL external ID and queries CapSpace by it. With the CapWages
+fallback enabled, a bounded CapWages profile is tried when CapSpace has no
+covering contract; newer profiles must carry the same NHL ID, legacy profiles
+must match the canonical name and slug. Each source keeps its own provenance.
 
 Run locally after applying migrations:
 
@@ -123,7 +134,8 @@ Retrying selects the remaining gaps. A profile source ID already owned by
 another player is a reconciliation conflict. Preview mode writes nothing,
 including run tracking.
 
-Source failures keep the last-good database state. Use `coverage_report()` or
-the command's metrics to measure remaining gaps, which can come from missing NHL
-IDs, profiles absent from both sources, absent source seasons, or a
-reconciliation conflict. Neither source claims complete historical coverage.
+Source failures keep the last-good database state. Use `load_coverage_report()`
+(in `app/ingestor/pipeline/contracts/repository/__init__.py`) or the command's
+metrics to measure remaining gaps, which can come from missing NHL IDs, profiles
+absent from both sources, absent source seasons, or a reconciliation conflict.
+Neither source claims complete historical coverage.

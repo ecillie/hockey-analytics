@@ -21,7 +21,7 @@ from app.util.observability.domain import (
 )
 from app.util.observability.sinks import build_diagnostic_handler
 from app.ingestor import ingestion
-from app.ingestor.sources.capspace import capspace
+from app.ingestor.sources.capspace import client as capspace_client
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tests.responses import (
     SessionLifecycle,
@@ -389,7 +389,7 @@ class TestRunnerCleanup:
             ingestion, "ingest_moneypuck", StageOutcome(result={}, failure=primary)
         )
         for name in ("ingest_current_contracts", "ingest_historical_contracts"):
-            monkeypatch.setattr(capspace, name, StageOutcome(result={}))
+            monkeypatch.setattr(capspace_client, name, StageOutcome(result={}))
         return ingestion.run_all
 
     def test_cleanup_keeps_primary_failure_or_reports_its_own(

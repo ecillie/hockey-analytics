@@ -1,7 +1,10 @@
 """Validate a bounded active CapWages fetch before opening its write transaction."""
 
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
     report_ingestion_progress,
@@ -9,9 +12,6 @@ from app.ingestor.pipeline.tracking.services import (
 from app.util.observability.domain import LogLevel
 
 import requests
-from app.ingestor.sources.capwages.repository.active import (
-    ActiveRepositoryFactory,
-)
 from app.ingestor.pipeline.contracts.domain import (
     ActiveContractProfile,
     ActiveContractSnapshot,
@@ -31,11 +31,23 @@ from app.ingestor.pipeline.contracts.domain import ActiveContractOptions
 from app.ingestor.pipeline.contracts.policy import (
     find_active_option_violation,
 )
-from app.ingestor.sources.capwages.schemas.active import (
+from app.ingestor.sources.capwages.parse import (
     parse_active_index,
     parse_active_players,
     parse_active_profile,
 )
+
+
+@runtime_checkable
+class ActiveContractRepository(Protocol):
+    def save_snapshot(
+        self, snapshot: ActiveContractSnapshot
+    ) -> dict[str, int | str]: ...
+
+
+type ActiveRepositoryFactory = Callable[
+    [], AbstractContextManager[ActiveContractRepository]
+]
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -76,7 +88,11 @@ class ActiveContractService:
             }
             for future in as_completed(futures):
                 slug = futures[future]
-                completed = resolve_profile_future(future)
+                try:
+                    completed = resolve_profile_future(future)
+                except BaseException:
+                    executor.shutdown(wait=False, cancel_futures=True)
+                    raise
                 if completed is None:
                     failed.append(slug)
                 if completed is not None:
