@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from app.db.database import open_database_cursor
+from psycopg2.extensions import cursor as PgCursor
 from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     Player,
@@ -10,17 +11,31 @@ from app.ingestor.pipeline.domain import (
     WriteCounts,
 )
 from app.ingestor.pipeline.domain import select_stat_layout
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
 from app.ingestor.pipeline.repository import (
     TransactionFactory,
     load_source_ids,
     ensure_teams,
+    link_external_id,
     upsert_player,
     build_stat_values,
     write_stats,
 )
+
+
+def link_nhl_player(
+    cursor: PgCursor, moneypuck_id: int, nhl_id: int, external_id: str, name: str
+) -> None:
+    """Attach a MoneyPuck id to the player already known only by its NHL id."""
+    cursor.execute(
+        "SELECT source_id, player_id FROM player_external_ids WHERE source_id IN (%s,%s) AND external_id=%s",
+        (moneypuck_id, nhl_id, external_id),
+    )
+    players = dict(cursor.fetchall())
+    if moneypuck_id not in players and nhl_id in players:
+        link_external_id(cursor, players[nhl_id], moneypuck_id, external_id, name)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -32,7 +47,8 @@ class PostgresMoneyPuckRepository:
             self.transaction() as connection,
             open_database_cursor(connection) as cursor,
         ):
-            source_id = load_source_ids(cursor)["moneypuck"]
+            sources = load_source_ids(cursor)
+            source_id, nhl_id = sources["moneypuck"], sources["nhl"]
             team_ids = ensure_teams(
                 cursor, (team for row in snapshot.rows for team in row.teams)
             )
@@ -43,6 +59,8 @@ class PostgresMoneyPuckRepository:
                     or row.season >= latest[row.external_id].season
                 ):
                     latest[row.external_id] = row
+            for external_id, row in latest.items():
+                link_nhl_player(cursor, source_id, nhl_id, external_id, row.name)
             player_ids = {
                 external_id: upsert_player(
                     cursor,

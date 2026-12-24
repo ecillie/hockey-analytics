@@ -6,7 +6,7 @@ from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     WriteCounts,
 )
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
 

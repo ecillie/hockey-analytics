@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from sqlalchemy import Engine
 from app.ingestor.pipeline.domain import MoneyPuckSummary
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
 from app.ingestor.sources.nhl.stats.rules import (
@@ -13,7 +13,7 @@ from app.ingestor.sources.nhl.stats.persist import (
     PostgresNhlStatsRepository,
 )
 from typing import Literal, TypedDict
-from app.ingestor.sources.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.persist import (
     PostgresMoneyPuckRepository,
 )
 
