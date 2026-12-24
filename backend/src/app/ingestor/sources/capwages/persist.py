@@ -176,10 +176,12 @@ def resolve_active_player(
     by_name: dict[tuple[str, str], list[int]],
 ) -> int:
     first, last = _split_name(item.name)
-    matches = by_name.get((first.lower(), last.lower()), [])
-    if len(matches) == 1 and name_match_is_player(
-        cursor, matches[0], capwages_id, item
-    ):
+    matches = [
+        candidate_id
+        for candidate_id in by_name.get((first.lower(), last.lower()), [])
+        if name_match_is_player(cursor, candidate_id, capwages_id, item)
+    ]
+    if len(matches) == 1:
         player_id = matches[0]
         _link_external_id(
             cursor,

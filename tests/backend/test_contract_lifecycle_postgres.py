@@ -9,8 +9,15 @@ import pytest
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import open_database_cursor
 from app.ingestor.sources.capspace import client as capspace_client
-from app.ingestor.sources.capwages.persist import resolve_active_player
-from app.ingestor.pipeline.contracts.domain import ActivePlayer
+from app.ingestor.sources.capwages.persist import (
+    resolve_active_player,
+    save_active_snapshot,
+)
+from app.ingestor.pipeline.contracts.domain import (
+    ActiveContractProfile,
+    ActiveContractSnapshot,
+    ActivePlayer,
+)
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.util.observability.domain import InvocationContext
 from app.ingestor.pipeline.contracts.tests.postgres import (
@@ -275,8 +282,8 @@ class TestActivePlayerIdentity:
         return cursor.fetchone()[0]
 
     def test_mapped_slug_keeps_its_player_over_a_name_match(self, cursor, capwages_id):
-        cursor.execute("""INSERT INTO players(id,first_name,last_name)
-            VALUES (20001,'Renamed','Person'),(20002,'Pat','Doe')""")
+        cursor.execute("""INSERT INTO players(id,first_name,last_name,birth_date)
+            VALUES (20001,'Renamed','Person',NULL),(20002,'Pat','Doe','1990-01-01')""")
         cursor.execute(
             """INSERT INTO player_external_ids(player_id,source_id,external_id)
                VALUES (20001,%s,'pat-doe')""",
@@ -288,7 +295,7 @@ class TestActivePlayerIdentity:
             team="DET",
             position="C",
             nationality=None,
-            birth_date=None,
+            birth_date="1990-01-01",
         )
 
         player_id = resolve_active_player(
@@ -334,3 +341,56 @@ class TestActivePlayerIdentity:
             (capwages_id,),
         )
         assert cursor.fetchall() == [(player_id,)]
+
+    @pytest.fixture
+    def original_and_namesake(self, cursor):
+        cursor.execute("""INSERT INTO players(id,first_name,last_name,birth_date)
+            VALUES (20002,'Pat','Doe','1990-01-01')""")
+        return tuple(
+            ActiveContractProfile(
+                player=ActivePlayer(
+                    name="Pat Doe",
+                    slug=slug,
+                    team="DET",
+                    position="C",
+                    nationality=None,
+                    birth_date=birth_date,
+                ),
+                contracts=(),
+            )
+            for slug, birth_date in (
+                ("pat-doe", "1990-01-01"),
+                ("pat-doe-2", "2000-02-02"),
+            )
+        )
+
+    @pytest.mark.parametrize(
+        "runs",
+        [
+            pytest.param([[0, 1]], id="original-first"),
+            pytest.param([[1, 0]], id="namesake-first"),
+            pytest.param([[1], [1, 0]], id="namesake-from-earlier-run"),
+        ],
+    )
+    def test_namesake_born_on_another_date_does_not_duplicate_the_original(
+        self, cursor, capwages_id, original_and_namesake, runs
+    ):
+        for order in runs:
+            save_active_snapshot(
+                cursor,
+                ActiveContractSnapshot(
+                    profiles=tuple(original_and_namesake[index] for index in order),
+                    failed_slugs=(),
+                ),
+            )
+
+        cursor.execute(
+            """SELECT external_id, player_id = 20002 FROM player_external_ids
+               WHERE source_id=%s ORDER BY external_id""",
+            (capwages_id,),
+        )
+        assert cursor.fetchall() == [("pat-doe", True), ("pat-doe-2", False)]
+        cursor.execute(
+            "SELECT count(*) FROM players WHERE first_name='Pat' AND last_name='Doe'"
+        )
+        assert cursor.fetchone() == (2,)
