@@ -10,7 +10,7 @@ from app.ingestor.pipeline.errors import (
     DuplicateRatioViolation,
     RowCountViolation,
 )
-from app.ingestor.sources.moneypuck.services import (
+from app.ingestor.sources.moneypuck.parse import (
     normalize_row,
 )
 from app.ingestor.sources.nhl.stats.parse import (

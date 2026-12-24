@@ -1,7 +1,6 @@
 """Load and validate MoneyPuck snapshots before the repository is called."""
 
 from dataclasses import dataclass
-import json
 from typing import Protocol, runtime_checkable
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
@@ -13,13 +12,13 @@ from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     PlayerKind,
     StatRow,
-    StatLayout,
 )
 from app.ingestor.pipeline.repository.http import (
     SourceClient,
 )
 from app.ingestor.pipeline.domain import select_stat_layout
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.parse import normalize_row
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckOptions,
     MoneyPuckSnapshot,
 )
@@ -29,17 +28,9 @@ from app.ingestor.pipeline.policy import (
     validate_rows,
     find_quality_options_violation,
 )
-from app.ingestor.pipeline.schemas import (
-    MoneyPuckRow,
-    validate_payload,
-)
 from app.ingestor.pipeline.repository import read_csv
 from app.ingestor.pipeline.util import (
-    parse_number,
-    parse_team_abbreviation,
     parse_csv,
-    normalize_position,
-    hash_source_row,
 )
 
 
@@ -108,35 +99,3 @@ class MoneyPuckService:
         return self.repository.persist(
             MoneyPuckSnapshot(rows=tuple(rows), quality=tuple(reports))
         )
-
-
-def normalize_row(
-    raw: dict[str, object], kind: PlayerKind, layout: StatLayout
-) -> StatRow:
-    value = validate_payload(
-        raw,
-        MoneyPuckRow,
-        source=f"MoneyPuck {kind}",
-    )
-    metrics = tuple(
-        parse_number(raw.get(spec.source_field), spec.integer)
-        for spec in layout.metrics
-    )
-    extra = {
-        key: parse_number(item) if item not in (None, "") else None
-        for key, item in raw.items()
-    }
-    team = parse_team_abbreviation(value.team)
-    return StatRow(
-        kind=kind,
-        external_id=str(value.playerId),
-        season=value.season,
-        name=value.name,
-        position=normalize_position(value.position, kind == PlayerKind.GOALIE),
-        teams=(team,) if team is not None else (),
-        game_type=2,
-        situation=value.situation[:24],
-        metrics=metrics,
-        source_row_hash=hash_source_row(raw),
-        extra_metrics_json=json.dumps(extra),
-    )

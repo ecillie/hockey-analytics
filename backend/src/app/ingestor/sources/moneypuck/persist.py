@@ -10,7 +10,7 @@ from app.ingestor.pipeline.domain import (
     WriteCounts,
 )
 from app.ingestor.pipeline.domain import select_stat_layout
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
 from app.ingestor.pipeline.repository import (

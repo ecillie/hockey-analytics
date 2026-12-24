@@ -32,10 +32,10 @@ from app.ingestor.derived.roster_status.domain import RosterStatus
 from app.ingestor.derived.roster_status.repository import (
     PostgresRosterRepository,
 )
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
-from app.ingestor.sources.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.persist import (
     PostgresMoneyPuckRepository,
 )
 from app.ingestor.sources.nhl.stats.rules import (
