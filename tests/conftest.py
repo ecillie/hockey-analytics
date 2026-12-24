@@ -11,6 +11,14 @@ from sqlalchemy.engine import make_url
 from app.util.tests.fakes import reject_network_access
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--record-golden",
+        action="store_true",
+        help="rewrite the golden API responses from the current code",
+    )
+
+
 def pytest_report_header() -> str:
     return f"scikit-learn {sklearn.__version__} initialized before collection"
 
