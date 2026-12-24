@@ -65,6 +65,7 @@ CONTRACT_SEASONS = (
 
 CONTRACT_PLAYERS = (
     select(Contract.player_id)
+    .distinct()
     .select_from(Contract)
     .join(ContractSeason, ContractSeason.contract_id == Contract.id)
     .where(

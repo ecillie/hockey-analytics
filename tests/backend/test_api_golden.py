@@ -990,3 +990,10 @@ def test_age_check_masks_only_the_number():
     assert mask_ages(body, (date(2026, 6, 30),)) == (
         b'{"birthDate":"2000-07-01","age":"<age>","x":1},{"birthDate":null,"age":null}'
     )
+
+
+def test_team_contracts_lists_each_player_once(golden_engine):
+    response = request_api(golden_engine, "/api/teams/101/contracts?season=2025")
+    ids = [entry["player"]["id"] for entry in response.json()["contracts"]]
+    assert 1110 in ids
+    assert len(ids) == len(set(ids))
