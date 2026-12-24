@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, MetaData, Table, select, text
 from sqlalchemy.orm import Session
 
 from app.api.domain import PlayerSort
@@ -50,6 +50,8 @@ AGE_FIELD = re.compile(
 # order, so a query that loses an ORDER BY term returns different bytes.
 EXTRA_SQL = r"""
 DELETE FROM seasons WHERE start_year NOT BETWEEN 2005 AND 2026;
+-- Moves 2005 to the end of the table, so an unordered season query shows.
+UPDATE seasons SET label = label WHERE start_year = 2005;
 
 INSERT INTO teams (id, nhl_team_id, abbreviation, name, city, active) VALUES
     (107, 7, 'GA2', 'Gammas', 'Gamma Port', TRUE),
@@ -89,7 +91,13 @@ INSERT INTO players (id, first_name, last_name, birth_date, primary_position, sh
     (1150, 'Idle', 'Netminder', '2000-05-05', 'G', 'L', 'CAN', TRUE, 'MINORS'),
     (1151, 'Rostered', 'Netminder', '2000-06-06', 'G', 'R', 'CAN', TRUE, 'ACTIVE'),
     (1152, 'Plain', 'Netminder', '2000-07-07', 'G', 'L', 'CAN', TRUE, 'ACTIVE'),
-    (1160, 'Sixth', 'Defender', '2000-08-08', 'D', 'R', 'CAN', TRUE, 'ACTIVE');
+    (1160, 'Sixth', 'Defender', '2000-08-08', 'D', 'R', 'CAN', TRUE, 'ACTIVE'),
+    (1170, 'Relief', 'Netminder', '2000-09-09', 'G', 'L', 'CAN', TRUE, 'ACTIVE'),
+    (1171, 'Third', 'Center', '2000-10-10', 'C', 'L', 'CAN', TRUE, 'ACTIVE'),
+    (1172, 'Fourth', 'Center', '2000-11-11', 'C', 'R', 'CAN', TRUE, 'ACTIVE'),
+    (1173, 'Seventh', 'Defender', '2000-01-20', 'D', 'L', 'CAN', TRUE, 'ACTIVE'),
+    (1174, 'Eighth', 'Defender', '2000-02-20', 'D', 'R', 'CAN', TRUE, 'ACTIVE'),
+    (1175, 'Ninth', 'Defender', '2000-03-20', 'D', 'L', 'CAN', TRUE, 'ACTIVE');
 
 INSERT INTO player_team_stints (player_id, season_start_year, team_id, joined_on, departed_on) VALUES
     (1002, 2024, 104, '2024-07-01', NULL),
@@ -127,7 +135,14 @@ INSERT INTO player_team_stints (player_id, season_start_year, team_id, joined_on
     (1150, 2025, 104, '2025-07-01', NULL),
     (1151, 2025, 104, '2025-07-01', NULL),
     (1152, 2025, 106, '2025-07-01', NULL),
-    (1160, 2025, 106, '2025-07-01', NULL);
+    (1160, 2025, 106, '2025-07-01', NULL),
+    (1170, 2025, 101, '2025-07-01', '2026-01-01'),
+    (1170, 2025, 102, '2026-01-02', NULL),
+    (1171, 2025, 107, '2025-07-01', NULL),
+    (1172, 2025, 107, '2025-07-01', NULL),
+    (1173, 2025, 107, '2025-07-01', NULL),
+    (1174, 2025, 107, '2025-07-01', NULL),
+    (1175, 2025, 107, '2025-07-01', NULL);
 
 INSERT INTO skater_season_stats
     (player_id, season_start_year, team_id, stat_scope, game_type, source_id,
@@ -147,6 +162,15 @@ VALUES
     (1111, 2025, NULL, 'TOTAL', 2, 1, 15, 7, 13, 20, 3, 8, 2, 6, 0, 35),
     (1123, 2025, NULL, 'TOTAL', 2, 1, 40, 2, 3, 5, -7, 26, 0, 0, 0, 39),
     (1160, 2025, NULL, 'TOTAL', 2, 1, 40, 6, 21, 27, 6, 12, 2, 9, 0, 88),
+    (1171, 2025, NULL, 'TOTAL', 2, 1, 20, 4, 5, 9, -3, 8, 1, 2, 0, 33),
+    (1172, 2025, NULL, 'TOTAL', 2, 1, 20, 6, 8, 14, 1, 4, 2, 4, 0, 41),
+    (1173, 2025, NULL, 'TOTAL', 2, 1, 20, 2, 7, 9, 2, 10, 0, 1, 0, 29),
+    (1174, 2025, NULL, 'TOTAL', 2, 1, 20, 3, 10, 13, 7, 6, 1, 3, 0, 37),
+    (1175, 2025, NULL, 'TOTAL', 2, 1, 20, 1, 9, 10, -1, 14, 0, 2, 0, 31),
+    (1004, 2024, NULL, 'TOTAL', 2, 1, 20, 5, 6, 11, 0, 2, 1, 2, 0, 40),
+    (1110, 2024, NULL, 'TOTAL', 2, 1, 20, 7, 4, 11, -2, 8, 2, 3, 0, 46),
+    (1122, 2024, NULL, 'TOTAL', 2, 1, 20, 3, 9, 12, 4, 6, 0, 1, 0, 38),
+    (1131, 2024, NULL, 'TOTAL', 2, 1, 20, 2, 5, 7, -4, 12, 0, 0, 0, 27),
     (1001, 2025, NULL, 'TOTAL', 3, 1, 5, 3, 1, 4, 1, 2, 1, 1, 0, 12),
     (1002, 2025, NULL, 'TOTAL', 3, 1, 6, 6, 6, 12, 6, 6, 6, 6, 6, 60),
     (1002, 2024, NULL, 'TOTAL', 2, 1, 10, 1, 1, 2, 0, 0, 0, 0, 0, 9),
@@ -176,6 +200,15 @@ VALUES
     (1111, 2025, NULL, 'TOTAL', 2, 'all', 2, 15, 13500.7, 220, 9.0, 5.5, 0.53, 4, 5, 6, 2, 4),
     (1123, 2025, NULL, 'TOTAL', 2, 'all', 2, 40, 28000, 480, 2.0, 1, 0.41, 61, 7, 13, 12, 3),
     (1160, 2025, NULL, 'TOTAL', 2, 'all', 2, 40, 52000, 610, 20.0, 4.5, 0.54, 49, 17, 14, 7, 6),
+    (1171, 2025, NULL, 'TOTAL', 2, 'all', 2, 20, 22000, 280, 8.0, 3, 0.47, 6, 7, 5, 2, 3),
+    (1172, 2025, NULL, 'TOTAL', 2, 'all', 2, 20, 23000, 290, 12.0, 5, 0.52, 7, 9, 6, 1, 4),
+    (1173, 2025, NULL, 'TOTAL', 2, 'all', 2, 20, 20000, 300, 9.0, 2, 0.49, 31, 5, 7, 4, 2),
+    (1174, 2025, NULL, 'TOTAL', 2, 'all', 2, 20, 24000, 340, 14.0, 3, 0.55, 33, 8, 6, 3, 5),
+    (1175, 2025, NULL, 'TOTAL', 2, 'all', 2, 20, 28000, 390, 11.0, 2.5, 0.46, 44, 6, 9, 7, 1),
+    (1004, 2024, NULL, 'TOTAL', 2, 'all', 2, 20, 18000, 250, 6.0, 4, 0.51, 5, 6, 4, 1, 2),
+    (1110, 2024, NULL, 'TOTAL', 2, 'all', 2, 20, 22000, 270, 9.0, 5, 0.48, 8, 7, 8, 4, 3),
+    (1122, 2024, NULL, 'TOTAL', 2, 'all', 2, 20, 24000, 310, 10.0, 3, 0.53, 9, 4, 3, 2, 2),
+    (1131, 2024, NULL, 'TOTAL', 2, 'all', 2, 20, 26000, 330, 7.0, 2, 0.44, 11, 3, 6, 5, 1),
     (1001, 2025, NULL, 'TOTAL', 3, 'all', 2, 5, 6000, 60, 9.0, 3, 0.70, 1, 1, 1, 1, 1),
     (1001, 2025, NULL, 'TOTAL', 2, '5on5', 2, 82, 70000, 700, 30.0, 12, 0.52, 9, 9, 9, 9, 9),
     (1002, 2025, NULL, 'TOTAL', 3, 'all', 2, 6, 9000, 90, 9.0, 3, 0.90, 9, 9, 9, 9, 9),
@@ -197,7 +230,12 @@ VALUES
     (1006, 2025, NULL, 'TOTAL', 3, 1, 4, 2, 2, 0, 111, 100, 11, 0, 14000),
     (1006, 2024, NULL, 'TOTAL', 2, 1, 11, 6, 4, 1, 330, 300, 30, 1, 39000),
     (1150, 2025, NULL, 'TOTAL', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0),
-    (1152, 2025, NULL, 'TOTAL', 2, 1, 5, 2, 3, 0, 150, 130, 20, 0, 18000);
+    (1152, 2025, NULL, 'TOTAL', 2, 1, 5, 2, 3, 0, 150, 130, 20, 0, 18000),
+    (1170, 2025, 101, 'TEAM', 2, 1, 6, 3, 2, 1, 170, 153, 17, 0, 21000),
+    (1170, 2025, 102, 'TEAM', 2, 1, 9, 4, 4, 1, 260, 236, 24, 1, 31000),
+    (1170, 2024, NULL, 'TOTAL', 2, 1, 20, 9, 8, 3, 600, 544, 56, 2, 70000),
+    (1170, 2025, NULL, 'TOTAL', 3, 1, 2, 1, 1, 0, 55, 49, 6, 0, 7000),
+    (1006, 2023, NULL, 'TOTAL', 3, 1, 7, 4, 3, 0, 200, 182, 18, 1, 25000);
 
 INSERT INTO goalie_advanced_season_stats
     (player_id, season_start_year, team_id, stat_scope, game_type, situation,
@@ -384,7 +422,7 @@ LISTING_CASES = build_cases(
 
 PLAYER_IDS = (1001, 1002, 1003, 1005, 1006, 1007, 1112, 1120, 1121, 1122, 1123, 1124)
 STATS_PLAYERS = (
-    1001, 1002, 1004, 1006, 1007, 1107, 1108, 1109, 1112, 1150, 1151, 1152,
+    1001, 1002, 1004, 1006, 1007, 1107, 1108, 1109, 1112, 1150, 1151, 1152, 1170,
 )  # fmt: skip
 VALUE_PLAYERS = (1001, 1003, 1004, 1005, 1006, 1007, 1106, 1107, 1109, 1112)
 HISTORY_PLAYERS = (1001, 1002, 1005, 1006, 1007, 1108, 1120)
@@ -477,6 +515,8 @@ LEAGUE_CASES = (
             "search-team-by-city-and-name": "/api/search?q=City%20Alp&types=team",
             "search-team-by-abbreviation": "/api/search?q=aaa&types=team",
             "search-team-without-city": "/api/search?q=Nomads%20NOM&types=team",
+            "search-team-name-order": "/api/search?q=City&types=team",
+            "search-team-limit": "/api/search?q=City&types=team&limit=2",
             "search-nothing": "/api/search?q=qqqq",
         }
     )
@@ -689,14 +729,26 @@ def load_recordings() -> dict[str, Recording]:
 
 @pytest.fixture(scope="module")
 def golden_engine(postgres_api_engine) -> Generator[Engine]:
-    """The shared seeded database plus this module's rows, restored afterwards."""
+    """The shared seeded database plus this module's rows, restored afterwards.
+
+    Seasons are reference data that the shared seed leaves alone, so rows other
+    tests added outside the migrated range are removed here and put back.
+    """
     with postgres_api_engine.begin() as connection:
+        seasons = Table("seasons", MetaData(), autoload_with=connection)
+        outside = ~seasons.c.start_year.between(2005, 2026)
+        removed = [
+            dict(row)
+            for row in connection.execute(select(seasons).where(outside)).mappings()
+        ]
         connection.exec_driver_sql(EXTRA_SQL)
     try:
         yield postgres_api_engine
     finally:
         with postgres_api_engine.begin() as connection:
             connection.exec_driver_sql(SEED_SQL)
+            if removed:
+                connection.execute(seasons.insert(), removed)
 
 
 @pytest.fixture(scope="module")
@@ -795,6 +847,50 @@ def test_roster_returns_the_first_hundred_players_by_name(crowded_roster):
     assert response.status_code == 200
     ids = [player["id"] for player in response.json()["players"]]
     assert ids == list(range(5100, 5000, -1))
+
+
+@pytest.fixture
+def tied_rankings(golden_engine) -> Generator[Engine]:
+    """Thirty centers with identical statistics, inserted in descending id order."""
+    with golden_engine.begin() as connection:
+        connection.exec_driver_sql(
+            """
+            INSERT INTO players (id, first_name, last_name, primary_position)
+                SELECT n, 'Tied', 'Ranking', 'C'
+                FROM generate_series(5329, 5300, -1) n;
+            INSERT INTO skater_season_stats
+                (player_id, season_start_year, stat_scope, game_type, source_id,
+                 games_played)
+                SELECT n, 2025, 'TOTAL', 2, 1, 40
+                FROM generate_series(5329, 5300, -1) n;
+            INSERT INTO skater_advanced_season_stats
+                (player_id, season_start_year, stat_scope, game_type, situation,
+                 source_id, games_played, ice_time_seconds, game_score)
+                SELECT n, 2025, 'TOTAL', 2, 'all', 2, 40, 40000, 25.0
+                FROM generate_series(5329, 5300, -1) n;
+            """
+        )
+    try:
+        yield golden_engine
+    finally:
+        with golden_engine.begin() as connection:
+            connection.exec_driver_sql(
+                "DELETE FROM players WHERE id BETWEEN 5300 AND 5329"
+            )
+
+
+def test_rankings_list_tied_players_in_id_order(tied_rankings):
+    """The recordings cannot show this tie-break; a large tie does.
+
+    Without it the database sorts equal values in no particular order.
+    """
+    response = request_api(
+        tied_rankings, "/api/rankings/hockey-value?season=2025&limit=100"
+    )
+    assert response.status_code == 200
+    tied = [player for player in response.json() if 5300 <= player["id"] <= 5329]
+    assert len({player["hockeyValue"] for player in tied}) == 1
+    assert [player["id"] for player in tied] == list(range(5300, 5330))
 
 
 @pytest.fixture
