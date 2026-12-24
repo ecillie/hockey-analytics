@@ -16,11 +16,10 @@ from app.db.models import (
     Contract,
     ContractSeason,
     Player,
-    PlayerTeamStint,
     Season,
     Team,
 )
-from app.queries import shared
+from app.queries.players.selects import LATEST_STINT
 
 _TEAM_COLUMNS = (
     Team.id,
@@ -38,22 +37,14 @@ TEAM = select(*_TEAM_COLUMNS).where(Team.id == bindparam("team_id"))
 TEAMS = select(*_TEAM_COLUMNS).where(Team.active).order_by(Team.name, Team.id)
 
 
-# Unlike the player identity lookup, this order has no joined_on term.
-_LATEST_STINT = shared.latest_stint(
-    PlayerTeamStint.season_start_year.desc(),
-    PlayerTeamStint.departed_on.is_(None).desc(),
-    PlayerTeamStint.departed_on.desc().nulls_last(),
-    PlayerTeamStint.id.desc(),
-)
-
 ROSTER_COUNTS = (
     select(
         cast(Player.roster_status, Text).label("roster_status"),
         func.count().label("count"),
     )
     .select_from(Player)
-    .join(_LATEST_STINT, true())
-    .where(_LATEST_STINT.c.team_id == bindparam("team_id"))
+    .join(LATEST_STINT, true())
+    .where(LATEST_STINT.c.team_id == bindparam("team_id"))
     .group_by(Player.roster_status)
 )
 

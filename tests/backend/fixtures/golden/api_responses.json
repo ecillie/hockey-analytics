@@ -632,7 +632,7 @@
  "team-104": {
   "url": "/api/teams/104",
   "status": 200,
-  "body": "{\"id\":104,\"nhlTeamId\":4,\"abbreviation\":\"GA1\",\"name\":\"Gammas\",\"city\":\"Gamma City\",\"active\":true,\"rosterCounts\":{\"ACTIVE\":3,\"MINORS\":1,\"LTIR\":0,\"UNKNOWN\":1}}"
+  "body": "{\"id\":104,\"nhlTeamId\":4,\"abbreviation\":\"GA1\",\"name\":\"Gammas\",\"city\":\"Gamma City\",\"active\":true,\"rosterCounts\":{\"ACTIVE\":3,\"MINORS\":2,\"LTIR\":1,\"UNKNOWN\":1}}"
  },
  "team-105": {
   "url": "/api/teams/105",
@@ -647,7 +647,7 @@
  "team-107": {
   "url": "/api/teams/107",
   "status": 200,
-  "body": "{\"id\":107,\"nhlTeamId\":7,\"abbreviation\":\"GA2\",\"name\":\"Gammas\",\"city\":\"Gamma Port\",\"active\":true,\"rosterCounts\":{\"ACTIVE\":5,\"MINORS\":1,\"LTIR\":1,\"UNKNOWN\":0}}"
+  "body": "{\"id\":107,\"nhlTeamId\":7,\"abbreviation\":\"GA2\",\"name\":\"Gammas\",\"city\":\"Gamma Port\",\"active\":true,\"rosterCounts\":{\"ACTIVE\":5,\"MINORS\":0,\"LTIR\":0,\"UNKNOWN\":0}}"
  },
  "roster-101": {
   "url": "/api/teams/101/roster?season=2025",

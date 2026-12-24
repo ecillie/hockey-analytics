@@ -24,7 +24,7 @@ from app.db.models import (
 )
 from app.queries import shared
 
-_LATEST_STINT = shared.latest_stint(
+LATEST_STINT = shared.latest_stint(
     PlayerTeamStint.season_start_year.desc(),
     PlayerTeamStint.departed_on.is_(None).desc(),
     PlayerTeamStint.departed_on.desc().nulls_last(),
@@ -43,8 +43,8 @@ PLAYER_IDENTITY = (
         Team.active.label("team_active"),
     )
     .select_from(Player)
-    .outerjoin(_LATEST_STINT, true())
-    .outerjoin(Team, Team.id == _LATEST_STINT.c.team_id)
+    .outerjoin(LATEST_STINT, true())
+    .outerjoin(Team, Team.id == LATEST_STINT.c.team_id)
     .where(Player.id == bindparam("player_id"))
 )
 

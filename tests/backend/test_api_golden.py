@@ -850,6 +850,48 @@ def test_roster_returns_the_first_hundred_players_by_name(crowded_roster):
 
 
 @pytest.fixture
+def tied_stints(golden_engine) -> Generator[Engine]:
+    """A player with two open stints; the later join has the lower stint id."""
+    with golden_engine.begin() as connection:
+        connection.exec_driver_sql(
+            """
+            INSERT INTO teams (id, abbreviation, name)
+                VALUES (151, 'JNL', 'Joined Later'), (152, 'JNE', 'Joined Earlier');
+            INSERT INTO players (id, first_name, last_name, roster_status)
+                VALUES (5400, 'Tied', 'Stint', 'MINORS');
+            INSERT INTO player_team_stints
+                (player_id, season_start_year, team_id, joined_on)
+                VALUES (5400, 2025, 151, '2026-01-01');
+            INSERT INTO player_team_stints
+                (player_id, season_start_year, team_id, joined_on)
+                VALUES (5400, 2025, 152, '2025-07-01');
+            """
+        )
+    try:
+        yield golden_engine
+    finally:
+        with golden_engine.begin() as connection:
+            connection.exec_driver_sql(
+                """
+                DELETE FROM players WHERE id = 5400;
+                DELETE FROM teams WHERE id IN (151, 152);
+                """
+            )
+
+
+def test_roster_counts_follow_the_team_on_the_player_profile(tied_stints):
+    profile = request_api(tied_stints, "/api/players/5400").json()
+    counted = {
+        team_id: request_api(tied_stints, f"/api/teams/{team_id}").json()[
+            "rosterCounts"
+        ]["MINORS"]
+        for team_id in (151, 152)
+    }
+    assert profile["team"]["id"] == 151
+    assert counted == {151: 1, 152: 0}
+
+
+@pytest.fixture
 def tied_rankings(golden_engine) -> Generator[Engine]:
     """Thirty centers with identical statistics, inserted in descending id order."""
     with golden_engine.begin() as connection:
