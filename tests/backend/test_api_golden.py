@@ -1017,7 +1017,9 @@ def test_team_contracts_lists_each_player_once(golden_engine):
 
 
 @pytest.mark.parametrize(
-    "term", ["%_", "_\\", "\\N"], ids=["percent", "underscore", "backslash"]
+    "term",
+    ["%_", "_\\", "\\N"],
+    ids=["percent-then-underscore", "underscore-then-backslash", "backslash"],
 )
 def test_search_treats_pattern_characters_as_ordinary_text(golden_engine, term):
     with dataset_variant(golden_engine, "literal-search-characters"):
@@ -1025,4 +1027,11 @@ def test_search_treats_pattern_characters_as_ordinary_text(golden_engine, term):
         listed = request_api(golden_engine, f"/api/players?search={quote(term)}").json()
     assert [player["id"] for player in found["players"]] == [9001]
     assert [team["id"] for team in found["teams"]] == [9001]
+    assert [player["id"] for player in listed["data"]] == [9001]
+
+
+def test_player_listing_treats_a_lone_percent_sign_literally(golden_engine):
+    """Only the listing accepts one character; longer terms also hold ``_`` or ``\\``."""
+    with dataset_variant(golden_engine, "literal-search-characters"):
+        listed = request_api(golden_engine, "/api/players?search=%25").json()
     assert [player["id"] for player in listed["data"]] == [9001]
