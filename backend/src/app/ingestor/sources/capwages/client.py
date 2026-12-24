@@ -88,7 +88,11 @@ class ActiveContractService:
             }
             for future in as_completed(futures):
                 slug = futures[future]
-                completed = resolve_profile_future(future)
+                try:
+                    completed = resolve_profile_future(future)
+                except BaseException:
+                    executor.shutdown(wait=False, cancel_futures=True)
+                    raise
                 if completed is None:
                     failed.append(slug)
                 if completed is not None:

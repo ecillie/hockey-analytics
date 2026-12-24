@@ -1,9 +1,11 @@
 """Contract option validation and bounded profile session ownership."""
 
 import json
-from dataclasses import replace
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock
 import asyncio
 import pytest
 from app.util.config import AppEnvironment, DatabaseSettings
@@ -29,7 +31,10 @@ from app.ingestor.sources.capwages.client import (
     ActiveContractService,
 )
 from app.ingestor.pipeline.contracts.domain import Candidate, StoredContract
-from app.ingestor.pipeline.contracts.errors import ReconciliationFailure
+from app.ingestor.pipeline.contracts.errors import (
+    ContractDocumentError,
+    ReconciliationFailure,
+)
 from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
     SynchronizedProfileSession,
@@ -626,3 +631,49 @@ class TestContractFixtureOwnership:
             assert observed.tradevalue_cleanup is next(
                 value for key, value in scenario.probe.failures.items() if key != "seed"
             )
+
+
+class TestActiveProfileFailure:
+    @pytest.fixture
+    def site(self):
+        rows = [
+            [f"Player {index}", f"player-{index}", "AAA", "C"] + [None] * 27
+            for index in range(5)
+        ]
+        return FailingProfileSite(
+            index_html='<script id="__NEXT_DATA__" type="application/json">'
+            + json.dumps({"props": {"pageProps": {"playersArray": rows}}})
+            + "</script>"
+        )
+
+    def test_parse_failure_cancels_queued_fetches(self, site):
+        service = ActiveContractService(
+            session_factory=site.open_session,
+            repository_factory=open_active_repository,
+        )
+
+        with pytest.raises(ContractDocumentError):
+            service.fetch_snapshot(ActiveContractOptions(minimum_players=5, workers=1))
+
+        # The worker may already hold the second profile when the first fails.
+        assert len(site.profile_requests) <= 2
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class FailingProfileSite:
+    index_html: str
+    profile_requests: list[str] = field(default_factory=list)
+
+    @contextmanager
+    def open_session(self) -> Generator["FailingProfileSite"]:
+        yield self
+
+    def get(self, url: str, *, timeout: float) -> SavedResponse:
+        text = self.index_html
+        if not url.endswith("/active"):
+            self.profile_requests.append(url)
+            # Holds later fetches long enough for the queue to be cancelled.
+            if len(self.profile_requests) > 1:
+                Event().wait(0.5)
+            text = ""
+        return SavedResponse(status_code=200, headers={}, text=text, url=url)
