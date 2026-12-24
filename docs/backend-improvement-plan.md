@@ -41,8 +41,8 @@ backend/
         nhl/                  schedule, standings, rosters, stats
         nhl_edge/             added after the Edge spike
         moneypuck/
-        capspace/
-        capwages/
+        capspace/             client, parse, rules, persist; command in capspace.py
+        capwages/             client, parse, rules, persist
       derived/                built from stored data, not fetched
         roster_status/
         team_stints/
@@ -142,8 +142,8 @@ recorded as the one owner-approved exception.
 | `.../source_ingestion/nhl/`, `.../source_ingestion/schedule/` | `src/app/ingestor/sources/nhl/` (schedule as a subpackage) |
 | `.../source_ingestion/moneypuck/` | `src/app/ingestor/sources/moneypuck/` |
 | `.../contracts/` (shared parts) | `src/app/ingestor/pipeline/contracts/` |
-| `.../contracts/` CapSpace parts, `.../capspace.py` | `src/app/ingestor/sources/capspace/` |
-| `.../contracts/` CapWages parts, `active_*` | `src/app/ingestor/sources/capwages/` |
+| `.../contracts/` CapSpace parts, `.../capspace.py` | `src/app/ingestor/sources/capspace/` (`client.py`, `parse.py`, `rules.py`, `persist.py`; the command stays in `capspace.py`) |
+| `.../contracts/` CapWages parts, `active_*` | `src/app/ingestor/sources/capwages/` (`client.py`, `parse.py`, `rules.py`, `persist.py`) |
 | `.../tracking/`, `.../ingestion_tracking.py` | `src/app/ingestor/pipeline/tracking/` |
 | `.../roster_status/`, `.../populate_roster_status.py` | `src/app/ingestor/derived/roster_status/` |
 | `.../team_stints/` | `src/app/ingestor/derived/team_stints/` |

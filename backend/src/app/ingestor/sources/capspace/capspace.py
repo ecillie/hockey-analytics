@@ -1,16 +1,8 @@
-"""NHL contract ingestion from CapSpace, queried by NHL player ID.
+"""Command that gap-fills historical NHL contracts from CapSpace.
 
-Two stages share one fetch-and-reconcile path:
-
-- current contracts: every player on a roster this season, refreshed for this
-  season and the following ``horizon_years`` on every run;
-- historical contracts: played seasons in a range that still have no contract
-  season, filled once.
-
-CapWages profiles are kept as an optional fallback for the historical stage,
-off by default because capwages.com returns 403 to the ingestion client.
-Parsing and money normalisation are deliberately independent of PostgreSQL so
-saved source pages can be regression-tested without network access.
+It previews by default, applies the backfill with ``--apply`` and prints current
+coverage with ``--coverage``. The historical and current-contract ingestion
+stages live in ``client.py``.
 """
 
 import argparse
