@@ -18,6 +18,8 @@ from app.ingestor.pipeline.util import (
     hash_source_row,
 )
 
+DOTTED_TEAM_CODES = {"L.A": "LAK", "N.J": "NJD", "S.J": "SJS", "T.B": "TBL"}
+
 
 def normalize_row(
     raw: dict[str, object], kind: PlayerKind, layout: StatLayout
@@ -35,7 +37,8 @@ def normalize_row(
         key: parse_number(item) if item not in (None, "") else None
         for key, item in raw.items()
     }
-    team = parse_team_abbreviation(value.team)
+    code = ("" if value.team is None else value.team).strip().upper()
+    team = parse_team_abbreviation(DOTTED_TEAM_CODES.get(code, code))
     return StatRow(
         kind=kind,
         external_id=str(value.playerId),
