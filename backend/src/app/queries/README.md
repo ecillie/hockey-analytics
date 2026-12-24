@@ -1,19 +1,26 @@
 # queries
 
-Read queries: raw SQL text constants and the repository that runs them.
+Read queries: SQLAlchemy Core statements built from `app.db.models`, and the
+repository that runs them.
 
 Modules:
 
 - `repository.py`: the `ApiRepository` Protocol and `SqlApiRepository`, which
-  executes the SQL and returns rows.
-- `shared.py`: `SUMMARY_CTES`, the summary query prefix that the repository uses
-  for summary rows and the summary count, and the season lookup SQL
-  (`SEASONS_SQL`, `CURRENT_SEASON_SQL`, `HAS_SEASON_SQL`).
-- `players/sql.py`, `teams/sql.py`, `contracts/sql.py`: the SQL constants for
-  each domain.
+  executes the statements and returns rows. `read_one` and `read_all` validate
+  each row with pydantic.
+- `shared.py`: the parts several queries share. The latest-stint lookup
+  `LATEST_STINT`, used by the player and team statements. Helpers: `summed` and
+  `prefer_total`. Columns: `PLAYER_COLUMNS` and `FULL_NAME`. The
+  summary CTE `SUMMARY`, which the repository uses for summary rows and the
+  summary count. The season statements `SEASONS`, `CURRENT_SEASON` and
+  `HAS_SEASON`.
+- `players/selects.py`, `teams/selects.py`, `contracts/selects.py`: the
+  statements for each domain, named in upper case (for example
+  `PLAYER_IDENTITY`, `TEAMS` and `CONTRACT`).
 
-Belongs here: SQL text, and repository methods that take validated parameters
-and return rows.
+Belongs here: Core statements built from the models, with values passed to them
+as bound parameters, and repository methods that take validated parameters and
+return rows.
 
 Does not belong here: HTTP concerns, response rendering, or writes from
 ingestion.
