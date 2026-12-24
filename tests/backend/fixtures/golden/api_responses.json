@@ -149,15 +149,15 @@
   "status": 200,
   "body": "{\"data\":[{\"id\":1002,\"firstName\":\"Low\",\"lastName\":\"Forward\",\"fullName\":\"Low Forward\",\"birthDate\":\"1999-02-02\",\"age\":\"<age>\",\"primaryPosition\":\"LW\",\"shootsCatches\":\"L\",\"nationality\":\"USA\",\"active\":true,\"rosterStatus\":\"ACTIVE\",\"team\":{\"id\":102,\"nhlTeamId\":2,\"abbreviation\":\"BBB\",\"name\":\"Betas\",\"city\":\"Beta City\",\"active\":true},\"season\":2025,\"gamesPlayed\":20,\"goals\":2,\"assists\":3,\"points\":5,\"toiSeconds\":12000,\"gameScore\":1.6666667,\"gameScorePer60\":0.5000000099999999,\"hockeyValue\":-1.6666666500000002,\"projectedNextSeasonHockeyValue\":null,\"capHitCents\":null}],\"pagination\":{\"page\":1,\"pageSize\":100,\"totalItems\":1,\"totalPages\":1}}"
  },
- "players-search-wildcard-passes-through": {
-  "url": "/api/players?search=L_w&pageSize=100",
-  "status": 200,
-  "body": "{\"data\":[{\"id\":1002,\"firstName\":\"Low\",\"lastName\":\"Forward\",\"fullName\":\"Low Forward\",\"birthDate\":\"1999-02-02\",\"age\":\"<age>\",\"primaryPosition\":\"LW\",\"shootsCatches\":\"L\",\"nationality\":\"USA\",\"active\":true,\"rosterStatus\":\"ACTIVE\",\"team\":{\"id\":102,\"nhlTeamId\":2,\"abbreviation\":\"BBB\",\"name\":\"Betas\",\"city\":\"Beta City\",\"active\":true},\"season\":2025,\"gamesPlayed\":20,\"goals\":2,\"assists\":3,\"points\":5,\"toiSeconds\":12000,\"gameScore\":1.6666667,\"gameScorePer60\":0.5000000099999999,\"hockeyValue\":-1.6666666500000002,\"projectedNextSeasonHockeyValue\":null,\"capHitCents\":null}],\"pagination\":{\"page\":1,\"pageSize\":100,\"totalItems\":1,\"totalPages\":1}}"
- },
  "players-filters-combined": {
   "url": "/api/players?team=bbb&position=C&rosterStatus=ACTIVE&search=High&sort=name&order=asc",
   "status": 200,
   "body": "{\"data\":[{\"id\":1004,\"firstName\":\"High\",\"lastName\":\"Forward\",\"fullName\":\"High Forward\",\"birthDate\":\"2001-04-04\",\"age\":\"<age>\",\"primaryPosition\":\"C\",\"shootsCatches\":\"R\",\"nationality\":\"FIN\",\"active\":true,\"rosterStatus\":\"ACTIVE\",\"team\":{\"id\":102,\"nhlTeamId\":2,\"abbreviation\":\"BBB\",\"name\":\"Betas\",\"city\":\"Beta City\",\"active\":true},\"season\":2025,\"gamesPlayed\":50,\"goals\":25,\"assists\":35,\"points\":60,\"toiSeconds\":60000,\"gameScore\":60.0,\"gameScorePer60\":3.6,\"hockeyValue\":43.33333325,\"projectedNextSeasonHockeyValue\":null,\"capHitCents\":null}],\"pagination\":{\"page\":1,\"pageSize\":25,\"totalItems\":1,\"totalPages\":1}}"
+ },
+ "players-search-wildcard-is-literal": {
+  "url": "/api/players?search=L_w&pageSize=100",
+  "status": 200,
+  "body": "{\"data\":[],\"pagination\":{\"page\":1,\"pageSize\":100,\"totalItems\":0,\"totalPages\":0}}"
  },
  "players-default": {
   "url": "/api/players",
@@ -809,10 +809,10 @@
   "status": 200,
   "body": "{\"players\":[{\"id\":1101,\"firstName\":\"Twin\",\"lastName\":\"Skater\",\"fullName\":\"Twin Skater\",\"birthDate\":\"2000-12-31\",\"age\":\"<age>\",\"primaryPosition\":\"C\",\"shootsCatches\":\"L\",\"nationality\":\"CAN\",\"active\":true,\"rosterStatus\":\"ACTIVE\",\"team\":{\"id\":101,\"nhlTeamId\":1,\"abbreviation\":\"AAA\",\"name\":\"Alphas\",\"city\":\"Alpha City\",\"active\":true}},{\"id\":1102,\"firstName\":\"Twin\",\"lastName\":\"Skater\",\"fullName\":\"Twin Skater\",\"birthDate\":\"2000-12-31\",\"age\":\"<age>\",\"primaryPosition\":\"C\",\"shootsCatches\":\"L\",\"nationality\":\"CAN\",\"active\":true,\"rosterStatus\":\"ACTIVE\",\"team\":{\"id\":101,\"nhlTeamId\":1,\"abbreviation\":\"AAA\",\"name\":\"Alphas\",\"city\":\"Alpha City\",\"active\":true}}],\"teams\":[]}"
  },
- "search-player-wildcard-passes-through": {
+ "search-player-wildcard-is-literal": {
   "url": "/api/search?q=L_w&types=player",
   "status": 200,
-  "body": "{\"players\":[{\"id\":1002,\"firstName\":\"Low\",\"lastName\":\"Forward\",\"fullName\":\"Low Forward\",\"birthDate\":\"1999-02-02\",\"age\":\"<age>\",\"primaryPosition\":\"LW\",\"shootsCatches\":\"L\",\"nationality\":\"USA\",\"active\":true,\"rosterStatus\":\"ACTIVE\",\"team\":{\"id\":102,\"nhlTeamId\":2,\"abbreviation\":\"BBB\",\"name\":\"Betas\",\"city\":\"Beta City\",\"active\":true}}],\"teams\":[]}"
+  "body": "{\"players\":[],\"teams\":[]}"
  },
  "search-limit": {
   "url": "/api/search?q=er&limit=2",

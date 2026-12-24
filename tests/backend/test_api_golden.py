@@ -21,7 +21,7 @@ from datetime import date
 from itertools import combinations
 from pathlib import Path
 from typing import get_args
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -337,6 +337,23 @@ VARIANTS = {
         apply="UPDATE model_versions SET active = FALSE WHERE id = 3001",
         revert="UPDATE model_versions SET active = TRUE WHERE id = 3001",
     ),
+    # One player and one team whose names hold %, _ and backslash, spelled with
+    # chr() so the driver does not read the percent sign as a placeholder.
+    "literal-search-characters": DatasetVariant(
+        apply="""
+            INSERT INTO players (id, first_name, last_name, primary_position, active, roster_status)
+            VALUES (9001, 'Mark', chr(37) || chr(95) || chr(92) || 'Name', 'C', TRUE, 'ACTIVE');
+            INSERT INTO player_team_stints (player_id, season_start_year, team_id)
+            VALUES (9001, 2025, 101);
+            INSERT INTO teams (id, nhl_team_id, abbreviation, name, city, active)
+            VALUES (9001, 9001, 'MRK', 'Mark ' || chr(37) || chr(95) || chr(92) || 'Name', NULL, TRUE);
+        """,
+        revert="""
+            DELETE FROM player_team_stints WHERE player_id = 9001;
+            DELETE FROM players WHERE id = 9001;
+            DELETE FROM teams WHERE id = 9001;
+        """,
+    ),
     "hyphenated-model": DatasetVariant(
         apply="""
             INSERT INTO model_versions
@@ -401,12 +418,12 @@ FILTER_CASES = build_cases(
         "players-filter-status-unknown": "/api/players?rosterStatus=UNKNOWN&pageSize=100",
         "players-search-trimmed-any-case": "/api/players?search=%20%20forWARD%20&pageSize=100",
         "players-search-spans-first-and-last": "/api/players?search=ow%20For&pageSize=100",
-        "players-search-wildcard-passes-through": "/api/players?search=L_w&pageSize=100",
         "players-filters-combined": "/api/players?team=bbb&position=C&rosterStatus=ACTIVE&search=High&sort=name&order=asc",
     }
 )
 LISTING_CASES = build_cases(
     {
+        "players-search-wildcard-is-literal": "/api/players?search=L_w&pageSize=100",
         "players-default": "/api/players",
         UNFILTERED_ID: "/api/players?pageSize=100",
         "players-search-empty": "/api/players?search=&pageSize=100",
@@ -510,7 +527,7 @@ LEAGUE_CASES = (
             "search-team-only": "/api/search?q=er&types=team",
             "search-player-order-and-tie": "/api/search?q=forward&types=player",
             "search-player-duplicate-name": "/api/search?q=Twin%20Skater",
-            "search-player-wildcard-passes-through": "/api/search?q=L_w&types=player",
+            "search-player-wildcard-is-literal": "/api/search?q=L_w&types=player",
             "search-limit": "/api/search?q=er&limit=2",
             "search-team-by-city-and-name": "/api/search?q=City%20Alp&types=team",
             "search-team-by-abbreviation": "/api/search?q=aaa&types=team",
@@ -997,3 +1014,15 @@ def test_team_contracts_lists_each_player_once(golden_engine):
     ids = [entry["player"]["id"] for entry in response.json()["contracts"]]
     assert 1110 in ids
     assert len(ids) == len(set(ids))
+
+
+@pytest.mark.parametrize(
+    "term", ["%_", "_\\", "\\N"], ids=["percent", "underscore", "backslash"]
+)
+def test_search_treats_pattern_characters_as_ordinary_text(golden_engine, term):
+    with dataset_variant(golden_engine, "literal-search-characters"):
+        found = request_api(golden_engine, f"/api/search?q={quote(term)}").json()
+        listed = request_api(golden_engine, f"/api/players?search={quote(term)}").json()
+    assert [player["id"] for player in found["players"]] == [9001]
+    assert [team["id"] for team in found["teams"]] == [9001]
+    assert [player["id"] for player in listed["data"]] == [9001]

@@ -55,6 +55,12 @@ class ApiRepository(Protocol):
     def overview(self, season: int) -> tuple[SummaryRow, ...]: ...
 
 
+def contains_pattern(term: str) -> str:
+    """LIKE pattern matching ``term`` literally, using PostgreSQL's backslash escape."""
+    literal = term.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{literal}%"
+
+
 def read_one[T](
     session: Session,
     statement: Executable,
@@ -147,7 +153,7 @@ class SqlApiRepository:
         if query.roster_status is not None:
             criteria.append(summary.roster_status == query.roster_status)
         if query.search is not None and query.search != "":
-            criteria.append(summary.full_name.ilike(f"%{query.search.strip()}%"))
+            criteria.append(summary.full_name.ilike(contains_pattern(query.search)))
         total = self.session.execute(
             select(func.count()).select_from(shared.SUMMARY).where(*criteria),
             {"season": query.season},
@@ -273,7 +279,7 @@ class SqlApiRepository:
         return tuple(
             self.session.execute(
                 players_selects.SEARCH_PLAYERS,
-                {"q": f"%{query.strip()}%", "limit": limit},
+                {"q": contains_pattern(query), "limit": limit},
             ).scalars()
         )
 
@@ -281,7 +287,7 @@ class SqlApiRepository:
         return read_all(
             self.session,
             teams_selects.SEARCH_TEAMS,
-            {"q": f"%{query.strip()}%", "limit": limit},
+            {"q": contains_pattern(query), "limit": limit},
             TeamRow,
         )
 
