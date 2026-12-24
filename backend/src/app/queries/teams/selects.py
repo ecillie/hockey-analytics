@@ -19,7 +19,7 @@ from app.db.models import (
     Season,
     Team,
 )
-from app.queries.players.selects import LATEST_STINT
+from app.queries import shared
 
 _TEAM_COLUMNS = (
     Team.id,
@@ -43,8 +43,8 @@ ROSTER_COUNTS = (
         func.count().label("count"),
     )
     .select_from(Player)
-    .join(LATEST_STINT, true())
-    .where(LATEST_STINT.c.team_id == bindparam("team_id"))
+    .join(shared.LATEST_STINT, true())
+    .where(shared.LATEST_STINT.c.team_id == bindparam("team_id"))
     .group_by(Player.roster_status)
 )
 

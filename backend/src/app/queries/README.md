@@ -8,8 +8,9 @@ Modules:
 - `repository.py`: the `ApiRepository` Protocol and `SqlApiRepository`, which
   executes the statements and returns rows. `read_one` and `read_all` validate
   each row with pydantic.
-- `shared.py`: the parts several queries share. Helpers: `latest_stint`,
-  `summed` and `prefer_total`. Columns: `PLAYER_COLUMNS` and `FULL_NAME`. The
+- `shared.py`: the parts several queries share. The latest-stint lookup
+  `LATEST_STINT`, used by the player and team statements. Helpers: `summed` and
+  `prefer_total`. Columns: `PLAYER_COLUMNS` and `FULL_NAME`. The
   summary CTE `SUMMARY`, which the repository uses for summary rows and the
   summary count. The season statements `SEASONS`, `CURRENT_SEASON` and
   `HAS_SEASON`.

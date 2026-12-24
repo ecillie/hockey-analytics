@@ -18,19 +18,10 @@ from app.db.models import (
     GoalieAdvancedSeasonStat,
     GoalieSeasonStat,
     Player,
-    PlayerTeamStint,
     SkaterSeasonStat,
     Team,
 )
 from app.queries import shared
-
-LATEST_STINT = shared.latest_stint(
-    PlayerTeamStint.season_start_year.desc(),
-    PlayerTeamStint.departed_on.is_(None).desc(),
-    PlayerTeamStint.departed_on.desc().nulls_last(),
-    PlayerTeamStint.joined_on.desc().nulls_last(),
-    PlayerTeamStint.id.desc(),
-)
 
 PLAYER_IDENTITY = (
     select(
@@ -43,8 +34,8 @@ PLAYER_IDENTITY = (
         Team.active.label("team_active"),
     )
     .select_from(Player)
-    .outerjoin(LATEST_STINT, true())
-    .outerjoin(Team, Team.id == LATEST_STINT.c.team_id)
+    .outerjoin(shared.LATEST_STINT, true())
+    .outerjoin(Team, Team.id == shared.LATEST_STINT.c.team_id)
     .where(Player.id == bindparam("player_id"))
 )
 

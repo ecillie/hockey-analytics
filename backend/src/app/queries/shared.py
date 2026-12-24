@@ -24,7 +24,6 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.orm import InstrumentedAttribute, aliased
-from sqlalchemy.sql.selectable import LateralFromClause
 from sqlalchemy.types import TypeEngine
 
 from app.db.models import (
@@ -50,15 +49,20 @@ type SeasonStat = (
 )
 
 
-def latest_stint(*ordering: ColumnElement) -> LateralFromClause:
-    """Team of the enclosing query's player: the first stint in ``ordering``."""
-    return (
-        select(PlayerTeamStint.team_id)
-        .where(PlayerTeamStint.player_id == Player.id)
-        .order_by(*ordering)
-        .limit(1)
-        .lateral()
+# Team of the enclosing query's player: the latest season's open or last-ended stint.
+LATEST_STINT = (
+    select(PlayerTeamStint.team_id)
+    .where(PlayerTeamStint.player_id == Player.id)
+    .order_by(
+        PlayerTeamStint.season_start_year.desc(),
+        PlayerTeamStint.departed_on.is_(None).desc(),
+        PlayerTeamStint.departed_on.desc().nulls_last(),
+        PlayerTeamStint.joined_on.desc().nulls_last(),
+        PlayerTeamStint.id.desc(),
     )
+    .limit(1)
+    .lateral()
+)
 
 
 def summed(column: InstrumentedAttribute, type_: type[TypeEngine]) -> Label:
