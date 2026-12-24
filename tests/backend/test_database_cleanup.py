@@ -26,7 +26,7 @@ from app.util.observability.domain import LogFormat, LoggingSettings
 from app.util.observability.formatting import SafeFormatter
 from app.ingestor.pipeline.contracts import repository as contracts
 from app.ingestor.sources.capwages import (
-    active_repository as active_contracts,
+    persist as active_contracts,
 )
 from app.ingestor.derived.roster_status.domain import RosterStatus
 from app.ingestor.derived.roster_status.repository import (

@@ -7,7 +7,7 @@ import logging
 import pytest
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import open_database_cursor
-from app.ingestor.sources.capspace import capspace
+from app.ingestor.sources.capspace import client as capspace_client
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.util.observability.domain import InvocationContext
 from app.ingestor.pipeline.contracts.tests.postgres import (
@@ -68,7 +68,7 @@ class TestCommittedContractBatches:
         with pytest.raises(
             IngestionBatchError, match="late contract batch failed"
         ) as raised:
-            capspace.ingest_historical_contracts(
+            capspace_client.ingest_historical_contracts(
                 failing_batch.session,
                 first_season=2008,
                 last_season=2009,
@@ -101,7 +101,7 @@ class TestCommittedContractBatches:
         caplog.clear()
         failing_batch.remove_batch_failure()
 
-        result = capspace.ingest_historical_contracts(
+        result = capspace_client.ingest_historical_contracts(
             failing_batch.session,
             first_season=2008,
             last_season=2009,
@@ -124,7 +124,7 @@ class TestCommittedContractBatches:
     def test_preview_mutates_neither_contracts_snapshots_nor_tracking(
         self, scenario, logging_context, caplog
     ):
-        summary = capspace.preview_historical_contracts(
+        summary = capspace_client.preview_historical_contracts(
             scenario.session,
             first_season=2008,
             last_season=2009,
@@ -213,7 +213,7 @@ class TestContractSourceOwnership:
             yield scenario
 
     def test_same_source_id_for_another_player_is_a_conflict(self, scenario):
-        result = capspace.ingest_historical_contracts(
+        result = capspace_client.ingest_historical_contracts(
             scenario.session, first_season=2008, last_season=2009, player_id=10001
         )
 
@@ -236,7 +236,7 @@ class TestContractSourceOwnership:
     def test_empty_legacy_nhl_id_stays_an_unfetched_missing_identity(
         self, missing_nhl_id
     ):
-        result = capspace.ingest_historical_contracts(
+        result = capspace_client.ingest_historical_contracts(
             missing_nhl_id.session, first_season=2008, last_season=2009, player_id=10001
         )
 

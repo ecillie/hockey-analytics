@@ -6,7 +6,7 @@ from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 import json
 from unittest.mock import MagicMock
 from app.ingestor.pipeline.contracts.domain import ProfileStatus
-from app.ingestor.sources.capspace import capspace
+from app.ingestor.pipeline.contracts.domain import Candidate, ProfileResult
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -89,13 +89,13 @@ def capwages_html(nhl_id: int | None, season: int = 2010) -> str:
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class IdentityScenario:
-    candidate: capspace.Candidate
+    candidate: Candidate
     html: str
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class RequestScenario:
-    candidate: capspace.Candidate
+    candidate: Candidate
     session: ScriptedProfileSession
 
 
@@ -107,7 +107,7 @@ class TeamResolutionScenario:
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class MetricsScenario:
-    covered: capspace.Candidate
-    missing_id: capspace.Candidate
-    success: capspace.ProfileResult
-    failure: capspace.ProfileResult
+    covered: Candidate
+    missing_id: Candidate
+    success: ProfileResult
+    failure: ProfileResult

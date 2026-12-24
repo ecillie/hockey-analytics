@@ -1,6 +1,8 @@
 from pathlib import Path
 import pytest
-from app.ingestor.sources.capspace import capspace
+from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.pipeline.contracts.errors import ProfileFailureRatioError
+from app.ingestor.pipeline.errors import MissingSourceSnapshotError
 from app.ingestor.pipeline.contracts import repository as persistence
 from sqlalchemy import text
 from app.ingestor.pipeline.contracts.tests.postgres import (
@@ -28,11 +30,11 @@ class TestFirstApplySecondRunIsIdempotentAndGapDriven:
         self, scenario, database
     ):
         session = scenario
-        first = capspace.run_contract_sync(
+        first = capspace_client.run_contract_sync(
             session, dry_run=False, first_season=2008, last_season=2009, workers=1
         )
         first_counts = count_contract_rows(database)
-        second = capspace.run_contract_sync(
+        second = capspace_client.run_contract_sync(
             session, dry_run=False, first_season=2008, last_season=2009, workers=1
         )
 
@@ -90,7 +92,7 @@ class TestExistingContractGetsMissingSeasonWithoutOverwrite:
         self, scenario, database, preview_session, apply_session
     ):
         first = scenario
-        preview = capspace.run_contract_sync(
+        preview = capspace_client.run_contract_sync(
             preview_session,
             dry_run=True,
             first_season=2008,
@@ -101,7 +103,7 @@ class TestExistingContractGetsMissingSeasonWithoutOverwrite:
         assert preview["contract_seasons_created"] == 1
         assert count_contract_rows(database) == first
 
-        result = capspace.run_contract_sync(
+        result = capspace_client.run_contract_sync(
             apply_session,
             dry_run=False,
             first_season=2008,
@@ -143,7 +145,7 @@ class TestDryRunAndConflictAreMutationFree:
 
     @pytest.fixture
     def conflict(self, scenario, database):
-        preview = capspace.run_contract_sync(
+        preview = capspace_client.run_contract_sync(
             scenario.session,
             dry_run=True,
             first_season=2008,
@@ -171,7 +173,7 @@ class TestDryRunAndConflictAreMutationFree:
     ):
         assert conflict.preview["records_created"] == 0
         assert conflict.after_preview == conflict.before
-        result = capspace.run_contract_sync(
+        result = capspace_client.run_contract_sync(
             conflicting_session,
             dry_run=False,
             first_season=2008,
@@ -217,7 +219,7 @@ class TestTransactionRollsBackPartialPersistence:
     ):
         database = scenario
         with pytest.raises(RuntimeError, match="fixture failure"):
-            capspace.run_contract_sync(
+            capspace_client.run_contract_sync(
                 failed_session,
                 dry_run=False,
                 first_season=2008,
@@ -249,7 +251,7 @@ class TestAmbiguousContractMatches:
     def test_ambiguous_matches_are_preserved_without_season_writes(
         self, scenario, database
     ):
-        result = capspace.run_contract_sync(
+        result = capspace_client.run_contract_sync(
             scenario.session,
             dry_run=False,
             first_season=2008,
@@ -294,14 +296,14 @@ class TestCurrentContractsComeFromTheRosterNotStats:
     def test_rostered_player_is_refreshed_each_run_without_duplicates(
         self, scenario, database
     ):
-        with pytest.raises(capspace.MissingSourceSnapshotError):
-            capspace.load_current_contract_summary(season=2008)
+        with pytest.raises(MissingSourceSnapshotError):
+            capspace_client.load_current_contract_summary(season=2008)
 
-        first = capspace.ingest_current_contracts(
+        first = capspace_client.ingest_current_contracts(
             scenario, season=2008, horizon_years=3, workers=1
         )
         first_counts = count_contract_rows(database)
-        second = capspace.ingest_current_contracts(
+        second = capspace_client.ingest_current_contracts(
             scenario, season=2008, horizon_years=3, workers=1
         )
 
@@ -313,7 +315,9 @@ class TestCurrentContractsComeFromTheRosterNotStats:
         assert second.get("contract_seasons_created", 0) == 0
         assert second["contracts_matched"] == 1
         assert count_contract_rows(database) == first_counts
-        assert capspace.load_current_contract_summary(season=2008)["contracts"] == 1
+        assert (
+            capspace_client.load_current_contract_summary(season=2008)["contracts"] == 1
+        )
         with database.connect() as connection:
             seasons = connection.execute(
                 text(
@@ -339,7 +343,7 @@ class TestCurrentContractsFailWhenTooManyProfilesFail:
 
     @pytest.mark.integration
     def test_unparseable_profiles_fail_the_stage(self, scenario, database):
-        with pytest.raises(capspace.ProfileFailureRatioError):
-            capspace.ingest_current_contracts(
+        with pytest.raises(ProfileFailureRatioError):
+            capspace_client.ingest_current_contracts(
                 scenario, season=2008, horizon_years=1, workers=1
             )

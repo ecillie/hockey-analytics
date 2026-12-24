@@ -1,12 +1,11 @@
 """Typed PostgreSQL adapter for the active CapWages snapshot."""
 
 from collections import defaultdict
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from app.db.database import open_database_cursor
 from decimal import Decimal
-from typing import Protocol, runtime_checkable
 
 from app.db.database import open_database_transaction
 from app.util.observability.domain import DiagnosticContext
@@ -45,6 +44,7 @@ from app.ingestor.pipeline.util import (
 from app.ingestor.pipeline.util import (
     split_name as _split_name,
 )
+from app.ingestor.sources.capwages.client import ActiveContractRepository
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json
 
@@ -256,24 +256,12 @@ def save_active_snapshot(
     }
 
 
-@runtime_checkable
-class ActiveContractRepository(Protocol):
-    def save_snapshot(
-        self, snapshot: ActiveContractSnapshot
-    ) -> dict[str, int | str]: ...
-
-
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresActiveContractRepository:
     cursor: PgCursor
 
     def save_snapshot(self, snapshot: ActiveContractSnapshot) -> dict[str, int | str]:
         return save_active_snapshot(self.cursor, snapshot)
-
-
-type ActiveRepositoryFactory = Callable[
-    [], AbstractContextManager[ActiveContractRepository]
-]
 
 
 @contextmanager

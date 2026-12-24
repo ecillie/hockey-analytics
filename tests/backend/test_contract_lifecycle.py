@@ -18,14 +18,14 @@ from app.ingestor.pipeline.contracts.tests.postgres import (
     open_contract_scenario,
 )
 from app.ingestor import ingestion
-from app.ingestor.sources.capspace import capspace
+from app.ingestor.sources.capspace import client as capspace_client
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.contracts import repository as persistence
 from app.ingestor.pipeline.contracts import services as contract_services
-from app.ingestor.sources.capwages.repository.active import (
+from app.ingestor.sources.capwages.persist import (
     open_active_repository,
 )
-from app.ingestor.sources.capwages.services.active import (
+from app.ingestor.sources.capwages.client import (
     ActiveContractService,
 )
 from app.ingestor.pipeline.contracts.domain import Candidate, StoredContract
@@ -94,21 +94,23 @@ class TestContractOptionValidation:
     )
     def invalid_options(self, request, monkeypatch):
         monkeypatch.setattr(
-            capspace, "track_historical_contracts", reject_resource_access
+            capspace_client, "track_historical_contracts", reject_resource_access
         )
         monkeypatch.setattr(
             persistence, "open_contract_repository", reject_resource_access
         )
-        monkeypatch.setattr(capspace, "open_profile_session", reject_resource_access)
+        monkeypatch.setattr(
+            capspace_client, "open_profile_session", reject_resource_access
+        )
         return dict(request.param)
 
     def test_apply_rejects_before_tracking(self, invalid_options):
         with pytest.raises(ContractOptionError):
-            capspace.ingest_historical_contracts(**invalid_options)
+            capspace_client.ingest_historical_contracts(**invalid_options)
 
     def test_preview_rejects_before_reading(self, invalid_options):
         with pytest.raises(ContractOptionError):
-            capspace.preview_historical_contracts(**invalid_options)
+            capspace_client.preview_historical_contracts(**invalid_options)
 
     @pytest.fixture
     def invalid_service_options(self, invalid_options):
@@ -116,7 +118,7 @@ class TestContractOptionValidation:
 
     def test_service_rejects_before_reading(self, invalid_service_options):
         with pytest.raises(ContractOptionError):
-            capspace.run_historical_contracts(
+            capspace_client.run_historical_contracts(
                 None,
                 options=invalid_service_options,
                 dry_run=False,
@@ -190,7 +192,7 @@ class TestProfileSessionOwnership:
             ),
             barrier=Barrier(4),
         )
-        monkeypatch.setattr(capspace, "open_profile_session", probe.open_session)
+        monkeypatch.setattr(capspace_client, "open_profile_session", probe.open_session)
         return probe
 
     @pytest.fixture
