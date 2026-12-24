@@ -1,0 +1,1 @@
+"""stats source ingestion."""

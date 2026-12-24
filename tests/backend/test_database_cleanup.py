@@ -38,18 +38,22 @@ from app.ingestor.sources.moneypuck.domain import (
 from app.ingestor.sources.moneypuck.repository import (
     PostgresMoneyPuckRepository,
 )
-from app.ingestor.sources.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsSnapshot,
+)
+from app.ingestor.sources.nhl.stats.persist import (
+    PostgresNhlStatsRepository,
+)
+from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterSnapshot,
 )
-from app.ingestor.sources.nhl.repository import (
-    PostgresNhlStatsRepository,
+from app.ingestor.sources.nhl.rosters.persist import (
     PostgresNhlRosterRepository,
 )
-from app.ingestor.sources.nhl.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleSnapshot,
 )
-from app.ingestor.sources.nhl.schedule.repository import (
+from app.ingestor.sources.nhl.schedule.persist import (
     PostgresScheduleRepository,
 )
 

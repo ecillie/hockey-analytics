@@ -10,7 +10,7 @@ from app.ingestor.pipeline.repository import (
     TransactionFactory,
     ensure_teams,
 )
-from app.ingestor.sources.nhl.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleSnapshot,
 )
 

@@ -35,10 +35,10 @@ from app.ingestor.pipeline.tests.fakes import (
 from app.util.tests.fakes import StageOutcome
 from app.ingestor.pipeline.domain import PlayerKind
 from app.ingestor.pipeline.errors import PayloadViolation
-from app.ingestor.sources.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
 )
-from app.ingestor.sources.nhl.services import (
+from app.ingestor.sources.nhl.stats.client import (
     NhlStatsService,
 )
 from app.ingestor.sources.nhl.tests.fakes import (
