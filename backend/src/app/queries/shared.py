@@ -49,17 +49,19 @@ type SeasonStat = (
 )
 
 
+# Order of one season's stints: open first, then the last ended.
+_STINT_RECENCY = (
+    PlayerTeamStint.departed_on.is_(None).desc(),
+    PlayerTeamStint.departed_on.desc().nulls_last(),
+    PlayerTeamStint.joined_on.desc().nulls_last(),
+    PlayerTeamStint.id.desc(),
+)
+
 # Team of the enclosing query's player: the latest season's open or last-ended stint.
 LATEST_STINT = (
     select(PlayerTeamStint.team_id)
     .where(PlayerTeamStint.player_id == Player.id)
-    .order_by(
-        PlayerTeamStint.season_start_year.desc(),
-        PlayerTeamStint.departed_on.is_(None).desc(),
-        PlayerTeamStint.departed_on.desc().nulls_last(),
-        PlayerTeamStint.joined_on.desc().nulls_last(),
-        PlayerTeamStint.id.desc(),
-    )
+    .order_by(PlayerTeamStint.season_start_year.desc(), *_STINT_RECENCY)
     .limit(1)
     .lateral()
 )
@@ -127,10 +129,7 @@ _TEAM_CHOICE = (
     .order_by(
         PlayerTeamStint.player_id,
         PlayerTeamStint.season_start_year,
-        PlayerTeamStint.departed_on.is_(None).desc(),
-        PlayerTeamStint.departed_on.desc().nulls_last(),
-        PlayerTeamStint.joined_on.desc().nulls_last(),
-        PlayerTeamStint.id.desc(),
+        *_STINT_RECENCY,
     )
     .cte("team_choice")
 )
