@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from pydantic import TypeAdapter
-from sqlalchemy import text
+from sqlalchemy import Executable, text
 from sqlalchemy.orm import Session
 
 from app.api.domain import (
@@ -23,8 +23,8 @@ from app.api.domain import (
 )
 from app.queries import shared
 from app.queries.contracts import sql as contracts_sql
-from app.queries.players import sql as players_sql
-from app.queries.teams import sql as teams_sql
+from app.queries.players import selects as players_selects
+from app.queries.teams import selects as teams_selects
 
 
 @runtime_checkable
@@ -57,16 +57,22 @@ class ApiRepository(Protocol):
 
 
 def read_one[T](
-    session: Session, sql: str, params: Mapping[str, object], row_type: type[T]
+    session: Session,
+    statement: Executable,
+    params: Mapping[str, object],
+    row_type: type[T],
 ) -> T | None:
-    row = session.execute(text(sql), params).mappings().first()
+    row = session.execute(statement, params).mappings().first()
     return None if row is None else TypeAdapter(row_type).validate_python(dict(row))
 
 
 def read_all[T](
-    session: Session, sql: str, params: Mapping[str, object], row_type: type[T]
+    session: Session,
+    statement: Executable,
+    params: Mapping[str, object],
+    row_type: type[T],
 ) -> tuple[T, ...]:
-    rows = session.execute(text(sql), params).mappings()
+    rows = session.execute(statement, params).mappings()
     adapter = TypeAdapter(row_type)
     return tuple(adapter.validate_python(dict(row)) for row in rows)
 
@@ -85,7 +91,7 @@ def select_summary_rows(
     if selection.offset is not None:
         query += " OFFSET :_offset"
         bind["_offset"] = selection.offset
-    return read_all(session, query, bind, SummaryRow)
+    return read_all(session, text(query), bind, SummaryRow)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -109,7 +115,7 @@ class SqlApiRepository:
     def seasons(self, latest: int) -> tuple[SeasonRow, ...]:
         return read_all(
             self.session,
-            shared.SEASONS_SQL,
+            text(shared.SEASONS_SQL),
             {"latest_started_season": latest},
             SeasonRow,
         )
@@ -117,13 +123,13 @@ class SqlApiRepository:
     def player(self, player_id: int) -> IdentityRow | None:
         return read_one(
             self.session,
-            players_sql.PLAYER_IDENTITY_SQL,
+            players_selects.PLAYER_IDENTITY,
             {"player_id": player_id},
             IdentityRow,
         )
 
     def team(self, team_id: int) -> TeamRow | None:
-        return read_one(self.session, teams_sql.TEAM_SQL, {"team_id": team_id}, TeamRow)
+        return read_one(self.session, teams_selects.TEAM, {"team_id": team_id}, TeamRow)
 
     def players(self, query: PlayerQuery) -> PlayerPage:
         clauses = [
@@ -175,11 +181,11 @@ class SqlApiRepository:
         return PlayerPage(rows=rows, total=total)
 
     def teams(self) -> tuple[TeamRow, ...]:
-        return read_all(self.session, teams_sql.TEAMS_SQL, {}, TeamRow)
+        return read_all(self.session, teams_selects.TEAMS, {}, TeamRow)
 
     def roster_counts(self, team_id: int) -> Mapping[str, int]:
         rows = self.session.execute(
-            text(teams_sql.ROSTER_COUNTS_SQL), {"team_id": team_id}
+            teams_selects.ROSTER_COUNTS, {"team_id": team_id}
         ).mappings()
         return {row["roster_status"]: row["count"] for row in rows}
 
@@ -216,14 +222,14 @@ class SqlApiRepository:
     def goalie(self, player_id: int, season: int) -> GoalieRow | None:
         return read_one(
             self.session,
-            players_sql.GOALIE_SQL,
+            text(players_selects.GOALIE_SQL),
             {"player_id": player_id, "season": season},
             GoalieRow,
         )
 
     def player_seasons(self, player_id: int) -> tuple[int, ...]:
         rows = self.session.execute(
-            text(players_sql.PLAYER_SEASONS_SQL), {"player_id": player_id}
+            players_selects.PLAYER_SEASONS, {"player_id": player_id}
         ).scalars()
         return tuple(rows)
 
@@ -252,7 +258,7 @@ class SqlApiRepository:
     def contract(self, player_id: int, current_season: int) -> ContractRow | None:
         return read_one(
             self.session,
-            contracts_sql.CONTRACT_SQL,
+            text(contracts_sql.CONTRACT_SQL),
             {"player_id": player_id, "current_season": current_season},
             ContractRow,
         )
@@ -260,7 +266,7 @@ class SqlApiRepository:
     def contract_seasons(self, contract_id: int) -> tuple[ContractSeasonRow, ...]:
         return read_all(
             self.session,
-            contracts_sql.CONTRACT_SEASONS_SQL,
+            text(contracts_sql.CONTRACT_SEASONS_SQL),
             {"contract_id": contract_id},
             ContractSeasonRow,
         )
@@ -276,7 +282,7 @@ class SqlApiRepository:
     def cap(self, team_id: int, season: int, relief: int) -> CapRow | None:
         return read_one(
             self.session,
-            teams_sql.CAP_SQL,
+            teams_selects.CAP,
             {"team_id": team_id, "season": season, "buried_relief_cents": relief},
             CapRow,
         )
@@ -284,7 +290,7 @@ class SqlApiRepository:
     def search_players(self, query: str, limit: int) -> tuple[int, ...]:
         return tuple(
             self.session.execute(
-                text(players_sql.SEARCH_PLAYERS_SQL),
+                players_selects.SEARCH_PLAYERS,
                 {"q": f"%{query.strip()}%", "limit": limit},
             ).scalars()
         )
@@ -292,7 +298,7 @@ class SqlApiRepository:
     def search_teams(self, query: str, limit: int) -> tuple[TeamRow, ...]:
         return read_all(
             self.session,
-            teams_sql.SEARCH_TEAMS_SQL,
+            teams_selects.SEARCH_TEAMS,
             {"q": f"%{query.strip()}%", "limit": limit},
             TeamRow,
         )

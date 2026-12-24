@@ -5,6 +5,23 @@ aggregates team stints. That rule prevents traded players from being counted
 twice while still supporting seasons whose source has no TOTAL row.
 """
 
+from sqlalchemy import ColumnElement, select
+from sqlalchemy.sql.selectable import LateralFromClause
+
+from app.db.models import Player, PlayerTeamStint
+
+
+def latest_stint(*ordering: ColumnElement) -> LateralFromClause:
+    """Team of the enclosing query's player: the first stint in ``ordering``."""
+    return (
+        select(PlayerTeamStint.team_id)
+        .where(PlayerTeamStint.player_id == Player.id)
+        .order_by(*ordering)
+        .limit(1)
+        .lateral()
+    )
+
+
 SUMMARY_CTES = """
 WITH team_choice AS (
     SELECT DISTINCT ON (pts.player_id, pts.season_start_year)
