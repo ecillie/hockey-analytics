@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from pydantic import TypeAdapter
-from sqlalchemy import Executable, text
+from sqlalchemy import Executable, literal_column, select, text
 from sqlalchemy.orm import Session
 
 from app.api.domain import (
@@ -22,7 +22,7 @@ from app.api.domain import (
     TeamRow,
 )
 from app.queries import shared
-from app.queries.contracts import sql as contracts_sql
+from app.queries.contracts import selects as contracts_selects
 from app.queries.players import selects as players_selects
 from app.queries.teams import selects as teams_selects
 
@@ -99,23 +99,23 @@ class SqlApiRepository:
     session: Session
 
     def check_health(self) -> None:
-        self.session.execute(text("SELECT 1"))
+        self.session.execute(select(literal_column("1")))
 
     def current_season(self, latest: int) -> int | None:
         return self.session.execute(
-            text(shared.CURRENT_SEASON_SQL), {"latest_started_season": latest}
+            shared.CURRENT_SEASON, {"latest_started_season": latest}
         ).scalar_one_or_none()
 
     def has_season(self, season: int, latest: int) -> bool:
         return self.session.execute(
-            text(shared.HAS_SEASON_SQL),
+            shared.HAS_SEASON,
             {"season": season, "latest_started_season": latest},
         ).scalar_one()
 
     def seasons(self, latest: int) -> tuple[SeasonRow, ...]:
         return read_all(
             self.session,
-            text(shared.SEASONS_SQL),
+            shared.SEASONS,
             {"latest_started_season": latest},
             SeasonRow,
         )
@@ -258,7 +258,7 @@ class SqlApiRepository:
     def contract(self, player_id: int, current_season: int) -> ContractRow | None:
         return read_one(
             self.session,
-            text(contracts_sql.CONTRACT_SQL),
+            contracts_selects.CONTRACT,
             {"player_id": player_id, "current_season": current_season},
             ContractRow,
         )
@@ -266,7 +266,7 @@ class SqlApiRepository:
     def contract_seasons(self, contract_id: int) -> tuple[ContractSeasonRow, ...]:
         return read_all(
             self.session,
-            text(contracts_sql.CONTRACT_SEASONS_SQL),
+            contracts_selects.CONTRACT_SEASONS,
             {"contract_id": contract_id},
             ContractSeasonRow,
         )
@@ -274,7 +274,7 @@ class SqlApiRepository:
     def contract_players(self, team_id: int, season: int) -> tuple[int, ...]:
         return tuple(
             self.session.execute(
-                text(contracts_sql.CONTRACT_PLAYERS_SQL),
+                contracts_selects.CONTRACT_PLAYERS,
                 {"team_id": team_id, "season": season},
             ).scalars()
         )

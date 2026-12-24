@@ -1,14 +1,15 @@
-"""PostgreSQL queries for the read-only public API.
+"""Query parts shared across the read-only public API.
 
-The summary CTE deliberately chooses TOTAL rows when present and otherwise
-aggregates team stints. That rule prevents traded players from being counted
-twice while still supporting seasons whose source has no TOTAL row.
+Holds the latest-stint lookup, the season lookups and the summary CTE. The CTE
+deliberately chooses TOTAL rows when present and otherwise aggregates team stints.
+That rule prevents traded players from being counted twice while still supporting
+seasons whose source has no TOTAL row.
 """
 
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, bindparam, func, select
 from sqlalchemy.sql.selectable import LateralFromClause
 
-from app.db.models import Player, PlayerTeamStint
+from app.db.models import Player, PlayerTeamStint, Season
 
 
 def latest_stint(*ordering: ColumnElement) -> LateralFromClause:
@@ -173,18 +174,25 @@ summary AS (
 """
 
 
-SEASONS_SQL = """SELECT start_year, end_year, label, salary_cap_cents
-               FROM seasons
-               WHERE start_year <= :latest_started_season
-               ORDER BY start_year"""
+_HAS_STARTED = Season.start_year <= bindparam("latest_started_season")
+
+SEASONS = (
+    select(
+        Season.start_year,
+        Season.end_year,
+        Season.label,
+        Season.salary_cap_cents,
+    )
+    .where(_HAS_STARTED)
+    .order_by(Season.start_year)
+)
 
 
-CURRENT_SEASON_SQL = """SELECT MAX(start_year) FROM seasons
-                    WHERE start_year <= :latest_started_season"""
+CURRENT_SEASON = select(func.max(Season.start_year)).where(_HAS_STARTED)
 
 
-HAS_SEASON_SQL = """SELECT EXISTS(
-                    SELECT 1 FROM seasons
-                    WHERE start_year = :season
-                        AND start_year <= :latest_started_season
-                    )"""
+HAS_SEASON = select(
+    select(Season.start_year)
+    .where(Season.start_year == bindparam("season"), _HAS_STARTED)
+    .exists()
+)
