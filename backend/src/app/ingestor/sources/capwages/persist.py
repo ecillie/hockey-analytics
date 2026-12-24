@@ -153,6 +153,22 @@ def upsert_active_contract(
     return int(not contract_existed), seasons_created
 
 
+def name_match_is_player(
+    cursor: PgCursor, player_id: int, capwages_id: int, item: ActivePlayer
+) -> bool:
+    # The slug mapping decides; birth dates are compared only when unmapped.
+    cursor.execute(
+        """SELECT COALESCE(
+               (SELECT player_id FROM player_external_ids
+                 WHERE source_id=%s AND external_id=%s) = id,
+               birth_date = %s,
+               TRUE)
+           FROM players WHERE id=%s""",
+        (capwages_id, item.slug, item.birth_date, player_id),
+    )
+    return cursor.fetchone()[0]
+
+
 def resolve_active_player(
     cursor: PgCursor,
     item: ActivePlayer,
@@ -161,7 +177,9 @@ def resolve_active_player(
 ) -> int:
     first, last = _split_name(item.name)
     matches = by_name.get((first.lower(), last.lower()), [])
-    if len(matches) == 1:
+    if len(matches) == 1 and name_match_is_player(
+        cursor, matches[0], capwages_id, item
+    ):
         player_id = matches[0]
         _link_external_id(
             cursor,

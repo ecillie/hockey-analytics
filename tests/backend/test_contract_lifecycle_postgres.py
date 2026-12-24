@@ -1,5 +1,6 @@
 """Committed batches, failed run accounting, and lock ownership in PostgreSQL."""
 
+from collections import defaultdict
 from collections.abc import Generator
 from pathlib import Path
 import logging
@@ -8,6 +9,8 @@ import pytest
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import open_database_cursor
 from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.sources.capwages.persist import resolve_active_player
+from app.ingestor.pipeline.contracts.domain import ActivePlayer
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.util.observability.domain import InvocationContext
 from app.ingestor.pipeline.contracts.tests.postgres import (
@@ -247,3 +250,87 @@ class TestContractSourceOwnership:
         with open_database_cursor(missing_nhl_id.connection) as cursor:
             cursor.execute("SELECT external_key,payload->>'status' FROM source_records")
             assert cursor.fetchone() == ("10001", "no_nhl_id")
+
+
+@pytest.mark.integration
+class TestActivePlayerIdentity:
+    @pytest.fixture
+    def scenario(self, disposable_database_url) -> Generator[ContractDatabaseScenario]:
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+        with open_contract_scenario(
+            settings, HistoricalFixtureSession(body="")
+        ) as scenario:
+            yield scenario
+
+    @pytest.fixture
+    def cursor(self, scenario):
+        with open_database_cursor(scenario.connection) as cursor:
+            yield cursor
+
+    @pytest.fixture
+    def capwages_id(self, cursor):
+        cursor.execute("SELECT id FROM data_sources WHERE code='capwages'")
+        return cursor.fetchone()[0]
+
+    def test_mapped_slug_keeps_its_player_over_a_name_match(self, cursor, capwages_id):
+        cursor.execute("""INSERT INTO players(id,first_name,last_name)
+            VALUES (20001,'Renamed','Person'),(20002,'Pat','Doe')""")
+        cursor.execute(
+            """INSERT INTO player_external_ids(player_id,source_id,external_id)
+               VALUES (20001,%s,'pat-doe')""",
+            (capwages_id,),
+        )
+        item = ActivePlayer(
+            name="Pat Doe",
+            slug="pat-doe",
+            team="DET",
+            position="C",
+            nationality=None,
+            birth_date=None,
+        )
+
+        player_id = resolve_active_player(
+            cursor, item, capwages_id, defaultdict(list, {("pat", "doe"): [20002]})
+        )
+
+        assert player_id == 20001
+
+    @pytest.mark.parametrize(
+        ("stored", "profile", "links"),
+        [
+            pytest.param("1990-01-01", "2000-02-02", False, id="different"),
+            pytest.param("1990-01-01", "1990-01-01", True, id="matching"),
+            pytest.param(None, "1990-01-01", True, id="stored-missing"),
+            pytest.param("1990-01-01", None, True, id="profile-missing"),
+        ],
+    )
+    def test_unmapped_name_match_requires_compatible_birth_date(
+        self, cursor, capwages_id, stored, profile, links
+    ):
+        cursor.execute(
+            """INSERT INTO players(id,first_name,last_name,birth_date)
+               VALUES (20002,'Pat','Doe',%s)""",
+            (stored,),
+        )
+        item = ActivePlayer(
+            name="Pat Doe",
+            slug="pat-doe",
+            team="DET",
+            position="C",
+            nationality=None,
+            birth_date=profile,
+        )
+
+        player_id = resolve_active_player(
+            cursor, item, capwages_id, defaultdict(list, {("pat", "doe"): [20002]})
+        )
+
+        assert (player_id == 20002) is links
+        cursor.execute(
+            """SELECT player_id FROM player_external_ids
+               WHERE source_id=%s AND external_id='pat-doe'""",
+            (capwages_id,),
+        )
+        assert cursor.fetchall() == [(player_id,)]
