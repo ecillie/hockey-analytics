@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from pydantic import TypeAdapter
-from sqlalchemy import Executable, literal_column, select, text
+from sqlalchemy import ColumnElement, Executable, func, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.domain import (
@@ -18,7 +18,6 @@ from app.api.domain import (
     PlayerQuery,
     SeasonRow,
     SummaryRow,
-    SummarySelection,
     TeamRow,
 )
 from app.queries import shared
@@ -77,21 +76,22 @@ def read_all[T](
     return tuple(adapter.validate_python(dict(row)) for row in rows)
 
 
-def select_summary_rows(
-    session: Session, selection: SummarySelection
+def _select_summary_rows(
+    session: Session,
+    season: int,
+    *criteria: ColumnElement[bool],
+    order_by: tuple[ColumnElement, ...] = (shared.SUMMARY.c.id.asc(),),
+    limit: int | None = None,
+    offset: int | None = None,
 ) -> tuple[SummaryRow, ...]:
-    query = (
-        shared.SUMMARY_CTES
-        + f" SELECT * FROM summary WHERE {selection.where} ORDER BY {selection.order}"
+    statement = (
+        select(shared.SUMMARY)
+        .where(*criteria)
+        .order_by(*order_by)
+        .limit(limit)
+        .offset(offset)
     )
-    bind = {"season": selection.season, **dict(selection.bindings)}
-    if selection.limit is not None:
-        query += " LIMIT :_limit"
-        bind["_limit"] = selection.limit
-    if selection.offset is not None:
-        query += " OFFSET :_offset"
-        bind["_offset"] = selection.offset
-    return read_all(session, text(query), bind, SummaryRow)
+    return read_all(session, statement, {"season": season}, SummaryRow)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -132,51 +132,47 @@ class SqlApiRepository:
         return read_one(self.session, teams_selects.TEAM, {"team_id": team_id}, TeamRow)
 
     def players(self, query: PlayerQuery) -> PlayerPage:
-        clauses = [
-            "(games_played IS NOT NULL OR team_id IS NOT NULL OR cap_hit_cents IS NOT NULL)"
+        summary = shared.SUMMARY.c
+        criteria = [
+            or_(
+                summary.games_played.is_not(None),
+                summary.team_id.is_not(None),
+                summary.cap_hit_cents.is_not(None),
+            )
         ]
-        params: dict[str, str | int] = {}
         if query.team is not None:
-            clauses.append("UPPER(abbreviation) = UPPER(:team)")
-            params["team"] = query.team
+            criteria.append(func.upper(summary.abbreviation) == func.upper(query.team))
         if query.position is not None:
-            clauses.append("primary_position = :position")
-            params["position"] = query.position
+            criteria.append(summary.primary_position == query.position)
         if query.roster_status is not None:
-            clauses.append("roster_status = :roster_status")
-            params["roster_status"] = query.roster_status
+            criteria.append(summary.roster_status == query.roster_status)
         if query.search is not None and query.search != "":
-            clauses.append("full_name ILIKE :search")
-            params["search"] = f"%{query.search.strip()}%"
-        where = " AND ".join(clauses)
-        count_sql = shared.SUMMARY_CTES + f" SELECT COUNT(*) FROM summary WHERE {where}"
+            criteria.append(summary.full_name.ilike(f"%{query.search.strip()}%"))
         total = self.session.execute(
-            text(count_sql), {"season": query.season, **params}
+            select(func.count()).select_from(shared.SUMMARY).where(*criteria),
+            {"season": query.season},
         ).scalar_one()
         columns = {
-            "name": "full_name",
-            "team": "abbreviation",
-            "gamesPlayed": "games_played",
-            "goals": "goals",
-            "assists": "assists",
-            "points": "points",
-            "gameScore": "game_score",
-            "gameScorePer60": "game_score_per_60",
-            "hockeyValue": "hockey_value",
-            "capHitCents": "cap_hit_cents",
+            "name": summary.full_name,
+            "team": summary.abbreviation,
+            "gamesPlayed": summary.games_played,
+            "goals": summary.goals,
+            "assists": summary.assists,
+            "points": summary.points,
+            "gameScore": summary.game_score,
+            "gameScorePer60": summary.game_score_per_60,
+            "hockeyValue": summary.hockey_value,
+            "capHitCents": summary.cap_hit_cents,
         }
         column = columns[query.sort]
-        direction = "ASC" if query.order == "asc" else "DESC"
-        rows = select_summary_rows(
+        direction = column.asc() if query.order == "asc" else column.desc()
+        rows = _select_summary_rows(
             self.session,
-            SummarySelection(
-                season=query.season,
-                where=where,
-                bindings=tuple(params.items()),
-                order=f"{column} {direction} NULLS LAST, id ASC",
-                limit=query.page_size,
-                offset=(query.page - 1) * query.page_size,
-            ),
+            query.season,
+            *criteria,
+            order_by=(direction.nulls_last(), summary.id.asc()),
+            limit=query.page_size,
+            offset=(query.page - 1) * query.page_size,
         )
         return PlayerPage(rows=rows, total=total)
 
@@ -192,37 +188,28 @@ class SqlApiRepository:
     def roster(
         self, team_id: int, season: int, status: str | None
     ) -> tuple[SummaryRow, ...]:
-        where = "team_id = :team_id"
-        params: dict[str, str | int] = {"team_id": team_id}
+        summary = shared.SUMMARY.c
+        criteria = [summary.team_id == team_id]
         if status is not None:
-            where += " AND roster_status = :status"
-            params["status"] = status
-        return select_summary_rows(
+            criteria.append(summary.roster_status == status)
+        return _select_summary_rows(
             self.session,
-            SummarySelection(
-                season=season,
-                where=where,
-                bindings=tuple(params.items()),
-                order="full_name ASC, id ASC",
-                limit=100,
-            ),
+            season,
+            *criteria,
+            order_by=(summary.full_name.asc(), summary.id.asc()),
+            limit=100,
         )
 
     def summary_for_player(self, player_id: int, season: int) -> SummaryRow | None:
-        rows = select_summary_rows(
-            self.session,
-            SummarySelection(
-                season=season,
-                where="id = :player_id",
-                bindings=(("player_id", player_id),),
-            ),
+        rows = _select_summary_rows(
+            self.session, season, shared.SUMMARY.c.id == player_id
         )
         return next(iter(rows), None)
 
     def goalie(self, player_id: int, season: int) -> GoalieRow | None:
         return read_one(
             self.session,
-            text(players_selects.GOALIE_SQL),
+            players_selects.GOALIE,
             {"player_id": player_id, "season": season},
             GoalieRow,
         )
@@ -236,23 +223,18 @@ class SqlApiRepository:
     def leaders(
         self, season: int, position: str | None, team: str | None, limit: int
     ) -> tuple[SummaryRow, ...]:
-        clauses = ["hockey_value IS NOT NULL"]
-        params: dict[str, str | int] = {}
+        summary = shared.SUMMARY.c
+        criteria = [summary.hockey_value.is_not(None)]
         if position is not None:
-            clauses.append("primary_position=:position")
-            params["position"] = position
+            criteria.append(summary.primary_position == position)
         if team is not None:
-            clauses.append("UPPER(abbreviation)=UPPER(:team)")
-            params["team"] = team
-        return select_summary_rows(
+            criteria.append(func.upper(summary.abbreviation) == func.upper(team))
+        return _select_summary_rows(
             self.session,
-            SummarySelection(
-                season=season,
-                where=" AND ".join(clauses),
-                bindings=tuple(params.items()),
-                order="hockey_value DESC NULLS LAST, id ASC",
-                limit=limit,
-            ),
+            season,
+            *criteria,
+            order_by=(summary.hockey_value.desc().nulls_last(), summary.id.asc()),
+            limit=limit,
         )
 
     def contract(self, player_id: int, current_season: int) -> ContractRow | None:
@@ -304,7 +286,6 @@ class SqlApiRepository:
         )
 
     def overview(self, season: int) -> tuple[SummaryRow, ...]:
-        return select_summary_rows(
-            self.session,
-            SummarySelection(season=season, where="games_played IS NOT NULL"),
+        return _select_summary_rows(
+            self.session, season, shared.SUMMARY.c.games_played.is_not(None)
         )

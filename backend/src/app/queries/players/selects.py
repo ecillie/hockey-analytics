@@ -1,21 +1,21 @@
 """PostgreSQL queries for players."""
 
 from sqlalchemy import (
+    Double,
     Integer,
-    Text,
+    and_,
     bindparam,
     case,
     cast,
     desc,
-    extract,
     func,
-    null,
     select,
     true,
     union,
 )
 
 from app.db.models import (
+    GoalieAdvancedSeasonStat,
     GoalieSeasonStat,
     Player,
     PlayerTeamStint,
@@ -23,8 +23,6 @@ from app.db.models import (
     Team,
 )
 from app.queries import shared
-
-_FULL_NAME = func.concat_ws(" ", Player.first_name, Player.last_name)
 
 _LATEST_STINT = shared.latest_stint(
     PlayerTeamStint.season_start_year.desc(),
@@ -36,23 +34,7 @@ _LATEST_STINT = shared.latest_stint(
 
 PLAYER_IDENTITY = (
     select(
-        Player.id,
-        Player.first_name,
-        Player.last_name,
-        _FULL_NAME.label("full_name"),
-        Player.birth_date,
-        case(
-            (Player.birth_date.is_(None), null()),
-            else_=cast(
-                extract("year", func.age(func.current_date(), Player.birth_date)),
-                Integer,
-            ),
-        ).label("age"),
-        Player.primary_position,
-        Player.shoots_catches,
-        Player.nationality,
-        Player.active,
-        cast(Player.roster_status, Text).label("roster_status"),
+        *shared.PLAYER_COLUMNS,
         Team.id.label("team_id"),
         Team.nhl_team_id,
         Team.abbreviation,
@@ -67,23 +49,69 @@ PLAYER_IDENTITY = (
 )
 
 
-GOALIE_SQL = """
-        WITH basic AS (
-          SELECT SUM(g.games_played)::int games_played, SUM(g.wins)::int wins,
-            SUM(g.losses)::int losses, SUM(g.overtime_losses)::int overtime_losses,
-            SUM(g.shots_against)::int shots_against, SUM(g.saves)::int saves,
-            CASE WHEN SUM(g.shots_against) > 0 THEN SUM(g.saves)::float / SUM(g.shots_against) END save_percentage,
-            SUM(g.goals_against)::int goals_against, SUM(g.time_on_ice_seconds)::int time_on_ice_seconds,
-            CASE WHEN SUM(g.time_on_ice_seconds) > 0 THEN SUM(g.goals_against) * 3600.0 / SUM(g.time_on_ice_seconds) END gaa,
-            SUM(g.shutouts)::int shutouts
-          FROM goalie_season_stats g WHERE g.player_id=:player_id AND g.season_start_year=:season AND g.game_type=2
-            AND (g.stat_scope='TOTAL' OR NOT EXISTS (SELECT 1 FROM goalie_season_stats x WHERE x.player_id=g.player_id AND x.season_start_year=g.season_start_year AND x.game_type=2 AND x.stat_scope='TOTAL'))
-        ), advanced AS (
-          SELECT SUM(a.expected_goals_against)::float xga, SUM(a.goals_against)::float ga
-          FROM goalie_advanced_season_stats a WHERE a.player_id=:player_id AND a.season_start_year=:season AND a.game_type=2 AND a.situation='all'
-            AND (a.stat_scope='TOTAL' OR NOT EXISTS (SELECT 1 FROM goalie_advanced_season_stats x WHERE x.player_id=a.player_id AND x.season_start_year=a.season_start_year AND x.game_type=2 AND x.situation=a.situation AND x.stat_scope='TOTAL'))
-        ) SELECT *, CASE WHEN xga IS NOT NULL AND ga IS NOT NULL THEN xga-ga END gsae FROM basic CROSS JOIN advanced
-        """
+_BASIC = (
+    select(
+        shared.summed(GoalieSeasonStat.games_played, Integer),
+        shared.summed(GoalieSeasonStat.wins, Integer),
+        shared.summed(GoalieSeasonStat.losses, Integer),
+        shared.summed(GoalieSeasonStat.overtime_losses, Integer),
+        shared.summed(GoalieSeasonStat.shots_against, Integer),
+        shared.summed(GoalieSeasonStat.saves, Integer),
+        case(
+            (
+                func.sum(GoalieSeasonStat.shots_against) > 0,
+                cast(func.sum(GoalieSeasonStat.saves), Double)
+                / func.sum(GoalieSeasonStat.shots_against),
+            )
+        ).label("save_percentage"),
+        shared.summed(GoalieSeasonStat.goals_against, Integer),
+        shared.summed(GoalieSeasonStat.time_on_ice_seconds, Integer),
+        case(
+            (
+                func.sum(GoalieSeasonStat.time_on_ice_seconds) > 0,
+                func.sum(GoalieSeasonStat.goals_against)
+                * 3600.0
+                / func.sum(GoalieSeasonStat.time_on_ice_seconds),
+            )
+        ).label("gaa"),
+        shared.summed(GoalieSeasonStat.shutouts, Integer),
+    )
+    .where(
+        GoalieSeasonStat.player_id == bindparam("player_id"),
+        GoalieSeasonStat.season_start_year == bindparam("season"),
+        GoalieSeasonStat.game_type == 2,
+        shared.prefer_total(GoalieSeasonStat),
+    )
+    .cte("basic")
+)
+
+_ADVANCED = (
+    select(
+        cast(func.sum(GoalieAdvancedSeasonStat.expected_goals_against), Double).label(
+            "xga"
+        ),
+        cast(func.sum(GoalieAdvancedSeasonStat.goals_against), Double).label("ga"),
+    )
+    .where(
+        GoalieAdvancedSeasonStat.player_id == bindparam("player_id"),
+        GoalieAdvancedSeasonStat.season_start_year == bindparam("season"),
+        GoalieAdvancedSeasonStat.game_type == 2,
+        GoalieAdvancedSeasonStat.situation == "all",
+        shared.prefer_total(GoalieAdvancedSeasonStat, "situation"),
+    )
+    .cte("advanced")
+)
+
+GOALIE = select(
+    _BASIC,
+    _ADVANCED,
+    case(
+        (
+            and_(_ADVANCED.c.xga.is_not(None), _ADVANCED.c.ga.is_not(None)),
+            _ADVANCED.c.xga - _ADVANCED.c.ga,
+        )
+    ).label("gsae"),
+).select_from(_BASIC.join(_ADVANCED, true()))
 
 
 _HISTORY = union(
@@ -107,7 +135,7 @@ PLAYER_SEASONS = (
 
 SEARCH_PLAYERS = (
     select(Player.id)
-    .where(_FULL_NAME.ilike(bindparam("q")))
+    .where(shared.FULL_NAME.ilike(bindparam("q")))
     .order_by(Player.active.desc(), Player.last_name, Player.first_name, Player.id)
     .limit(bindparam("limit"))
 )
