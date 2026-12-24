@@ -1,4 +1,4 @@
-"""MoneyPuck inputs and immutable validated snapshots."""
+"""MoneyPuck fetch options and immutable validated snapshots."""
 
 from dataclasses import dataclass
 from pathlib import Path

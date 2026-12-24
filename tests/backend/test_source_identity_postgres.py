@@ -8,13 +8,13 @@ from app.ingestor.pipeline.domain import (
     PlayerKind,
     select_stat_layout,
 )
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
-from app.ingestor.sources.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.persist import (
     PostgresMoneyPuckRepository,
 )
-from app.ingestor.sources.moneypuck.services import (
+from app.ingestor.sources.moneypuck.parse import (
     normalize_row,
 )
 from app.ingestor.sources.nhl.stats.rules import (
@@ -126,3 +126,16 @@ class TestCanonicalPersistence:
             assert cursor.fetchall() == [(scenario.expected_puck_hash,)]
             cursor.execute(f"SELECT source_row_hash FROM {scenario.basic_table}")
             assert cursor.fetchall() == [(scenario.expected_nhl_hash,)]
+
+    def test_nhl_only_player_gains_the_moneypuck_mapping_without_a_duplicate(
+        self, scenario, repositories, transaction
+    ):
+        repositories.nhl.persist(scenario.nhl)
+        repositories.moneypuck.persist(scenario.moneypuck)
+        with transaction() as connection, open_database_cursor(connection) as cursor:
+            cursor.execute("SELECT count(*) FROM players")
+            assert cursor.fetchone() == (1,)
+            cursor.execute(
+                "SELECT count(*), count(DISTINCT player_id), array_agg(DISTINCT external_id) FROM player_external_ids"
+            )
+            assert cursor.fetchone() == (2, 1, ["7"])

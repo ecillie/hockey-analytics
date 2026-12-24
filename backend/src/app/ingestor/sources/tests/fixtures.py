@@ -1,7 +1,7 @@
 """Fixture-shaped payloads for typed source ingestion tests."""
 
 import pytest
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckOptions,
 )
 

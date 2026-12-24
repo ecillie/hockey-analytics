@@ -5,12 +5,14 @@ from hypothesis import given
 
 from app.ingestor.pipeline.domain import (
     DataQualityReport,
+    PlayerKind,
+    select_stat_layout,
 )
 from app.ingestor.pipeline.errors import (
     DuplicateRatioViolation,
     RowCountViolation,
 )
-from app.ingestor.sources.moneypuck.services import (
+from app.ingestor.sources.moneypuck.parse import (
     normalize_row,
 )
 from app.ingestor.sources.nhl.stats.parse import (
@@ -57,6 +59,27 @@ def test_equivalent_player_ids_normalize_without_changing_source_snapshots(
     assert tuple(map(hash_source_row, scenario.moneypuck)) == scenario.moneypuck_hashes
     assert tuple(map(hash_source_row, scenario.nhl)) == scenario.nhl_hashes
     assert len(set(scenario.moneypuck_hashes)) == len(scenario.moneypuck)
+
+
+@pytest.mark.parametrize(
+    ("source_code", "team"),
+    [("L.A", "LAK"), ("N.J", "NJD"), ("S.J", "SJS"), ("T.B", "TBL")],
+)
+def test_dotted_moneypuck_team_codes_normalize_to_canonical_teams(source_code, team):
+    row = normalize_row(
+        {
+            "playerId": "7",
+            "season": "2025",
+            "name": "Example Player",
+            "situation": "all",
+            "games_played": "1",
+            "icetime": "60",
+            "team": source_code,
+        },
+        PlayerKind.SKATER,
+        select_stat_layout(PlayerKind.SKATER, advanced=True),
+    )
+    assert row.teams == (team,)
 
 
 @given(build_equivalent_identity_rows())

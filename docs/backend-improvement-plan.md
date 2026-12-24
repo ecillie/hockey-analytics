@@ -240,7 +240,7 @@ share it. CI tests the blob backend against an Azurite service container.
 
 **MoneyPuck season:** derived from the run date with `util/calendar`, with a
 `--season` flag for backfills. It replaces the hardcoded `2025` in
-`moneypuck/domain.py`.
+`moneypuck/rules.py`.
 
 **Scheduling (Azure Container Apps, not GitHub Actions):**
 

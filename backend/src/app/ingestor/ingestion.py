@@ -73,13 +73,13 @@ from app.ingestor.pipeline.repository.http import (
 from app.ingestor.pipeline.repository.http import (
     open_http_session as http_session,
 )
-from app.ingestor.sources.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckOptions,
 )
-from app.ingestor.sources.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.persist import (
     PostgresMoneyPuckRepository,
 )
-from app.ingestor.sources.moneypuck.services import (
+from app.ingestor.sources.moneypuck.client import (
     MoneyPuckRepository,
     MoneyPuckService,
 )
