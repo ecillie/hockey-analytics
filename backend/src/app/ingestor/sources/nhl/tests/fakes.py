@@ -8,11 +8,13 @@ from app.ingestor.pipeline.domain import (
     ScheduleSummary,
     WriteCounts,
 )
-from app.ingestor.sources.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsSnapshot,
+)
+from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterSnapshot,
 )
-from app.ingestor.sources.nhl.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleSnapshot,
 )
 

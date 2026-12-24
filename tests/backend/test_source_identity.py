@@ -13,7 +13,7 @@ from app.ingestor.pipeline.errors import (
 from app.ingestor.sources.moneypuck.services import (
     normalize_row,
 )
-from app.ingestor.sources.nhl.services import (
+from app.ingestor.sources.nhl.stats.parse import (
     normalize_stat_row,
 )
 from app.ingestor.pipeline.policy import (

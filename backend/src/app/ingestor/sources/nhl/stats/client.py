@@ -1,4 +1,4 @@
-"""Bounded NHL fetching and validation, separated from SQL writes."""
+"""Bounded NHL stats fetching and validation before writes."""
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -16,12 +16,7 @@ from app.util.observability.domain import LogLevel
 from app.ingestor.pipeline.domain import (
     NhlStatsSummary,
     PlayerKind,
-    Player,
-    RosterPlayer,
-    RosterSummary,
     StatRow,
-    StatLayout,
-    Team,
 )
 from app.ingestor.pipeline.errors import (
     PaginationViolation,
@@ -31,34 +26,19 @@ from app.ingestor.pipeline.repository.http import (
     SourceClient,
 )
 from app.ingestor.pipeline.domain import select_stat_layout
-from app.ingestor.sources.nhl.domain import (
-    NhlRosterOptions,
-    NhlRosterSnapshot,
+from app.ingestor.sources.nhl.stats.parse import (
+    normalize_stat_row,
+)
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
+    NhlStatsOptionsPolicy,
     NhlStatsSnapshot,
     StatsJob,
-)
-from app.ingestor.sources.nhl.policy import (
-    NhlStatsOptionsPolicy,
-)
-from app.ingestor.pipeline.policy import (
-    find_stat_violation,
-    CountPolicy,
+    skip_inconsistent_row,
 )
 from app.ingestor.pipeline.schemas import (
-    GoalieStatRow,
-    SkaterStatRow,
     StatsPage,
-    Standings,
-    Roster,
     validate_payload,
-)
-from app.ingestor.pipeline.util import (
-    normalize_nationality,
-    parse_number,
-    order_team_abbreviations,
-    normalize_position,
-    hash_source_row,
 )
 
 
@@ -68,11 +48,6 @@ type SourceClientFactory = Callable[[], AbstractContextManager[SourceClient]]
 @runtime_checkable
 class NhlStatsRepository(Protocol):
     def persist(self, snapshot: NhlStatsSnapshot) -> NhlStatsSummary: ...
-
-
-@runtime_checkable
-class NhlRosterRepository(Protocol):
-    def persist(self, snapshot: NhlRosterSnapshot) -> RosterSummary: ...
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -152,27 +127,6 @@ class NhlStatsService:
             level=LogLevel.DEBUG,
         )
         return rows
-
-
-def skip_inconsistent_row(
-    row: dict[str, object], job: StatsJob, context: IngestionContext | None
-) -> bool:
-    """The NHL API occasionally publishes a row whose own totals disagree."""
-    source = f"NHL {job.kind} {job.season}/{job.game_type}"
-    if find_stat_violation(job.kind, row, source=source) is None:
-        return False
-    report_ingestion_progress(
-        context,
-        event="ingestion.row_skipped",
-        values={
-            "season": job.season,
-            "game_type": job.game_type,
-            "player_kind": job.kind.value,
-            "player_id": str(row.get("playerId")),
-        },
-        level=LogLevel.WARNING,
-    )
-    return True
 
 
 def stats_page_params(
@@ -263,121 +217,3 @@ def fetch_stats_pages(
             source=source, start=start, reason="page limit exceeded"
         )
     return tuple(rows)
-
-
-def normalize_stat_row(
-    raw: dict[str, object], job: StatsJob, layout: StatLayout
-) -> StatRow:
-    source = f"NHL {job.kind} {job.season}/{job.game_type}"
-    value = validate_payload(
-        raw,
-        SkaterStatRow if job.kind == PlayerKind.SKATER else GoalieStatRow,
-        source=source,
-    )
-    if violation := find_stat_violation(job.kind, raw, source=source):
-        raise violation
-    return StatRow(
-        kind=job.kind,
-        external_id=str(value.playerId),
-        season=job.season,
-        name=next(
-            (
-                name
-                for name in (value.skaterFullName, value.goalieFullName, value.lastName)
-                if name is not None and name != ""
-            ),
-            "Unknown",
-        ),
-        position=normalize_position(value.positionCode, job.kind == PlayerKind.GOALIE),
-        shoots_catches=value.shootsCatches,
-        teams=order_team_abbreviations(value.teamAbbrevs),
-        game_type=job.game_type,
-        situation=None,
-        metrics=tuple(
-            parse_number(raw.get(spec.source_field), spec.integer)
-            for spec in layout.metrics
-        ),
-        source_row_hash=hash_source_row(raw),
-    )
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class NhlRosterService:
-    client: SourceClient
-    repository: NhlRosterRepository
-    options: NhlRosterOptions
-    context: IngestionContext | None = None
-
-    def ingest(self) -> RosterSummary:
-        standings = validate_payload(
-            self.client.get_json("https://api-web.nhle.com/v1/standings/now"),
-            Standings,
-            source="NHL rosters",
-        )
-        teams = tuple(
-            Team(
-                abbreviation=str(row.teamAbbrev),
-                name=row.teamName,
-                city=row.placeName,
-            )
-            for row in standings.standings
-        )
-        unique = {team.abbreviation: team for team in teams}
-        if violation := CountPolicy(
-            source="NHL rosters teams", minimum=self.options.minimum_teams
-        ).find_violation(len(unique)):
-            raise violation
-        players: list[RosterPlayer] = []
-        for abbreviation in unique:
-            roster = validate_payload(
-                self.client.get_json(
-                    f"https://api-web.nhle.com/v1/roster/{abbreviation}/current"
-                ),
-                Roster,
-                source=f"NHL roster {abbreviation}",
-            )
-            groups = (
-                (False, roster.forwards),
-                (False, roster.defensemen),
-                (True, roster.goalies),
-            )
-            players.extend(
-                RosterPlayer(
-                    team=abbreviation,
-                    birth_country=row.birthCountry,
-                    player=Player(
-                        external_id=str(row.id),
-                        name=extract_roster_player_name(row.firstName, row.lastName),
-                        birth_date=row.birthDate.isoformat()
-                        if row.birthDate is not None
-                        else None,
-                        position=normalize_position(row.positionCode, goalie),
-                        shoots_catches=row.shootsCatches,
-                        nationality=normalize_nationality(row.birthCountry),
-                    ),
-                )
-                for goalie, group in groups
-                for row in group
-            )
-        if violation := CountPolicy(
-            source="NHL rosters players", minimum=self.options.minimum_active_players
-        ).find_violation(len(players)):
-            raise violation
-        report_ingestion_progress(
-            self.context,
-            event="ingestion.validated",
-            values={"validated": len(players)},
-        )
-        return self.repository.persist(
-            NhlRosterSnapshot(
-                season=self.options.season,
-                teams=tuple(unique.values()),
-                players=tuple(players),
-            )
-        )
-
-
-def extract_roster_player_name(first_name: str | None, last_name: str | None) -> str:
-    first = "" if first_name is None else first_name
-    last = "" if last_name is None else last_name
-    return f"{first} {last}".strip()

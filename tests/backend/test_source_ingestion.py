@@ -57,21 +57,27 @@ from app.ingestor.ingestion import BorrowedSourceClientFactory
 from app.ingestor.sources.moneypuck.services import (
     MoneyPuckService,
 )
-from app.ingestor.sources.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
     StatsJob,
-    NhlRosterOptions,
 )
-from app.ingestor.sources.nhl.services import (
+from app.ingestor.sources.nhl.stats.client import (
     NhlStatsService,
-    NhlRosterService,
     fetch_stats_pages,
 )
-from app.ingestor.sources.nhl.schedule.domain import (
+from app.ingestor.sources.nhl.rosters.rules import (
+    NhlRosterOptions,
+)
+from app.ingestor.sources.nhl.rosters.client import (
+    NhlRosterService,
+)
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleOptions,
 )
-from app.ingestor.sources.nhl.schedule.services import (
+from app.ingestor.sources.nhl.schedule.client import (
     ScheduleService,
+)
+from app.ingestor.sources.nhl.schedule.parse import (
     parse_schedule_page,
 )
 from app.ingestor.pipeline.tests.fakes import (

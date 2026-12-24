@@ -3,8 +3,10 @@
 Everything that pulls data in. Excluded from the API wheel.
 
 Status: `pipeline/` (shared modules, repository package, test support,
-`contracts/` and `tracking/`), `sources/nhl` (including `schedule/`),
-`sources/moneypuck`, `sources/capspace`, `sources/capwages`, `derived/`
+`contracts/` and `tracking/`), `sources/nhl` (`stats/`, `rosters/` and
+`schedule/` subpackages, each with `client.py`, `parse.py`, `rules.py` and
+`persist.py`), `sources/moneypuck`, `sources/capspace`, `sources/capwages`,
+`derived/`
 (`roster_status`, `team_stints`), `ingestion.py` (the composition root),
 `run_all.py` and `fetch_data.py` are here. The CapSpace and CapWages parts of
 `pipeline/contracts` stay together until #278 reshapes them.
