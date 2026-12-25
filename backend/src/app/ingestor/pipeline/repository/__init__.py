@@ -5,7 +5,7 @@ from contextlib import AbstractContextManager
 import json
 from pathlib import Path
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import bindparam, case, func, select, update
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.engine import Connection
 
@@ -163,30 +163,10 @@ def upsert_player(connection: Connection, source_id: int, player: Player) -> int
             PlayerExternalId.external_id == player.external_id,
         )
     ).scalar_one_or_none()
-    first_name, last_name = split_known_name(player.name)
     if player_id is not None:
-        connection.execute(
-            update(PlayerRecord)
-            .where(PlayerRecord.id == player_id)
-            .values(
-                first_name=func.coalesce(
-                    first_name if first_name != "" else None, PlayerRecord.first_name
-                ),
-                last_name=func.coalesce(
-                    last_name if last_name != "" else None, PlayerRecord.last_name
-                ),
-                birth_date=func.coalesce(player.birth_date, PlayerRecord.birth_date),
-                primary_position=func.coalesce(
-                    player.position, PlayerRecord.primary_position
-                ),
-                shoots_catches=func.coalesce(
-                    player.shoots_catches, PlayerRecord.shoots_catches
-                ),
-                nationality=func.coalesce(player.nationality, PlayerRecord.nationality),
-                updated_at=func.current_timestamp(),
-            )
-        )
+        update_players(connection, ((player_id, player),))
         return player_id
+    first_name, last_name = split_known_name(player.name)
     player_id = connection.execute(
         insert(PlayerRecord)
         .values(
@@ -211,9 +191,56 @@ def upsert_player(connection: Connection, source_id: int, player: Player) -> int
     return player_id
 
 
+def update_players(
+    connection: Connection, players: Iterable[tuple[int, Player]]
+) -> None:
+    """Update stored players in the given order, keeping values the feed lacks."""
+    rows = []
+    for player_id, player in players:
+        first_name, last_name = split_known_name(player.name)
+        rows.append(
+            {
+                "stored_id": player_id,
+                "new_first_name": first_name if first_name != "" else None,
+                "new_last_name": last_name if last_name != "" else None,
+                "new_birth_date": player.birth_date,
+                "new_position": player.position,
+                "new_shoots_catches": player.shoots_catches,
+                "new_nationality": player.nationality,
+            }
+        )
+    if len(rows) == 0:
+        return
+    connection.execute(
+        update(PlayerRecord)
+        .where(PlayerRecord.id == bindparam("stored_id"))
+        .values(
+            first_name=func.coalesce(
+                bindparam("new_first_name"), PlayerRecord.first_name
+            ),
+            last_name=func.coalesce(bindparam("new_last_name"), PlayerRecord.last_name),
+            birth_date=func.coalesce(
+                bindparam("new_birth_date"), PlayerRecord.birth_date
+            ),
+            primary_position=func.coalesce(
+                bindparam("new_position"), PlayerRecord.primary_position
+            ),
+            shoots_catches=func.coalesce(
+                bindparam("new_shoots_catches"), PlayerRecord.shoots_catches
+            ),
+            nationality=func.coalesce(
+                bindparam("new_nationality"), PlayerRecord.nationality
+            ),
+            updated_at=func.current_timestamp(),
+        ),
+        rows,
+    )
+
+
 def split_known_name(name: str) -> tuple[str, str]:
     """Split a name, leaving both parts empty when the feed name is blank."""
-    # split_name gives a blank name the last name "Unknown", which is only for inserts.
+    # An insert fills "Unknown" into the empty parts itself; split_name's placeholder
+    # would overwrite a stored last name on update.
     return split_name(name) if name.strip() != "" else ("", "")
 
 
@@ -241,7 +268,19 @@ def resolve_nhl_players(
     )
     found = {external_id: player_id for external_id, player_id in links}
     missing = tuple(row for key, row in profiles.items() if key not in found)
-    created = insert_nhl_players(connection, nhl_id, missing)
+    created = insert_linked_players(
+        connection,
+        nhl_id,
+        tuple(
+            Player(
+                external_id=row.external_id,
+                name=row.name,
+                position=row.position,
+                shoots_catches=row.shoots_catches,
+            )
+            for row in missing
+        ),
+    )
     existing = [
         {
             "player_id": found[external_id],
@@ -261,43 +300,46 @@ def resolve_nhl_players(
     return found | created
 
 
-def insert_nhl_players(
-    connection: Connection, nhl_id: int, rows: tuple[StatRow, ...]
+def insert_linked_players(
+    connection: Connection, source_id: int, players: tuple[Player, ...]
 ) -> dict[str, int]:
-    """Store players that have no link yet, and link each to its NHL id."""
-    if len(rows) == 0:
+    """Store players that have no link yet, and link each to the source."""
+    if len(players) == 0:
         return {}
-    players = []
-    for row in rows:
-        first_name, last_name = split_known_name(row.name)
-        players.append(
+    rows = []
+    for player in players:
+        first_name, last_name = split_known_name(player.name)
+        rows.append(
             {
                 "first_name": first_name if first_name != "" else "Unknown",
                 "last_name": last_name if last_name != "" else "Unknown",
-                "primary_position": row.position,
-                "shoots_catches": row.shoots_catches,
+                "birth_date": player.birth_date,
+                "primary_position": player.position,
+                "shoots_catches": player.shoots_catches,
+                "nationality": player.nationality,
             }
         )
     player_ids = connection.execute(
         insert(PlayerRecord).returning(PlayerRecord.id, sort_by_parameter_order=True),
-        players,
+        rows,
         execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
     ).scalars()
     created = {
-        row.external_id: player_id
-        for row, player_id in zip(rows, player_ids, strict=True)
+        player.external_id: player_id
+        for player, player_id in zip(players, player_ids, strict=True)
     }
-    # No conflict clause: a link another writer added must fail the transaction.
+    # No conflict clause: a link committed after the batch lookup fails the run.
     connection.execute(
         insert(PlayerExternalId),
         [
             {
-                "player_id": created[row.external_id],
-                "source_id": nhl_id,
-                "external_id": row.external_id,
-                "source_name": row.name,
+                "player_id": created[player.external_id],
+                "source_id": source_id,
+                "external_id": player.external_id,
+                "source_slug": player.source_slug,
+                "source_name": player.name,
             }
-            for row in rows
+            for player in players
         ],
         execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
     )
