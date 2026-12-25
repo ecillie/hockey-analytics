@@ -18,7 +18,6 @@ from app.ingestor.pipeline.repository import (
     upsert_player,
     link_external_id,
 )
-from app.ingestor.pipeline.util import split_name
 from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterSnapshot,
 )
@@ -47,31 +46,15 @@ class PostgresNhlRosterRepository:
                     )
                 ).scalar_one_or_none()
                 if player_id is not None:
+                    # An existing NHL link keeps its player, which then wins.
                     link_external_id(
                         connection, player_id, nhl_id, player.external_id, player.name
                     )
-                    first_name, last_name = split_name(player.name)
+                    player_id = upsert_player(connection, nhl_id, player)
                     connection.execute(
                         update(PlayerRecord)
                         .where(PlayerRecord.id == player_id)
-                        .values(
-                            first_name=first_name,
-                            last_name=last_name,
-                            birth_date=func.coalesce(
-                                player.birth_date, PlayerRecord.birth_date
-                            ),
-                            primary_position=func.coalesce(
-                                player.position, PlayerRecord.primary_position
-                            ),
-                            shoots_catches=func.coalesce(
-                                player.shoots_catches, PlayerRecord.shoots_catches
-                            ),
-                            nationality=func.coalesce(
-                                player.nationality, PlayerRecord.nationality
-                            ),
-                            active=True,
-                            updated_at=func.current_timestamp(),
-                        )
+                        .values(active=True, updated_at=func.current_timestamp())
                     )
                 else:
                     player_id = upsert_player(connection, nhl_id, player)

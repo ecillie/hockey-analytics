@@ -125,3 +125,15 @@ def test_moneypuck_linked_missing_values_keep_the_stored_ones(settings, engine):
         player.primary_position,
         player.shoots_catches,
     ) == ("SWE", date(1990, 1, 2), "D", "R")
+
+
+def test_nhl_link_wins_over_a_different_moneypuck_link(settings, engine):
+    puck = seed_player(engine, ("moneypuck", "1"), first_name="Puck")
+    nhl = seed_player(engine, ("nhl", "1"), first_name="Nhl")
+    before = read_player(engine, puck)
+
+    ingest_roster(settings, entry(1, "New", "Name"))
+
+    player = read_player(engine, nhl)
+    assert (player.first_name, player.last_name) == ("New", "Name")
+    assert read_player(engine, puck) == before
