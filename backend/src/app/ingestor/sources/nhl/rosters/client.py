@@ -8,10 +8,8 @@ from app.ingestor.pipeline.tracking.services import (
 )
 
 from app.ingestor.pipeline.domain import (
-    Player,
     RosterPlayer,
     RosterSummary,
-    Team,
 )
 from app.ingestor.pipeline.policy import CountPolicy
 from app.ingestor.pipeline.repository.http import (
@@ -22,11 +20,10 @@ from app.ingestor.pipeline.schemas import (
     Roster,
     validate_payload,
 )
-from app.ingestor.pipeline.util import (
-    normalize_nationality,
-    normalize_position,
+from app.ingestor.sources.nhl.rosters.parse import (
+    parse_roster_players,
+    parse_standings_teams,
 )
-from app.ingestor.sources.nhl.rosters.parse import extract_roster_player_name
 from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterOptions,
     NhlRosterSnapshot,
@@ -51,14 +48,7 @@ class NhlRosterService:
             Standings,
             source="NHL rosters",
         )
-        teams = tuple(
-            Team(
-                abbreviation=str(row.teamAbbrev),
-                name=row.teamName,
-                city=row.placeName,
-            )
-            for row in standings.standings
-        )
+        teams = parse_standings_teams(standings)
         unique = {team.abbreviation: team for team in teams}
         if violation := CountPolicy(
             source="NHL rosters teams", minimum=self.options.minimum_teams
@@ -73,29 +63,7 @@ class NhlRosterService:
                 Roster,
                 source=f"NHL roster {abbreviation}",
             )
-            groups = (
-                (False, roster.forwards),
-                (False, roster.defensemen),
-                (True, roster.goalies),
-            )
-            players.extend(
-                RosterPlayer(
-                    team=abbreviation,
-                    birth_country=row.birthCountry,
-                    player=Player(
-                        external_id=str(row.id),
-                        name=extract_roster_player_name(row.firstName, row.lastName),
-                        birth_date=row.birthDate.isoformat()
-                        if row.birthDate is not None
-                        else None,
-                        position=normalize_position(row.positionCode, goalie),
-                        shoots_catches=row.shootsCatches,
-                        nationality=normalize_nationality(row.birthCountry),
-                    ),
-                )
-                for goalie, group in groups
-                for row in group
-            )
+            players.extend(parse_roster_players(roster, team=abbreviation))
         if violation := CountPolicy(
             source="NHL rosters players", minimum=self.options.minimum_active_players
         ).find_violation(len(players)):
