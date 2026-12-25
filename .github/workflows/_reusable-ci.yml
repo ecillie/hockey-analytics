@@ -210,7 +210,7 @@ jobs:
       - name: Smoke-test migrated API
         run: uv run python backend/src/app/db/tooling/migration_smoke.py
       - name: Run deterministic ingestion and data-quality gate
-        run: uv run pytest --no-cov -q tests/backend/test_ingestion.py tests/backend/test_nhl_golden_rows.py
+        run: uv run pytest --no-cov -q tests/backend/test_ingestion.py tests/backend/test_nhl_golden_rows.py tests/backend/test_moneypuck_golden_rows.py
       - name: Run isolated Python unit tests
         run: |
           if [ "$SELECTIVE" = true ]; then
