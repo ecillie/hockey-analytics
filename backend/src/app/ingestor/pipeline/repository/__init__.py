@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from sqlalchemy import case, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.engine import Connection
 
 from app.db.models.base import Base
@@ -78,25 +78,30 @@ def link_external_id(
     name: str,
     slug: str | None = None,
 ) -> None:
-    statement = insert(PlayerExternalId).values(
-        player_id=player_id,
-        source_id=source_id,
-        external_id=external_id,
-        source_slug=slug,
-        source_name=name,
-    )
-    incoming = statement.excluded
     connection.execute(
-        statement.on_conflict_do_update(
-            index_elements=[PlayerExternalId.source_id, PlayerExternalId.external_id],
-            set_={
-                "source_slug": func.coalesce(
-                    incoming.source_slug, PlayerExternalId.source_slug
-                ),
-                "source_name": incoming.source_name,
-                "updated_at": func.current_timestamp(),
-            },
+        replace_link_on_conflict(
+            insert(PlayerExternalId).values(
+                player_id=player_id,
+                source_id=source_id,
+                external_id=external_id,
+                source_slug=slug,
+                source_name=name,
+            )
         )
+    )
+
+
+def replace_link_on_conflict(statement: Insert) -> Insert:
+    incoming = statement.excluded
+    return statement.on_conflict_do_update(
+        index_elements=[PlayerExternalId.source_id, PlayerExternalId.external_id],
+        set_={
+            "source_slug": func.coalesce(
+                incoming.source_slug, PlayerExternalId.source_slug
+            ),
+            "source_name": incoming.source_name,
+            "updated_at": func.current_timestamp(),
+        },
     )
 
 
@@ -158,10 +163,7 @@ def upsert_player(connection: Connection, source_id: int, player: Player) -> int
             PlayerExternalId.external_id == player.external_id,
         )
     ).scalar_one_or_none()
-    # split_name gives a blank name the last name "Unknown", which is only for inserts.
-    first_name, last_name = (
-        split_name(player.name) if player.name.strip() != "" else ("", "")
-    )
+    first_name, last_name = split_known_name(player.name)
     if player_id is not None:
         connection.execute(
             update(PlayerRecord)
@@ -209,34 +211,97 @@ def upsert_player(connection: Connection, source_id: int, player: Player) -> int
     return player_id
 
 
-def resolve_nhl_player(
-    connection: Connection, nhl_id: int, moneypuck_id: int, row: StatRow
-) -> int:
-    found = connection.execute(
-        select(PlayerExternalId.player_id)
+def split_known_name(name: str) -> tuple[str, str]:
+    """Split a name, leaving both parts empty when the feed name is blank."""
+    # split_name gives a blank name the last name "Unknown", which is only for inserts.
+    return split_name(name) if name.strip() != "" else ("", "")
+
+
+def resolve_nhl_players(
+    connection: Connection,
+    nhl_id: int,
+    moneypuck_id: int,
+    profiles: Mapping[str, StatRow],
+) -> dict[str, int]:
+    """Return the player id of each NHL external id, storing players and links.
+
+    Works on the whole batch: SQLAlchemy recompiles a PostgreSQL upsert on every
+    execution, so one statement per player is slow.
+    """
+    if len(profiles) == 0:
+        return {}
+    links = connection.execute(
+        select(PlayerExternalId.external_id, PlayerExternalId.player_id)
         .where(
             PlayerExternalId.source_id.in_((nhl_id, moneypuck_id)),
-            PlayerExternalId.external_id == row.external_id,
+            PlayerExternalId.external_id.in_(tuple(profiles)),
         )
-        .order_by((PlayerExternalId.source_id == nhl_id).desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    player_id = (
-        found
-        if found is not None
-        else upsert_player(
-            connection,
-            nhl_id,
-            Player(
-                external_id=row.external_id,
-                name=row.name,
-                position=row.position,
-                shoots_catches=row.shoots_catches,
-            ),
-        )
+        # The NHL link comes last, so it wins over the MoneyPuck one.
+        .order_by(PlayerExternalId.source_id == nhl_id)
     )
-    link_external_id(connection, player_id, nhl_id, row.external_id, row.name)
-    return player_id
+    found = {external_id: player_id for external_id, player_id in links}
+    missing = tuple(row for key, row in profiles.items() if key not in found)
+    created = insert_nhl_players(connection, nhl_id, missing)
+    existing = [
+        {
+            "player_id": found[external_id],
+            "source_id": nhl_id,
+            "external_id": external_id,
+            "source_name": row.name,
+        }
+        for external_id, row in profiles.items()
+        if external_id in found
+    ]
+    if len(existing) > 0:
+        connection.execute(
+            replace_link_on_conflict(insert(PlayerExternalId)),
+            existing,
+            execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
+        )
+    return found | created
+
+
+def insert_nhl_players(
+    connection: Connection, nhl_id: int, rows: tuple[StatRow, ...]
+) -> dict[str, int]:
+    """Store players that have no link yet, and link each to its NHL id."""
+    if len(rows) == 0:
+        return {}
+    players = []
+    for row in rows:
+        first_name, last_name = split_known_name(row.name)
+        players.append(
+            {
+                "first_name": first_name if first_name != "" else "Unknown",
+                "last_name": last_name if last_name != "" else "Unknown",
+                "primary_position": row.position,
+                "shoots_catches": row.shoots_catches,
+            }
+        )
+    player_ids = connection.execute(
+        insert(PlayerRecord).returning(PlayerRecord.id, sort_by_parameter_order=True),
+        players,
+        execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
+    ).scalars()
+    created = {
+        row.external_id: player_id
+        for row, player_id in zip(rows, player_ids, strict=True)
+    }
+    # No conflict clause: a link another writer added must fail the transaction.
+    connection.execute(
+        insert(PlayerExternalId),
+        [
+            {
+                "player_id": created[row.external_id],
+                "source_id": nhl_id,
+                "external_id": row.external_id,
+                "source_name": row.name,
+            }
+            for row in rows
+        ],
+        execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
+    )
+    return created
 
 
 def write_stats(

@@ -18,7 +18,7 @@ from app.ingestor.pipeline.repository import (
     ConnectionTransactionFactory,
     load_source_ids,
     ensure_teams,
-    resolve_nhl_player,
+    resolve_nhl_players,
     build_stat_values,
     build_grain_key,
     write_stats,
@@ -39,10 +39,9 @@ class PostgresNhlStatsRepository:
             first_profiles = {}
             for row in snapshot.rows:
                 first_profiles.setdefault(row.external_id, row)
-            player_cache = {
-                external_id: resolve_nhl_player(connection, nhl_id, moneypuck_id, row)
-                for external_id, row in first_profiles.items()
-            }
+            player_cache = resolve_nhl_players(
+                connection, nhl_id, moneypuck_id, first_profiles
+            )
             final_teams = {
                 (player_cache[row.external_id], row.season): team_ids[row.teams[-1]]
                 for row in snapshot.rows
