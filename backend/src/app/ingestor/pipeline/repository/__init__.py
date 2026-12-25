@@ -3,7 +3,6 @@
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 import json
-from pathlib import Path
 
 from sqlalchemy import bindparam, case, func, select, update
 from sqlalchemy.dialects.postgresql import Insert, insert
@@ -24,7 +23,6 @@ from app.ingestor.pipeline.domain import (
 from app.ingestor.pipeline.util import (
     split_name,
     parse_team_abbreviation,
-    parse_csv,
 )
 
 
@@ -36,11 +34,6 @@ type StatSqlRow = dict[str, StatSqlValue]
 INSERT_PAGE_SIZE = 100
 # Rows per statement for stat and stint writes.
 STAT_PAGE_SIZE = 1000
-
-
-def read_csv(path: Path) -> list[dict[str, object]]:
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        return parse_csv(handle.read(), source=str(path))
 
 
 def load_source_ids(connection: Connection) -> dict[str, int]:

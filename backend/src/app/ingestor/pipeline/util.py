@@ -128,9 +128,16 @@ def parse_csv(text: str, *, source: str) -> list[dict[str, object]]:
         raise PayloadViolation(
             source=source, reason=f"malformed CSV: {error}"
         ) from error
-    if any(None in row for row in rows):
+    # Two stray quotes that pair up pass the strict reader and merge the rows
+    # between them into one value, so no name or value may span lines.
+    # An over-long row holds its extra values in a list under the None key.
+    cells = [*fieldnames]
+    for row in rows:
+        for value in row.values():
+            cells.extend(value if isinstance(value, list) else [value])
+    if any("\n" in str(cell) or "\r" in str(cell) for cell in cells):
         raise PayloadViolation(
-            source=source, reason="malformed CSV row has too many values"
+            source=source, reason="malformed CSV value contains a line break"
         )
     return rows
 

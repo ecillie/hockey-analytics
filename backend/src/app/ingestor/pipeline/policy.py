@@ -204,13 +204,19 @@ def validate_model_rows(
     skipped: list[RowSkip] = []
     good = 0
     for file in files:
-        rejected: list[tuple[int, PayloadViolation]] = []
+        rejected: list[tuple[int, str, tuple[str, ...]]] = []
         for index, source_row in enumerate(file.rows):
             row = dict(source_row)
+            # parse_csv keeps the values beyond the header under the None key.
+            if None in source_row:
+                reason = "row has more values than the header"
+                rejected.append((index, reason, ("row_width",)))
+                continue
             try:
                 validate_payload(row, schema, source=file.source)
             except PayloadViolation as violation:
-                rejected.append((index, violation))
+                fields = find_rejected_fields(violation, schema)
+                rejected.append((index, violation.reason, fields))
                 continue
             season = parse_strict_integer(row.get(policy.season_field))
             assert season is not None
@@ -223,10 +229,10 @@ def validate_model_rows(
                 RowSkip(
                     source=file.source,
                     line=lines[index],
-                    reason=violation.reason,
-                    fields=find_rejected_fields(violation, schema),
+                    reason=reason,
+                    fields=fields,
                 )
-                for index, violation in rejected
+                for index, reason, fields in rejected
             )
     valid = tuple(deduplicated.values())
     return valid, DataQualityReport(

@@ -109,12 +109,12 @@ class TestBadRowsInBothFiles:
     def test_the_other_rows_are_written_and_each_skip_is_logged(
         self, build_run, caplog
     ):
-        # A blank line and a quoted two-line value move the bad row down the file.
+        # A blank line moves the bad row down the file.
         historical = (
             HEADER
             + row("1")
             + "\n"
-            + '2,2024,"Two\nLines",AAA,C,all,10,1200\n'
+            + '2,2024,"Comma, Quoted",AAA,C,all,10,1200\n'
             + row("3", games="987654.5")
         )
         current = HEADER + row("", 2025, games="-1") + row("4", 2025)
@@ -138,7 +138,7 @@ class TestBadRowsInBothFiles:
             (warning["file"], warning["line"], warning["fields"])
             for warning in warnings
         ] == [
-            ("skater.historical", 6, "games_played"),
+            ("skater.historical", 5, "games_played"),
             ("skater.current", 2, "playerId.games_played"),
         ]
         assert all("987654.5" not in line for line in rendered)
@@ -149,6 +149,51 @@ class TestBadRowsInBothFiles:
             "MoneyPuck skater current",
         ]
         assert "games_played: " in report.skipped[0].reason
+
+
+class TestOverLongRow:
+    def test_it_is_skipped_and_logged_and_the_other_rows_are_written(
+        self, build_run, caplog
+    ):
+        over_long = row("2").removesuffix("\n") + ",987654.5\n"
+        run = build_run(
+            Feed(
+                historical=HEADER + row("1") + over_long + row("3"),
+                current=HEADER + row("4", 2025),
+            )
+        )
+
+        with caplog.at_level(logging.WARNING):
+            run.service.ingest()
+
+        assert written_skaters(run) == [
+            ("1", 2024, 10),
+            ("3", 2024, 10),
+            ("4", 2025, 10),
+        ]
+        (skip,) = run.repository.snapshots[0].quality[0].skipped
+        assert (skip.line, skip.fields) == (3, ("row_width",))
+        assert "987654.5" not in skip.reason
+        (line,) = [
+            SafeFormatter().format(record)
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+        ]
+        warning = json.loads(line.removeprefix("event "))
+        assert (warning["line"], warning["fields"]) == (3, "row_width")
+        assert "987654.5" not in line
+
+    def test_it_counts_toward_the_skipped_share(self, build_run):
+        run = build_run(
+            Feed(
+                historical=HEADER + rows(1, 1),
+                current=HEADER + row("2", 2025).removesuffix("\n") + ",extra\n",
+                maximum_skipped_ratio=DEFAULT_SKIPPED_RATIO,
+            )
+        )
+        with pytest.raises(SkippedRatioViolation):
+            run.service.ingest()
+        assert run.repository.snapshots == []
 
 
 class TestBadLaterDuplicate:
@@ -264,6 +309,39 @@ class TestWholeFileProblems:
                     PayloadViolation,
                 ),
                 id="stray-quote-in-current-file",
+            ),
+            pytest.param(
+                (
+                    Feed(
+                        historical=HEADER
+                        + stray_quote_row("1")
+                        + row("2")
+                        + '3,2024,Player",AAA,C,all,10,1200\n',
+                        current=HEADER + row("4", 2025),
+                    ),
+                    PayloadViolation,
+                ),
+                id="paired-stray-quotes",
+            ),
+            pytest.param(
+                (
+                    Feed(
+                        historical=HEADER + row("1"),
+                        current=HEADER.replace("team", '"te\nam"') + row("2", 2025),
+                    ),
+                    PayloadViolation,
+                ),
+                id="line-break-in-column-name",
+            ),
+            pytest.param(
+                (
+                    Feed(
+                        historical=HEADER + row("1"),
+                        current=HEADER + '2,2025,P,AAA,C,all,10,1200,"a\rb"\n',
+                    ),
+                    PayloadViolation,
+                ),
+                id="line-break-in-extra-value",
             ),
         ]
     )
