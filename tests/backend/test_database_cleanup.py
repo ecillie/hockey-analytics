@@ -81,11 +81,6 @@ class EngineProbe(ResourceProbe):
     def connection(self) -> Self:
         return self
 
-    def execute(self, statement: object) -> None:
-        """Run a Connection statement on the cursor the block has borrowed."""
-        assert self.cursor_resource is not None
-        self.cursor_resource.execute(statement)
-
 
 class TestTeamStintRangeBeforeResources:
     @pytest.fixture(
@@ -416,7 +411,6 @@ class TestAdapterCursorFailures:
         "roster-ltir",
         "roster-statuses",
         "roster-identities",
-        "moneypuck",
         "contract-report",
         "contract-context",
         "active-context",
@@ -471,10 +465,6 @@ class TestAdapterCursorFailures:
                 roster.bulk_update_statuses({7: RosterStatus.ACTIVE})
             if operation == "roster-identities":
                 roster.save_ahl_external_ids(((7, "7", "Fixture Player"),))
-            if operation == "moneypuck":
-                PostgresMoneyPuckRepository(
-                    transaction=database.open_database_connection_transaction
-                ).persist(MoneyPuckSnapshot(rows=(), quality=()))
             if operation == "contract-report":
                 contracts.load_coverage_report()
             if operation == "contract-context":
@@ -549,7 +539,7 @@ class OwnedCursorRun:
 
 @pytest.mark.integration
 class TestConnectionOwnedCursorFailures:
-    @pytest.fixture(params=["nhl-stats", "nhl-roster", "nhl-schedule"])
+    @pytest.fixture(params=["moneypuck", "nhl-stats", "nhl-roster", "nhl-schedule"])
     def operation(self, request, disposable_database_url):
         transaction = partial(
             database.open_database_connection_transaction,
@@ -558,6 +548,13 @@ class TestConnectionOwnedCursorFailures:
             ),
         )
         operations = {
+            "moneypuck": OwnedOperation(
+                marker="data_sources",
+                persist=partial(
+                    PostgresMoneyPuckRepository(transaction=transaction).persist,
+                    MoneyPuckSnapshot(rows=(), quality=()),
+                ),
+            ),
             "nhl-stats": OwnedOperation(
                 marker="data_sources",
                 persist=partial(

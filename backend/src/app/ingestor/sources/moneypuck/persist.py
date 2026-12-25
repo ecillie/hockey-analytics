@@ -2,8 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from app.db.database import open_driver_cursor
-from psycopg2.extensions import cursor as PgCursor
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
@@ -36,7 +35,6 @@ from app.ingestor.pipeline.repository import (
 
 def resolve_moneypuck_players(
     connection: Connection,
-    cursor: PgCursor,
     moneypuck_id: int,
     nhl_id: int,
     profiles: Mapping[str, StatRow],
@@ -48,13 +46,19 @@ def resolve_moneypuck_players(
     """
     if len(profiles) == 0:
         return {}
-    cursor.execute(
-        "SELECT source_id, external_id, player_id FROM player_external_ids WHERE source_id IN (%s,%s) AND external_id = ANY(%s)",
-        (moneypuck_id, nhl_id, list(profiles)),
+    links = connection.execute(
+        select(
+            PlayerExternalId.source_id,
+            PlayerExternalId.external_id,
+            PlayerExternalId.player_id,
+        ).where(
+            PlayerExternalId.source_id.in_((moneypuck_id, nhl_id)),
+            PlayerExternalId.external_id.in_(tuple(profiles)),
+        )
     )
     players = {
         (source_id, external_id): player_id
-        for source_id, external_id, player_id in cursor.fetchall()
+        for source_id, external_id, player_id in links
     }
     found = {
         external_id: players[moneypuck_id, external_id]
@@ -114,10 +118,7 @@ class PostgresMoneyPuckRepository:
     def persist(self, snapshot: MoneyPuckSnapshot) -> MoneyPuckSummary:
         for row in snapshot.rows:
             require_extra_metrics(row)
-        with (
-            self.transaction() as connection,
-            open_driver_cursor(connection) as cursor,
-        ):
+        with self.transaction() as connection:
             sources = load_source_ids(connection)
             source_id, nhl_id = sources["moneypuck"], sources["nhl"]
             team_ids = ensure_teams(
@@ -131,7 +132,7 @@ class PostgresMoneyPuckRepository:
                 ):
                     latest[row.external_id] = row
             player_ids = resolve_moneypuck_players(
-                connection, cursor, source_id, nhl_id, latest
+                connection, source_id, nhl_id, latest
             )
             counts: dict[PlayerKind, int] = {}
             created = updated = 0
