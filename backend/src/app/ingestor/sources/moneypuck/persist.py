@@ -22,6 +22,7 @@ from app.ingestor.pipeline.repository import (
     link_external_id,
     upsert_player,
     build_stat_values,
+    require_extra_metrics,
     write_stats,
 )
 
@@ -49,6 +50,8 @@ class PostgresMoneyPuckRepository:
     transaction: ConnectionTransactionFactory
 
     def persist(self, snapshot: MoneyPuckSnapshot) -> MoneyPuckSummary:
+        for row in snapshot.rows:
+            require_extra_metrics(row)
         with (
             self.transaction() as connection,
             open_driver_cursor(connection) as cursor,

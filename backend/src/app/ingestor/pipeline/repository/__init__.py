@@ -13,6 +13,7 @@ from app.db.models.base import Base
 from app.db.models.ingestion import DataSource, Season
 from app.db.models.players import Player as PlayerRecord, PlayerExternalId
 from app.db.models.teams import Team as TeamRecord
+from app.ingestor.pipeline.errors import PayloadViolation
 from app.ingestor.pipeline.domain import (
     Player,
     StatLayout,
@@ -269,6 +270,19 @@ def write_stats(
     return created, len(values) - created
 
 
+def require_extra_metrics(row: StatRow) -> str:
+    """Return the metrics document every advanced stat row has to carry."""
+    if row.extra_metrics_json is None:
+        raise PayloadViolation(
+            source="MoneyPuck",
+            reason=(
+                f"advanced stat row for player {row.external_id} in season "
+                f"{row.season} has no extra_metrics_json"
+            ),
+        )
+    return row.extra_metrics_json
+
+
 def build_stat_values(
     row: StatRow,
     player_id: int,
@@ -294,6 +308,6 @@ def build_stat_values(
         },
         "source_row_hash": row.source_row_hash,
     }
-    if advanced and row.extra_metrics_json is not None:
-        values["extra_metrics"] = json.loads(row.extra_metrics_json)
+    if advanced:
+        values["extra_metrics"] = json.loads(require_extra_metrics(row))
     return values

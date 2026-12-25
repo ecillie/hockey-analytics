@@ -1,0 +1,60 @@
+"""Stat rows are validated, shaped and keyed before they reach the database."""
+
+from dataclasses import dataclass, field
+
+import pytest
+
+from app.ingestor.pipeline.domain import PlayerKind, StatRow, select_stat_layout
+from app.ingestor.pipeline.errors import PayloadViolation
+from app.ingestor.pipeline.repository import build_stat_values
+from app.ingestor.sources.moneypuck.persist import PostgresMoneyPuckRepository
+from app.ingestor.sources.moneypuck.rules import MoneyPuckSnapshot
+
+
+def advanced_row(external_id: str, extra_metrics_json: str | None) -> StatRow:
+    layout = select_stat_layout(PlayerKind.SKATER, advanced=True)
+    return StatRow(
+        kind=PlayerKind.SKATER,
+        external_id=external_id,
+        season=2025,
+        name="Fixture Player",
+        position="C",
+        teams=("TOR",),
+        game_type=2,
+        situation="all",
+        metrics=(None,) * len(layout.metrics),
+        source_row_hash="hash",
+        extra_metrics_json=extra_metrics_json,
+    )
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class UnopenedTransaction:
+    opened: list[bool] = field(default_factory=list)
+
+    def __call__(self):
+        self.opened.append(True)
+        raise AssertionError("no transaction should be opened")
+
+
+class TestAdvancedExtraMetrics:
+    def test_missing_document_is_rejected_before_any_write(self):
+        transaction = UnopenedTransaction()
+        snapshot = MoneyPuckSnapshot(
+            rows=(advanced_row("7", "{}"), advanced_row("8", None)), quality=()
+        )
+        with pytest.raises(PayloadViolation, match="player 8 .*extra_metrics_json"):
+            PostgresMoneyPuckRepository(transaction=transaction).persist(snapshot)
+        assert transaction.opened == []
+
+    def test_missing_document_is_rejected_when_building_values(self):
+        with pytest.raises(PayloadViolation, match="extra_metrics_json"):
+            build_stat_values(advanced_row("8", None), 1, {}, 2, advanced=True)
+
+    def test_every_advanced_row_has_the_same_keys(self):
+        built = [
+            build_stat_values(advanced_row("7", document), 1, {}, 2, advanced=True)
+            for document in ("{}", '{"gameScore": 1.5}')
+        ]
+        assert list(built[0]) == list(built[1])
+        assert "extra_metrics" in built[0]
