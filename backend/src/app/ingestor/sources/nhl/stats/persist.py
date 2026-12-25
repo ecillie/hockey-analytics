@@ -1,9 +1,9 @@
 """Atomic NHL identity and traditional-stat persistence."""
 
 from dataclasses import dataclass
-from app.db.database import open_driver_cursor
-from psycopg2.extras import execute_values
+from sqlalchemy.dialects.postgresql import insert
 
+from app.db.models.players import PlayerTeamStint
 from app.ingestor.pipeline.domain import (
     NhlStatsSummary,
     PlayerKind,
@@ -14,6 +14,7 @@ from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsSnapshot,
 )
 from app.ingestor.pipeline.repository import (
+    STAT_PAGE_SIZE,
     ConnectionTransactionFactory,
     load_source_ids,
     ensure_teams,
@@ -28,10 +29,7 @@ class PostgresNhlStatsRepository:
     transaction: ConnectionTransactionFactory
 
     def persist(self, snapshot: NhlStatsSnapshot) -> NhlStatsSummary:
-        with (
-            self.transaction() as connection,
-            open_driver_cursor(connection) as cursor,
-        ):
+        with self.transaction() as connection:
             sources = load_source_ids(connection)
             nhl_id, moneypuck_id = sources["nhl"], sources["moneypuck"]
             team_ids = ensure_teams(
@@ -63,23 +61,26 @@ class PostgresNhlStatsRepository:
                     for row in snapshot.rows
                     if row.kind == kind
                 )
-                by_grain = {tuple(value[:6]): value for value in incoming}
+                by_grain = {tuple(value.values())[:6]: value for value in incoming}
                 values = tuple(by_grain.values())
                 new, changed = write_stats(
-                    cursor, select_stat_layout(kind, advanced=False), nhl_id, values
+                    connection, select_stat_layout(kind, advanced=False), nhl_id, values
                 )
                 created += new
                 updated += changed
                 counts[kind] = len(values)
             if len(final_teams) > 0:
-                execute_values(
-                    cursor,
-                    "INSERT INTO player_team_stints (player_id,season_start_year,team_id) VALUES %s ON CONFLICT DO NOTHING",
+                connection.execute(
+                    insert(PlayerTeamStint).on_conflict_do_nothing(),
                     [
-                        (player_id, season, team_id)
+                        {
+                            "player_id": player_id,
+                            "season_start_year": season,
+                            "team_id": team_id,
+                        }
                         for (player_id, season), team_id in sorted(final_teams.items())
                     ],
-                    page_size=1000,
+                    execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
                 )
         written = sum(counts.values())
         return NhlStatsSummary(

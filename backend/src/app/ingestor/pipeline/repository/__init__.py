@@ -5,12 +5,11 @@ from contextlib import AbstractContextManager
 import json
 from pathlib import Path
 
-from psycopg2.extensions import cursor as PgCursor
-from psycopg2.extras import Json, execute_values
 from sqlalchemy import case, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
+from app.db.models.base import Base
 from app.db.models.ingestion import DataSource, Season
 from app.db.models.players import Player as PlayerRecord, PlayerExternalId
 from app.db.models.teams import Team as TeamRecord
@@ -19,6 +18,7 @@ from app.ingestor.pipeline.domain import (
     StatLayout,
     StatRow,
     Team,
+    select_stat_layout,
 )
 from app.ingestor.pipeline.util import (
     split_name,
@@ -28,11 +28,13 @@ from app.ingestor.pipeline.util import (
 
 
 type ConnectionTransactionFactory = Callable[[], AbstractContextManager[Connection]]
-type StatSqlValue = int | float | str | Json | None
-type StatSqlRow = tuple[StatSqlValue, ...]
+type StatSqlValue = int | float | str | dict[str, object] | None
+type StatSqlRow = dict[str, StatSqlValue]
 
 # psycopg2's execute_values page size, which these multi-row inserts keep.
 INSERT_PAGE_SIZE = 100
+# Rows per statement for stat and stint writes.
+STAT_PAGE_SIZE = 1000
 
 
 def read_csv(path: Path) -> list[dict[str, object]]:
@@ -234,51 +236,36 @@ def resolve_nhl_player(
 
 
 def write_stats(
-    cursor: PgCursor,
+    connection: Connection,
     layout: StatLayout,
     source_id: int,
     values: tuple[StatSqlRow, ...],
 ) -> tuple[int, int]:
-    dimensions = (
-        "player_id",
-        "season_start_year",
-        "team_id",
-        "stat_scope",
-        "situation" if layout.advanced else "game_type",
-        "source_id",
-    )
-    metrics = tuple(spec.column for spec in layout.metrics)
+    table = Base.metadata.tables[layout.table]
+    # The grain index is the only unique index, so it supplies the conflict target.
+    grain = next(index for index in table.indexes if index.unique)
     tail = (
         ("extra_metrics", "source_row_hash")
         if layout.advanced
         else ("source_row_hash",)
     )
-    columns = ",".join(dimensions + metrics + tail)
-    mutable = metrics + tail
-    updates = ",".join(f"{column}=EXCLUDED.{column}" for column in mutable)
-    grain = (
-        "player_id,season_start_year,(COALESCE(team_id,0)),stat_scope,game_type,"
-        + ("situation," if layout.advanced else "")
-        + "source_id"
+    mutable = tuple(spec.column for spec in layout.metrics) + tail
+    count = (
+        select(func.count()).select_from(table).where(table.c.source_id == source_id)
     )
-    cursor.execute(
-        f"SELECT count(*) FROM {layout.table} WHERE source_id=%s", (source_id,)
-    )
-    before = cursor.fetchone()
-    assert before is not None
+    before = connection.execute(count).scalar_one()
     if len(values) > 0:
-        execute_values(
-            cursor,
-            f"INSERT INTO {layout.table} ({columns}) VALUES %s ON CONFLICT ({grain}) DO UPDATE SET {updates},updated_at=CURRENT_TIMESTAMP",
-            values,
-            page_size=1000,
+        statement = insert(table)
+        updates = {column: statement.excluded[column] for column in mutable}
+        connection.execute(
+            statement.on_conflict_do_update(
+                index_elements=list(grain.expressions),
+                set_={**updates, "updated_at": func.current_timestamp()},
+            ),
+            list(values),
+            execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
         )
-    cursor.execute(
-        f"SELECT count(*) FROM {layout.table} WHERE source_id=%s", (source_id,)
-    )
-    after = cursor.fetchone()
-    assert after is not None
-    created = after[0] - before[0]
+    created = connection.execute(count).scalar_one() - before
     return created, len(values) - created
 
 
@@ -291,20 +278,22 @@ def build_stat_values(
     advanced: bool,
 ) -> StatSqlRow:
     team_id = team_ids.get(row.teams[0]) if len(row.teams) == 1 else None
-    scope = "TEAM" if team_id is not None else "TOTAL"
-    dimension = row.situation if advanced else row.game_type
-    extra = (
-        (Json(json.loads(row.extra_metrics_json)), row.source_row_hash)
-        if advanced and row.extra_metrics_json is not None
-        else (row.source_row_hash,)
-    )
-    return (
-        player_id,
-        row.season,
-        team_id,
-        scope,
-        dimension,
-        source_id,
-        *row.metrics,
-        *extra,
-    )
+    layout = select_stat_layout(row.kind, advanced=advanced)
+    values: StatSqlRow = {
+        "player_id": player_id,
+        "season_start_year": row.season,
+        "team_id": team_id,
+        "stat_scope": "TEAM" if team_id is not None else "TOTAL",
+        "situation" if advanced else "game_type": (
+            row.situation if advanced else row.game_type
+        ),
+        "source_id": source_id,
+        **{
+            spec.column: metric
+            for spec, metric in zip(layout.metrics, row.metrics, strict=True)
+        },
+        "source_row_hash": row.source_row_hash,
+    }
+    if advanced and row.extra_metrics_json is not None:
+        values["extra_metrics"] = json.loads(row.extra_metrics_json)
+    return values

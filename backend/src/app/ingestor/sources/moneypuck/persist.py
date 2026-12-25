@@ -93,10 +93,13 @@ class PostgresMoneyPuckRepository:
                     for row in snapshot.rows
                     if row.kind == kind
                 )
-                by_grain = {tuple(value[:6]): value for value in incoming}
+                by_grain = {tuple(value.values())[:6]: value for value in incoming}
                 values = tuple(by_grain.values())
                 new, changed = write_stats(
-                    cursor, select_stat_layout(kind, advanced=True), source_id, values
+                    connection,
+                    select_stat_layout(kind, advanced=True),
+                    source_id,
+                    values,
                 )
                 created += new
                 updated += changed
