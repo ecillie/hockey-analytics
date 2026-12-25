@@ -6,7 +6,9 @@ import logging
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
 
+from app.ingestor import ingestion
 from app.ingestor.pipeline.errors import (
     ColumnViolation,
     DuplicateRatioViolation,
@@ -16,6 +18,7 @@ from app.ingestor.pipeline.errors import (
     SkippedRatioViolation,
 )
 from app.ingestor.pipeline.tests.fakes import MemorySourceClient
+from app.ingestor.pipeline.tests.responses import CsvResponse
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.sources.moneypuck.client import MoneyPuckService
 from app.ingestor.sources.moneypuck.rules import MoneyPuckOptions
@@ -426,3 +429,64 @@ class TestSkipWarningLimit:
         ]
         assert [warning.get("line") for warning in warnings] == [*range(2, 22), None]
         assert (warnings[-1]["file"], warnings[-1]["rows"]) == ("skater.current", 50)
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class CurrentFileSession:
+    skaters: str
+
+    def get(self, url, timeout, params=None) -> CsvResponse:
+        body = self.skaters if url.endswith("/skaters.csv") else CURRENT_GOALIES
+        return CsvResponse(text=body)
+
+
+class TestSkipsOnTheIngestionRun:
+    @pytest.fixture
+    def ingest(self, tmp_path, migrated_database):
+        def ingest_files(historical: str, current: str) -> tuple:
+            skaters = tmp_path / "skaters.csv"
+            goalies = tmp_path / "goalies.csv"
+            skaters.write_text(historical, encoding="utf-8")
+            goalies.write_text(GOALIES, encoding="utf-8")
+            summary = ingestion.ingest_moneypuck(
+                CurrentFileSession(skaters=current),
+                options=MoneyPuckOptions(
+                    skater_file=skaters,
+                    goalie_file=goalies,
+                    expected_seasons=(),
+                    minimum_rows_per_kind=0,
+                    maximum_duplicate_ratio=1.0,
+                    maximum_skipped_ratio=1.0,
+                ),
+            )
+            with migrated_database.connect() as connection:
+                stored = connection.execute(
+                    text("SELECT status, records_skipped, metadata FROM ingestion_runs")
+                ).one()
+            return summary, stored
+
+        return ingest_files
+
+    @pytest.mark.integration
+    def test_the_count_and_the_first_twenty_reasons_are_stored(self, ingest):
+        historical = HEADER + rows(1, 1) + rows(1, 1) + rows(2, 15, games="x")
+        current = HEADER + rows(20, 10, 2025, games="x") + rows(40, 1, 2025)
+
+        summary, stored = ingest(historical, current)
+
+        assert (stored.status, stored.records_skipped) == ("succeeded", 26)
+        reasons = stored.metadata["skip_reasons"]
+        assert reasons == summary["skip_reasons"]
+        assert [reason.split(": ", 1)[0] for reason in reasons] == [
+            *(f"MoneyPuck skater historical line {line}" for line in range(4, 19)),
+            *(f"MoneyPuck skater current line {line}" for line in range(2, 7)),
+        ]
+        assert all("games_played: " in reason for reason in reasons)
+
+    @pytest.mark.integration
+    def test_a_run_without_skips_stores_no_reasons(self, ingest):
+        summary, stored = ingest(HEADER + rows(1, 1), HEADER + rows(2, 1, 2025))
+
+        assert (stored.status, stored.records_skipped) == ("succeeded", 0)
+        assert "skip_reasons" not in summary
+        assert "skip_reasons" not in stored.metadata

@@ -99,6 +99,7 @@ class MoneyPuckSummary:
     skater: int
     goalie: int
     counts: WriteCounts
+    skip_reasons: tuple[str, ...] = ()
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -146,7 +147,7 @@ class DataQualityReport:
 
 def serialize_summary(
     summary: MoneyPuckSummary | NhlStatsSummary | RosterSummary | ScheduleSummary,
-) -> dict[str, int | str]:
+) -> dict[str, int | str | list[str]]:
     from app.ingestor.pipeline.util import (
         serialize_summary as serialize_report,
     )

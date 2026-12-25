@@ -32,6 +32,9 @@ from app.ingestor.pipeline.repository import (
     write_stats,
 )
 
+# A broken download can skip thousands of rows; the run record keeps a sample.
+STORED_SKIP_REASONS = 20
+
 
 def resolve_moneypuck_players(
     connection: Connection,
@@ -161,6 +164,7 @@ class PostgresMoneyPuckRepository:
                 created += new
                 updated += changed
                 counts[kind] = len(values)
+        skipped = tuple(skip for report in snapshot.quality for skip in report.skipped)
         return MoneyPuckSummary(
             players=len(player_ids),
             skater=counts[PlayerKind.SKATER],
@@ -169,8 +173,11 @@ class PostgresMoneyPuckRepository:
                 records_read=sum(report.records_read for report in snapshot.quality),
                 records_created=created,
                 records_updated=updated,
-                records_skipped=sum(
-                    report.duplicate_records for report in snapshot.quality
-                ),
+                records_skipped=len(skipped)
+                + sum(report.duplicate_records for report in snapshot.quality),
+            ),
+            skip_reasons=tuple(
+                f"{skip.source} line {skip.line}: {skip.reason}"
+                for skip in skipped[:STORED_SKIP_REASONS]
             ),
         )

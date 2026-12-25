@@ -144,7 +144,7 @@ def parse_csv(text: str, *, source: str) -> list[dict[str, object]]:
 
 def serialize_summary(
     summary: MoneyPuckSummary | NhlStatsSummary | RosterSummary | ScheduleSummary,
-) -> dict[str, int | str]:
+) -> dict[str, int | str | list[str]]:
     if isinstance(summary, RosterSummary):
         return {"teams": summary.teams, "active_players": summary.active_players}
     dimensions = (
@@ -152,8 +152,11 @@ def serialize_summary(
         if isinstance(summary, ScheduleSummary)
         else {"skater": summary.skater, "goalie": summary.goalie}
     )
+    reasons: dict[str, list[str]] = {}
     if isinstance(summary, MoneyPuckSummary):
         dimensions["players"] = summary.players
+        if len(summary.skip_reasons) > 0:
+            reasons["skip_reasons"] = list(summary.skip_reasons)
     if isinstance(summary, NhlStatsSummary):
         dimensions["team_stints"] = summary.team_stints
     return {
@@ -163,4 +166,5 @@ def serialize_summary(
         "records_updated": summary.counts.records_updated,
         "records_skipped": summary.counts.records_skipped,
         "reconciliation_policy": "retain_missing",
+        **reasons,
     }
