@@ -58,7 +58,8 @@ type Integer = Annotated[int, BeforeValidator(parse_required_integer)]
 type NonnegativeInteger = Annotated[Integer, Field(ge=0)]
 type Season = Annotated[Integer, Field(ge=1900, le=2200)]
 type NonnegativeFloat = Annotated[float, Field(ge=0, allow_inf_nan=False)]
-type NonemptyText = Annotated[str, Field(min_length=1, pattern=r"\S")]
+# str.strip() also treats U+001C to U+001F as blank; a regex \s does not.
+type NonemptyText = Annotated[str, Field(min_length=1, pattern=r"[^\s\x1c-\x1f]")]
 type PageTotal = Annotated[int, Field(ge=0, strict=True)]
 
 
