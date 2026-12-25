@@ -57,10 +57,18 @@ class PostgresNhlRosterRepository:
                         .values(
                             first_name=first_name,
                             last_name=last_name,
-                            birth_date=player.birth_date,
-                            primary_position=player.position,
-                            shoots_catches=player.shoots_catches,
-                            nationality=row.birth_country,
+                            birth_date=func.coalesce(
+                                player.birth_date, PlayerRecord.birth_date
+                            ),
+                            primary_position=func.coalesce(
+                                player.position, PlayerRecord.primary_position
+                            ),
+                            shoots_catches=func.coalesce(
+                                player.shoots_catches, PlayerRecord.shoots_catches
+                            ),
+                            nationality=func.coalesce(
+                                player.nationality, PlayerRecord.nationality
+                            ),
                             active=True,
                             updated_at=func.current_timestamp(),
                         )
