@@ -1,9 +1,11 @@
 """Stat rows are validated, shaped and keyed before they reach the database."""
 
 from dataclasses import dataclass, field
+from unittest.mock import create_autospec
 
 import pytest
 from sqlalchemy import Column, Index, Integer, MetaData, Table
+from sqlalchemy.engine import Connection
 
 from app.ingestor.pipeline import repository
 from app.ingestor.pipeline.domain import (
@@ -13,7 +15,11 @@ from app.ingestor.pipeline.domain import (
     select_stat_layout,
 )
 from app.ingestor.pipeline.errors import PayloadViolation
-from app.ingestor.pipeline.repository import build_grain_key, build_stat_values
+from app.ingestor.pipeline.repository import (
+    StatSqlRow,
+    build_grain_key,
+    build_stat_values,
+)
 from app.ingestor.sources.moneypuck.persist import PostgresMoneyPuckRepository
 from app.ingestor.sources.moneypuck.rules import MoneyPuckSnapshot
 
@@ -85,9 +91,10 @@ class TestStatConflictTarget:
         )
         monkeypatch.setattr(repository, "Base", DeclaredTables(metadata=metadata))
         layout = StatLayout(table="ambiguous_stats", advanced=False, metrics=())
-        # The unpacking fails before the connection is touched.
+        connection = create_autospec(Connection, instance=True)
         with pytest.raises(ValueError, match="too many values to unpack"):
-            repository.write_stats(object(), layout, 1, ())
+            repository.write_stats(connection, layout, 1, ())
+        assert connection.method_calls == []
 
 
 class TestStatGrainKey:
@@ -101,7 +108,7 @@ class TestStatGrainKey:
         return request.param
 
     def test_key_follows_column_names_not_column_order(self, advanced):
-        values = {
+        values: StatSqlRow = {
             "player_id": 1,
             "season_start_year": 2025,
             "team_id": None,
