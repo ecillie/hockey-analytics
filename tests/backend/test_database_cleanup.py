@@ -68,6 +68,9 @@ class EngineProbe(ResourceProbe):
         self.record_operation("connect")
         return self
 
+    def listen(self, target: object, identifier: str, listener: object) -> None:
+        """Accept the engine listener, which a probe never fires."""
+
     def begin(self) -> None:
         self.record_operation("begin")
 
@@ -451,6 +454,7 @@ class TestAdapterCursorFailures:
         connection = EngineProbe(failures={}, cursor_resource=cursor, events=events)
         monkeypatch.setattr(database, "connect_database", connection.create_resource)
         monkeypatch.setattr(database, "create_engine", connection.create_resource)
+        monkeypatch.setattr(database, "event", connection)
         return CursorFailureScenario(
             connection=connection,
             primary=primary,

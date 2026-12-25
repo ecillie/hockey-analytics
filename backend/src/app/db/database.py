@@ -8,8 +8,8 @@ from typing import Protocol, cast, runtime_checkable
 
 import psycopg2
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
-from sqlalchemy import Engine, create_engine, text
-from sqlalchemy.engine import Connection
+from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy.engine import Connection, ExceptionContext
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool, PoolProxiedConnection
@@ -128,6 +128,13 @@ def raise_driver_errors() -> Generator[None]:
         raise failure.orig from None
 
 
+def keep_connection_on_cancellation(context: ExceptionContext) -> None:
+    """Keep the connection open for rollback after a non-Exception failure."""
+    if not isinstance(context.original_exception, Exception):
+        # SQLAlchemy documents this attribute as settable but types it slotless.
+        context.is_disconnect = False  # ty: ignore[missing-slot]
+
+
 @contextmanager
 def open_database_connection_transaction(
     settings: DatabaseSettings | None = None,
@@ -141,6 +148,7 @@ def open_database_connection_transaction(
     )
     primary: BaseException | None = None
     try:
+        event.listen(engine, "handle_error", keep_connection_on_cancellation)
         with raise_driver_errors():
             connection = engine.connect()
         try:

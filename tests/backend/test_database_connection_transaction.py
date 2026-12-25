@@ -11,7 +11,7 @@ from psycopg2 import sql
 from psycopg2.extensions import connection as PgConnection
 from psycopg2.errors import lookup
 import pytest
-from sqlalchemy import column, insert, table, text
+from sqlalchemy import column, event, insert, table, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
 
@@ -23,6 +23,7 @@ from app.db.database import (
 )
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.util.observability.domain import DiagnosticContext, TransactionOutcome
+from app.util.observability.util import is_expected_cancellation
 from app.util.tests.resources import ResourceProbe
 
 
@@ -33,6 +34,9 @@ class EngineProbe(ResourceProbe):
     def connect(self) -> Self:
         self.record_operation("connect")
         return self
+
+    def listen(self, target: object, identifier: str, listener: object) -> None:
+        """Accept the engine listener, which a probe never fires."""
 
     def begin(self) -> None:
         self.record_operation("begin")
@@ -133,6 +137,7 @@ class TestConnectionTransactionOutcomes:
             failures={stage: RuntimeError(f"{stage} failed") for stage in case.stages}
         )
         monkeypatch.setattr(database, "create_engine", probe.create_resource)
+        monkeypatch.setattr(database, "event", probe)
         return probe
 
     @pytest.fixture
@@ -225,6 +230,7 @@ class TestConnectionTransactionDriverErrors:
             failures[case.stage] = failure
         probe = EngineProbe(failures=failures)
         monkeypatch.setattr(database, "create_engine", probe.create_resource)
+        monkeypatch.setattr(database, "event", probe)
         try:
             with open_database_connection_transaction():
                 if case.stage is None:
@@ -246,6 +252,10 @@ def driver_connection(connection: Connection) -> PgConnection:
     driver = connection.connection.dbapi_connection
     assert isinstance(driver, PgConnection)
     return driver
+
+
+def interrupt_statement(*arguments: object) -> None:
+    raise KeyboardInterrupt
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -316,6 +326,23 @@ class TestConnectionTransactionDatabase:
                 raise RuntimeError("transaction failed")
         assert connection.closed
         assert driver.closed != 0
+        assert scenario.values() == []
+
+    def test_interrupted_core_statement_rolls_back_cleanly(self, scenario, monkeypatch):
+        recorder = OutcomeRecorder(outcomes=[])
+        monkeypatch.setattr(database, "report_transaction_outcome", recorder)
+        with pytest.raises(KeyboardInterrupt) as raised:
+            with open_database_connection_transaction(scenario.settings) as connection:
+                # Fires inside SQLAlchemy's execute, after the driver ran the insert.
+                event.listen(connection, "after_cursor_execute", interrupt_statement)
+                scenario.insert_core(connection, 6)
+        assert not getattr(raised.value, "__notes__", [])
+        assert is_expected_cancellation(raised.value)
+        assert [outcome for outcome, _ in recorder.outcomes] == [
+            TransactionOutcome.STARTED,
+            TransactionOutcome.ROLLED_BACK,
+        ]
+        assert connection.closed
         assert scenario.values() == []
 
     def test_raw_only_block_commits(self, scenario):
