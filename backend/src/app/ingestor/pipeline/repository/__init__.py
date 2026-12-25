@@ -7,11 +7,12 @@ from pathlib import Path
 
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json, execute_values
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
 from app.db.models.ingestion import DataSource, Season
+from app.db.models.players import Player as PlayerRecord, PlayerExternalId
 from app.db.models.teams import Team as TeamRecord
 from app.ingestor.pipeline.domain import (
     Player,
@@ -67,21 +68,32 @@ def ensure_seasons(connection: Connection, years: Iterable[int]) -> None:
 
 
 def link_external_id(
-    cursor: PgCursor,
+    connection: Connection,
     player_id: int,
     source_id: int,
     external_id: str,
     name: str,
     slug: str | None = None,
 ) -> None:
-    cursor.execute(
-        """INSERT INTO player_external_ids
-               (player_id, source_id, external_id, source_slug, source_name)
-           VALUES (%s, %s, %s, %s, %s)
-           ON CONFLICT (source_id, external_id) DO UPDATE SET
-               source_slug = COALESCE(EXCLUDED.source_slug, player_external_ids.source_slug),
-               source_name = EXCLUDED.source_name, updated_at = CURRENT_TIMESTAMP""",
-        (player_id, source_id, external_id, slug, name),
+    statement = insert(PlayerExternalId).values(
+        player_id=player_id,
+        source_id=source_id,
+        external_id=external_id,
+        source_slug=slug,
+        source_name=name,
+    )
+    incoming = statement.excluded
+    connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[PlayerExternalId.source_id, PlayerExternalId.external_id],
+            set_={
+                "source_slug": func.coalesce(
+                    incoming.source_slug, PlayerExternalId.source_slug
+                ),
+                "source_name": incoming.source_name,
+                "updated_at": func.current_timestamp(),
+            },
+        )
     )
 
 
@@ -136,66 +148,78 @@ def ensure_teams(
     return load_team_ids(connection)
 
 
-def upsert_player(cursor: PgCursor, source_id: int, player: Player) -> int:
-    cursor.execute(
-        "SELECT player_id FROM player_external_ids WHERE source_id=%s AND external_id=%s",
-        (source_id, player.external_id),
-    )
-    found = cursor.fetchone()
+def upsert_player(connection: Connection, source_id: int, player: Player) -> int:
+    player_id = connection.execute(
+        select(PlayerExternalId.player_id).where(
+            PlayerExternalId.source_id == source_id,
+            PlayerExternalId.external_id == player.external_id,
+        )
+    ).scalar_one_or_none()
     first_name, last_name = split_name(player.name)
-    if found is not None:
-        player_id = found[0]
-        cursor.execute(
-            """UPDATE players SET first_name=COALESCE(%s,first_name),last_name=COALESCE(%s,last_name),
-            birth_date=COALESCE(%s,birth_date),primary_position=COALESCE(%s,primary_position),
-            shoots_catches=COALESCE(%s,shoots_catches),nationality=COALESCE(%s,nationality),updated_at=CURRENT_TIMESTAMP WHERE id=%s""",
-            (
-                first_name if first_name != "" else None,
-                last_name if last_name != "" else None,
-                player.birth_date,
-                player.position,
-                player.shoots_catches,
-                player.nationality,
-                player_id,
-            ),
+    if player_id is not None:
+        connection.execute(
+            update(PlayerRecord)
+            .where(PlayerRecord.id == player_id)
+            .values(
+                first_name=func.coalesce(
+                    first_name if first_name != "" else None, PlayerRecord.first_name
+                ),
+                last_name=func.coalesce(
+                    last_name if last_name != "" else None, PlayerRecord.last_name
+                ),
+                birth_date=func.coalesce(player.birth_date, PlayerRecord.birth_date),
+                primary_position=func.coalesce(
+                    player.position, PlayerRecord.primary_position
+                ),
+                shoots_catches=func.coalesce(
+                    player.shoots_catches, PlayerRecord.shoots_catches
+                ),
+                nationality=func.coalesce(player.nationality, PlayerRecord.nationality),
+                updated_at=func.current_timestamp(),
+            )
         )
         return player_id
-    cursor.execute(
-        """INSERT INTO players (first_name,last_name,birth_date,primary_position,shoots_catches,nationality)
-        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
-        (
-            first_name if first_name != "" else "Unknown",
-            last_name if last_name != "" else "Unknown",
-            player.birth_date,
-            player.position,
-            player.shoots_catches,
-            player.nationality,
-        ),
-    )
-    inserted = cursor.fetchone()
-    assert inserted is not None
-    player_id = inserted[0]
-    cursor.execute(
-        """INSERT INTO player_external_ids (player_id,source_id,external_id,source_slug,source_name)
-        VALUES (%s,%s,%s,%s,%s)""",
-        (player_id, source_id, player.external_id, player.source_slug, player.name),
+    player_id = connection.execute(
+        insert(PlayerRecord)
+        .values(
+            first_name=first_name if first_name != "" else "Unknown",
+            last_name=last_name if last_name != "" else "Unknown",
+            birth_date=player.birth_date,
+            primary_position=player.position,
+            shoots_catches=player.shoots_catches,
+            nationality=player.nationality,
+        )
+        .returning(PlayerRecord.id)
+    ).scalar_one()
+    connection.execute(
+        insert(PlayerExternalId).values(
+            player_id=player_id,
+            source_id=source_id,
+            external_id=player.external_id,
+            source_slug=player.source_slug,
+            source_name=player.name,
+        )
     )
     return player_id
 
 
 def resolve_nhl_player(
-    cursor: PgCursor, nhl_id: int, moneypuck_id: int, row: StatRow
+    connection: Connection, nhl_id: int, moneypuck_id: int, row: StatRow
 ) -> int:
-    cursor.execute(
-        "SELECT player_id FROM player_external_ids WHERE source_id IN (%s,%s) AND external_id=%s ORDER BY source_id=%s DESC LIMIT 1",
-        (nhl_id, moneypuck_id, row.external_id, nhl_id),
-    )
-    found = cursor.fetchone()
+    found = connection.execute(
+        select(PlayerExternalId.player_id)
+        .where(
+            PlayerExternalId.source_id.in_((nhl_id, moneypuck_id)),
+            PlayerExternalId.external_id == row.external_id,
+        )
+        .order_by((PlayerExternalId.source_id == nhl_id).desc())
+        .limit(1)
+    ).scalar_one_or_none()
     player_id = (
-        found[0]
+        found
         if found is not None
         else upsert_player(
-            cursor,
+            connection,
             nhl_id,
             Player(
                 external_id=row.external_id,
@@ -205,7 +229,7 @@ def resolve_nhl_player(
             ),
         )
     )
-    link_external_id(cursor, player_id, nhl_id, row.external_id, row.name)
+    link_external_id(connection, player_id, nhl_id, row.external_id, row.name)
     return player_id
 
 

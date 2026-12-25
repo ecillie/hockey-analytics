@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from app.db.database import open_driver_cursor
 from psycopg2.extensions import cursor as PgCursor
+from sqlalchemy.engine import Connection
 from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     Player,
@@ -26,7 +27,12 @@ from app.ingestor.pipeline.repository import (
 
 
 def link_nhl_player(
-    cursor: PgCursor, moneypuck_id: int, nhl_id: int, external_id: str, name: str
+    connection: Connection,
+    cursor: PgCursor,
+    moneypuck_id: int,
+    nhl_id: int,
+    external_id: str,
+    name: str,
 ) -> None:
     """Attach a MoneyPuck id to the player already known only by its NHL id."""
     cursor.execute(
@@ -35,7 +41,7 @@ def link_nhl_player(
     )
     players = dict(cursor.fetchall())
     if moneypuck_id not in players and nhl_id in players:
-        link_external_id(cursor, players[nhl_id], moneypuck_id, external_id, name)
+        link_external_id(connection, players[nhl_id], moneypuck_id, external_id, name)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -60,10 +66,12 @@ class PostgresMoneyPuckRepository:
                 ):
                     latest[row.external_id] = row
             for external_id, row in latest.items():
-                link_nhl_player(cursor, source_id, nhl_id, external_id, row.name)
+                link_nhl_player(
+                    connection, cursor, source_id, nhl_id, external_id, row.name
+                )
             player_ids = {
                 external_id: upsert_player(
-                    cursor,
+                    connection,
                     source_id,
                     Player(
                         external_id=external_id, name=row.name, position=row.position

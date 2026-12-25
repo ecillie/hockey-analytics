@@ -41,7 +41,7 @@ class PostgresNhlStatsRepository:
             for row in snapshot.rows:
                 first_profiles.setdefault(row.external_id, row)
             player_cache = {
-                external_id: resolve_nhl_player(cursor, nhl_id, moneypuck_id, row)
+                external_id: resolve_nhl_player(connection, nhl_id, moneypuck_id, row)
                 for external_id, row in first_profiles.items()
             }
             final_teams = {

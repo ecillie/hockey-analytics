@@ -295,7 +295,9 @@ class TestActivePlayerIdentity:
         cursor.execute("SELECT id FROM data_sources WHERE code='capwages'")
         return cursor.fetchone()[0]
 
-    def test_mapped_slug_keeps_its_player_over_a_name_match(self, cursor, capwages_id):
+    def test_mapped_slug_keeps_its_player_over_a_name_match(
+        self, connection, cursor, capwages_id
+    ):
         cursor.execute("""INSERT INTO players(id,first_name,last_name,birth_date)
             VALUES (20001,'Renamed','Person',NULL),(20002,'Pat','Doe','1990-01-01')""")
         cursor.execute(
@@ -313,7 +315,11 @@ class TestActivePlayerIdentity:
         )
 
         player_id = resolve_active_player(
-            cursor, item, capwages_id, defaultdict(list, {("pat", "doe"): [20002]})
+            connection,
+            cursor,
+            item,
+            capwages_id,
+            defaultdict(list, {("pat", "doe"): [20002]}),
         )
 
         assert player_id == 20001
@@ -328,7 +334,7 @@ class TestActivePlayerIdentity:
         ],
     )
     def test_unmapped_name_match_requires_compatible_birth_date(
-        self, cursor, capwages_id, stored, profile, links
+        self, connection, cursor, capwages_id, stored, profile, links
     ):
         cursor.execute(
             """INSERT INTO players(id,first_name,last_name,birth_date)
@@ -345,7 +351,11 @@ class TestActivePlayerIdentity:
         )
 
         player_id = resolve_active_player(
-            cursor, item, capwages_id, defaultdict(list, {("pat", "doe"): [20002]})
+            connection,
+            cursor,
+            item,
+            capwages_id,
+            defaultdict(list, {("pat", "doe"): [20002]}),
         )
 
         assert (player_id == 20002) is links

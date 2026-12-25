@@ -44,7 +44,7 @@ class PostgresNhlRosterRepository:
                 if found is not None:
                     player_id = found[0]
                     link_external_id(
-                        cursor, player_id, nhl_id, player.external_id, player.name
+                        connection, player_id, nhl_id, player.external_id, player.name
                     )
                     cursor.execute(
                         """UPDATE players SET first_name=%s,last_name=%s,birth_date=%s,primary_position=%s,
@@ -59,7 +59,7 @@ class PostgresNhlRosterRepository:
                         ),
                     )
                 if found is None:
-                    player_id = upsert_player(cursor, nhl_id, player)
+                    player_id = upsert_player(connection, nhl_id, player)
                 cursor.execute(
                     """INSERT INTO player_team_stints (player_id,season_start_year,team_id,roster_status)
                     VALUES (%s,%s,%s,'ACTIVE') ON CONFLICT DO NOTHING""",
