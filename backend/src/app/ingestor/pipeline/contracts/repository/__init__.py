@@ -6,12 +6,15 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from app.db.database import open_database_cursor
+from app.db.database import open_database_cursor, open_driver_cursor
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 
-from app.db.database import open_database_transaction
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_transaction,
+)
 from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
@@ -866,8 +869,8 @@ def open_contract_repository(
     *, context: DiagnosticContext | None = None
 ) -> Generator[ContractRepository]:
     with (
-        open_database_transaction(context=context) as connection,
-        open_database_cursor(connection) as cursor,
+        open_database_connection_transaction(context=context) as connection,
+        open_driver_cursor(connection) as cursor,
     ):
         yield PostgresContractRepository(cursor=cursor)
 

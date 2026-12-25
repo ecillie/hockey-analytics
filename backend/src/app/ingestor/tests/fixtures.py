@@ -3,7 +3,6 @@
 import pytest
 from contextlib import contextmanager
 from collections.abc import Generator
-from psycopg2.extensions import connection as PgConnection
 from pathlib import Path
 from app.ingestor import ingestion
 from sqlalchemy import text
@@ -12,7 +11,6 @@ from sqlalchemy.engine import Connection
 from app.db.database import (
     open_database_connection_transaction,
     open_database_resources,
-    open_database_transaction,
 )
 
 
@@ -36,19 +34,12 @@ def migrated_database(monkeypatch, tmp_path, disposable_database_url):
             )
 
         @contextmanager
-        def test_transaction(*, context=None) -> Generator[PgConnection]:
-
-            with open_database_transaction(settings, context=context) as connection:
-                yield connection
-
-        @contextmanager
         def test_connection_transaction(*, context=None) -> Generator[Connection]:
             with open_database_connection_transaction(
                 settings, context=context
             ) as connection:
                 yield connection
 
-        monkeypatch.setattr(ingestion, "open_database_transaction", test_transaction)
         monkeypatch.setattr(
             ingestion,
             "open_database_connection_transaction",

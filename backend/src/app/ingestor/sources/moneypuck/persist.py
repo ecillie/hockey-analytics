@@ -1,7 +1,7 @@
 """Atomic MoneyPuck identity and advanced-stat persistence."""
 
 from dataclasses import dataclass
-from app.db.database import open_database_cursor
+from app.db.database import open_driver_cursor
 from psycopg2.extensions import cursor as PgCursor
 from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
@@ -15,7 +15,7 @@ from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
 from app.ingestor.pipeline.repository import (
-    TransactionFactory,
+    ConnectionTransactionFactory,
     load_source_ids,
     ensure_teams,
     link_external_id,
@@ -40,12 +40,12 @@ def link_nhl_player(
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresMoneyPuckRepository:
-    transaction: TransactionFactory
+    transaction: ConnectionTransactionFactory
 
     def persist(self, snapshot: MoneyPuckSnapshot) -> MoneyPuckSummary:
         with (
             self.transaction() as connection,
-            open_database_cursor(connection) as cursor,
+            open_driver_cursor(connection) as cursor,
         ):
             sources = load_source_ids(cursor)
             source_id, nhl_id = sources["moneypuck"], sources["nhl"]

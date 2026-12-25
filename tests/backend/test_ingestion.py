@@ -1348,7 +1348,7 @@ class TestRetainedMoneyPuckRows:
     @pytest.fixture
     def results(self, migrated_database, source_puck_options, source_puck_csv):
         repository = PostgresMoneyPuckRepository(
-            transaction=ingestion.open_database_transaction
+            transaction=ingestion.open_database_connection_transaction
         )
         initial_csv = dict(source_puck_csv)
         initial_csv[source_puck_options.skater_url] += (

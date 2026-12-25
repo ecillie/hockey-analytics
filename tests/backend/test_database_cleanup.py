@@ -464,7 +464,7 @@ class TestAdapterCursorFailures:
                 roster.save_ahl_external_ids(((7, "7", "Fixture Player"),))
             if operation == "moneypuck":
                 PostgresMoneyPuckRepository(
-                    transaction=database.open_database_transaction
+                    transaction=database.open_database_connection_transaction
                 ).persist(MoneyPuckSnapshot(rows=(), quality=()))
             if operation == "nhl-stats":
                 PostgresNhlStatsRepository(

@@ -23,9 +23,7 @@ from app.ingestor.pipeline.errors import (
 )
 from app.db.database import (
     DatabaseConnectionTransactionFactory,
-    DatabaseTransactionFactory,
     open_database_connection_transaction,
-    open_database_transaction,
     init_db,
 )
 from app.db.database import open_database_cursor as open_database_cursor
@@ -264,8 +262,8 @@ def ingest_moneypuck(
     )
     repository = (
         PostgresMoneyPuckRepository(
-            transaction=DatabaseTransactionFactory(
-                transaction=open_database_transaction, context=context
+            transaction=DatabaseConnectionTransactionFactory(
+                transaction=open_database_connection_transaction, context=context
             )
         )
         if repository is None

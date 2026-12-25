@@ -114,9 +114,9 @@ class TestCanonicalPersistence:
         )
 
     @pytest.fixture
-    def repositories(self, transaction, connection_transaction):
+    def repositories(self, connection_transaction):
         return IdentityRepositories(
-            moneypuck=PostgresMoneyPuckRepository(transaction=transaction),
+            moneypuck=PostgresMoneyPuckRepository(transaction=connection_transaction),
             nhl=PostgresNhlStatsRepository(transaction=connection_transaction),
         )
 
