@@ -15,7 +15,7 @@ Generated values are masked without hiding whether they were written:
 
 Rows are sorted by content. A normal run only compares. To rewrite the
 recordings from the current code, which skips the comparisons, run this file
-with ``--record-golden`` and review the diff.
+with ``--record-nhl-golden`` and review the diff.
 """
 
 import json
@@ -359,7 +359,7 @@ FIRST_ROSTERS = RosterSession(
 CHANGED_ROSTERS = RosterSession(
     standings=(
         standing("EQA", "Equal Renamed", "Equal Town"),
-        standing("REN"),
+        standing("REN", ""),
         standing("FRS", "Fresher Team", "Fresher City"),
         standing("BRE", "Bravo", "Bravo City"),
     ),
@@ -400,7 +400,7 @@ CHANGED_ROSTERS = RosterSession(
             [skater(302, "Solo", "Surname")],
         ),
         "REN": (
-            [skater(103, "Both", "Renamed")],
+            [skater(103, "Both", "Renamed"), skater(104, None, None)],
             [skater(303, "Now", "Named")],
             [],
         ),
@@ -628,7 +628,7 @@ def goalie_row(player_id: int, teams: str, base: int) -> Row:
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class StatsSession:
-    """One page per (kind, season, game type)."""
+    """Rows per (kind, season, game type), served in the requested pages."""
 
     pages: Mapping[tuple[str, int, int], list[Row]]
 
@@ -637,8 +637,9 @@ class StatsSession:
         query = re.match(r"gameTypeId=(\d) and seasonId<=(\d{4})", params["cayenneExp"])
         assert query is not None
         kind = "skater" if "/skater/" in url else "goalie"
-        page = self.pages[kind, int(query[2]), int(query[1])]
-        return build_json_response({"data": page})
+        rows = self.pages[kind, int(query[2]), int(query[1])]
+        start = params["start"]
+        return build_json_response({"data": rows[start : start + params["limit"]]})
 
 
 FIRST_STATS = StatsSession(
@@ -682,7 +683,7 @@ CHANGED_STATS = StatsSession(
             | RENAMED_SKATER
             | {"shots": None, "shootingPct": None},
             skater_row(1002, "BBB", 170),
-            skater_row(1003, "EQA", 175),
+            skater_row(1003, "EQA", 175) | {"shots": None, "shootingPct": None},
             skater_row(1004, "EQA", 180),
             skater_row(1005, "AAA", 185),
             skater_row(1006, "AAA", 190),
@@ -696,7 +697,8 @@ CHANGED_STATS = StatsSession(
         ("goalie", 2024, 2): [goalie_row(2001, "EQA", 150)],
         ("goalie", 2024, 3): [goalie_row(2001, "EQA", 155)],
         ("goalie", 2025, 2): [
-            goalie_row(2001, "AAA", 160),
+            goalie_row(2001, "AAA", 160)
+            | {"savePct": None, "goalsAgainstAverage": None},
             goalie_row(2002, "AAA,BBB", 170),
         ],
         ("goalie", 2025, 3): [goalie_row(2001, "AAA", 180)],
@@ -802,8 +804,14 @@ SCENARIOS = (
 
 
 @pytest.fixture
-def nhl_database(disposable_database_url) -> Generator[Engine]:
+def nhl_database(disposable_database_url, monkeypatch) -> Generator[Engine]:
     """Empty application tables and no NEW_SEASON; both are cleared again after."""
+    # Without index scans an unordered lookup returns the row seeded first, so a
+    # query that loses its ORDER BY picks the MoneyPuck link over the NHL one.
+    monkeypatch.setenv(
+        "PGOPTIONS",
+        "-c enable_indexscan=off -c enable_indexonlyscan=off -c enable_bitmapscan=off",
+    )
     settings = DatabaseSettings(
         environment=AppEnvironment.DEV, database_url=disposable_database_url
     )
@@ -911,10 +919,10 @@ def lines(run: Mapping[str, object]) -> dict[str, list[str]]:
 )
 def test_written_rows_match_recording(scenario, nhl_database, request):
     captured = capture(nhl_database, scenario)
-    if request.config.getoption("--record-golden"):
+    if request.config.getoption("--record-nhl-golden"):
         record(scenario.id, captured)
         raise pytest.skip.Exception(
-            "recorded golden rows; rerun without --record-golden"
+            "recorded golden rows; rerun without --record-nhl-golden"
         )
     recorded = load_recordings()[scenario.id]
     assert list(captured) == list(recorded)
@@ -947,3 +955,32 @@ def test_recording_holds_new_and_updated_rows(scenario_id, table):
     written = [(row["created_at"], row["updated_at"]) for row in rows[table]]
     assert any(created != "seed" for created, _ in written), "no new row"
     assert any(updated != created for created, updated in written), "no updated row"
+
+
+def test_stats_beyond_one_write_batch_are_all_stored(nhl_database):
+    """More players than one 1000-row write batch, so a dropped batch shows."""
+    skaters = [
+        skater_row(1001, "AAA", 60) | {"playerId": player_id}
+        for player_id in range(10_000, 11_001)
+    ]
+    session = StatsSession(
+        pages={
+            ("skater", 2025, 2): skaters,
+            ("skater", 2025, 3): [skater_row(1001, "AAA", 70)],
+            ("goalie", 2025, 2): [goalie_row(2001, "AAA", 60)],
+            ("goalie", 2025, 3): [goalie_row(2001, "AAA", 70)],
+        }
+    )
+    ingest = partial(ingestion.ingest_nhl_stats, session, 2025, 2025)
+    for created, updated in ((1004, 0), (0, 1004)):
+        summary = ingest()
+        assert (summary["records_created"], summary["records_updated"]) == (
+            created,
+            updated,
+        )
+        assert summary["team_stints"] == 1002
+        with nhl_database.connect() as connection:
+            tables = read_tables(connection)
+        assert len(tables["skater_season_stats"]) == 1002
+        assert len(tables["goalie_season_stats"]) == 2
+        assert len(tables["player_team_stints"]) == 1002
