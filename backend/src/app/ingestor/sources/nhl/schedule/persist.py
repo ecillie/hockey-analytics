@@ -40,19 +40,23 @@ class PostgresScheduleRepository:
                 ),
             )
             for game in snapshot.games:
-                statement = insert(Game).values(
-                    nhl_game_id=game.external_id,
-                    season_start_year=snapshot.season,
-                    game_type=2,
-                    game_date=game.game_date,
-                    start_time_utc=game.start_time_utc,
-                    away_team_id=team_ids[game.away_team],
-                    home_team_id=team_ids[game.home_team],
-                    venue=game.venue,
-                    game_state=game.game_state,
-                    away_score=game.away_score,
-                    home_score=game.home_score,
-                    last_synced_at=func.current_timestamp(),
+                statement = (
+                    insert(Game)
+                    .values(
+                        nhl_game_id=game.external_id,
+                        season_start_year=snapshot.season,
+                        game_type=2,
+                        game_date=game.game_date,
+                        start_time_utc=game.start_time_utc,
+                        away_team_id=team_ids[game.away_team],
+                        home_team_id=team_ids[game.home_team],
+                        venue=game.venue,
+                        game_state=game.game_state,
+                        away_score=game.away_score,
+                        home_score=game.home_score,
+                        last_synced_at=func.current_timestamp(),
+                    )
+                    .inline()
                 )
                 connection.execute(
                     statement.on_conflict_do_update(

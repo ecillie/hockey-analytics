@@ -76,6 +76,7 @@ class PostgresNhlRosterRepository:
                         roster_status="ACTIVE",
                     )
                     .on_conflict_do_nothing()
+                    .inline()
                 )
         return RosterSummary(
             teams=len(snapshot.teams), active_players=len(snapshot.players)
