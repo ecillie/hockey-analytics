@@ -2,15 +2,18 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from sqlalchemy import select
+from itertools import batched
+from sqlalchemy import delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
+from app.db.models.base import Base
 from app.db.models.players import PlayerExternalId
 from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     Player,
     PlayerKind,
+    StatLayout,
     StatRow,
     WriteCounts,
 )
@@ -26,6 +29,7 @@ from app.ingestor.pipeline.repository import (
     replace_link_on_conflict,
     update_players,
     STAT_PAGE_SIZE,
+    StatSqlRow,
     build_stat_values,
     build_grain_key,
     require_extra_metrics,
@@ -114,6 +118,37 @@ def resolve_moneypuck_players(
     return found | created
 
 
+def delete_stale_totals(
+    connection: Connection,
+    layout: StatLayout,
+    source_id: int,
+    values: tuple[StatSqlRow, ...],
+) -> None:
+    """Delete the source's total rows that this write replaces with team rows.
+
+    The API prefers a total row, so an old one would hide the new team figures.
+    A total that the same write also supplies is kept.
+    """
+    team_keys, total_keys = (
+        {
+            (value["player_id"], value["season_start_year"], value["situation"])
+            for value in values
+            if value["stat_scope"] == scope
+        }
+        for scope in ("TEAM", "TOTAL")
+    )
+    table = Base.metadata.tables[layout.table]
+    grain = tuple_(table.c.player_id, table.c.season_start_year, table.c.situation)
+    for page in batched(team_keys - total_keys, STAT_PAGE_SIZE):
+        connection.execute(
+            delete(table).where(
+                table.c.source_id == source_id,
+                table.c.stat_scope == "TOTAL",
+                grain.in_(page),
+            )
+        )
+
+
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresMoneyPuckRepository:
     transaction: ConnectionTransactionFactory
@@ -155,12 +190,10 @@ class PostgresMoneyPuckRepository:
                     build_grain_key(value, advanced=True): value for value in incoming
                 }
                 values = tuple(by_grain.values())
-                new, changed = write_stats(
-                    connection,
-                    select_stat_layout(kind, advanced=True),
-                    source_id,
-                    values,
-                )
+                layout = select_stat_layout(kind, advanced=True)
+                # Before the write, which counts the source's rows around itself.
+                delete_stale_totals(connection, layout, source_id, values)
+                new, changed = write_stats(connection, layout, source_id, values)
                 created += new
                 updated += changed
                 counts[kind] = len(values)
