@@ -3,12 +3,15 @@
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Protocol, runtime_checkable
 
 import psycopg2
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool, PoolProxiedConnection
 
 from app.util.cleanup import complete_cleanup, retain_cleanup_failure
 from app.util.observability.domain import DiagnosticContext, TransactionOutcome
@@ -113,8 +116,46 @@ def open_database_transaction(
         complete_cleanup((connection.close,), primary)
 
 
+@contextmanager
+def open_database_connection_transaction(
+    settings: DatabaseSettings | None = None,
+    *,
+    context: DiagnosticContext | None = None,
+) -> Generator[Connection]:
+    engine = create_engine(
+        "postgresql+psycopg2://",
+        creator=partial(connect_database, settings),
+        poolclass=NullPool,
+    )
+    primary: BaseException | None = None
+    try:
+        connection = engine.connect()
+        try:
+            driver = connection.connection
+            # Without an explicit begin, commit() skips the driver when a block
+            # runs raw SQL only.
+            connection.begin()
+            report_transaction_outcome(context, TransactionOutcome.STARTED)
+            yield connection
+            connection.commit()
+            report_transaction_outcome(context, TransactionOutcome.COMMITTED)
+        except BaseException as failure:
+            primary = failure
+            # After a failed commit, Connection.rollback() never reaches the driver.
+            outcome = rollback_transaction(driver, primary)
+            report_transaction_outcome(context, outcome, failure=primary)
+            raise
+        finally:
+            complete_cleanup((connection.close,), primary)
+    except BaseException as failure:
+        primary = failure
+        raise
+    finally:
+        complete_cleanup((engine.dispose,), primary)
+
+
 def rollback_transaction(
-    connection: PgConnection, primary: BaseException
+    connection: PgConnection | PoolProxiedConnection, primary: BaseException
 ) -> TransactionOutcome:
     try:
         connection.rollback()
