@@ -3,11 +3,14 @@
 import asyncio
 import json
 import logging
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 from itertools import product
 from typing import Self
 
+from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 import pytest
 
 from app.db import database
@@ -79,13 +82,9 @@ class EngineProbe(ResourceProbe):
         return self
 
     def execute(self, statement: object) -> None:
+        """Run a Connection statement on the cursor the block has borrowed."""
         assert self.cursor_resource is not None
-        if "cursor" in self.events:
-            self.cursor_resource.execute(statement)
-            return
-        # With no borrowed cursor, the Connection owns one for the statement.
-        with database.open_database_cursor(self) as cursor:
-            cursor.execute(statement)
+        self.cursor_resource.execute(statement)
 
 
 class TestTeamStintRangeBeforeResources:
@@ -418,9 +417,6 @@ class TestAdapterCursorFailures:
         "roster-statuses",
         "roster-identities",
         "moneypuck",
-        "nhl-stats",
-        "nhl-roster",
-        "schedule",
         "contract-report",
         "contract-context",
         "active-context",
@@ -479,18 +475,6 @@ class TestAdapterCursorFailures:
                 PostgresMoneyPuckRepository(
                     transaction=database.open_database_connection_transaction
                 ).persist(MoneyPuckSnapshot(rows=(), quality=()))
-            if operation == "nhl-stats":
-                PostgresNhlStatsRepository(
-                    transaction=database.open_database_connection_transaction
-                ).persist(NhlStatsSnapshot(rows=()))
-            if operation == "nhl-roster":
-                PostgresNhlRosterRepository(
-                    transaction=database.open_database_connection_transaction
-                ).persist(NhlRosterSnapshot(season=2025, teams=(), players=()))
-            if operation == "schedule":
-                PostgresScheduleRepository(
-                    transaction=database.open_database_connection_transaction
-                ).persist(ScheduleSnapshot(season=2025, games=(), records_read=0))
             if operation == "contract-report":
                 contracts.load_coverage_report()
             if operation == "contract-context":
@@ -514,3 +498,145 @@ class TestAdapterCursorFailures:
         )
         if scenario.cleanup is not None:
             assert observed.tradevalue_cleanup is scenario.cleanup
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class CursorFault:
+    """Fails the cursor that runs the statement holding the marker."""
+
+    marker: str
+    primary: BaseException | None
+    cleanup: OSError | None
+    closes: list[None] = field(default_factory=list)
+
+
+class FaultingCursor(PgCursor):
+    def __init__(self, connection, name=None, *, fault: CursorFault):
+        super().__init__(connection, name)
+        self.fault = fault
+        self.struck = False
+
+    def execute(self, query, vars=None):
+        if self.fault.marker in str(query):
+            self.struck = True
+            if self.fault.primary is not None:
+                raise self.fault.primary
+        return super().execute(query, vars)
+
+    def close(self):
+        super().close()
+        if not self.struck:
+            return
+        self.fault.closes.append(None)
+        if self.fault.cleanup is not None:
+            raise self.fault.cleanup
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class OwnedOperation:
+    """An adapter whose cursors belong to the SQLAlchemy Connection."""
+
+    marker: str
+    persist: Callable[[], object]
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class OwnedCursorRun:
+    fault: CursorFault
+    observed: BaseException | None
+    drivers: list[PgConnection]
+
+
+@pytest.mark.integration
+class TestConnectionOwnedCursorFailures:
+    @pytest.fixture(params=["nhl-stats", "nhl-roster", "nhl-schedule"])
+    def operation(self, request, disposable_database_url):
+        transaction = partial(
+            database.open_database_connection_transaction,
+            DatabaseSettings(
+                environment=AppEnvironment.DEV, database_url=disposable_database_url
+            ),
+        )
+        operations = {
+            "nhl-stats": OwnedOperation(
+                marker="data_sources",
+                persist=partial(
+                    PostgresNhlStatsRepository(transaction=transaction).persist,
+                    NhlStatsSnapshot(rows=()),
+                ),
+            ),
+            "nhl-roster": OwnedOperation(
+                marker="data_sources",
+                persist=partial(
+                    PostgresNhlRosterRepository(transaction=transaction).persist,
+                    NhlRosterSnapshot(season=2025, teams=(), players=()),
+                ),
+            ),
+            "nhl-schedule": OwnedOperation(
+                marker="FROM games",
+                persist=partial(
+                    PostgresScheduleRepository(transaction=transaction).persist,
+                    ScheduleSnapshot(season=2025, games=(), records_read=0),
+                ),
+            ),
+        }
+        return operations[request.param]
+
+    @pytest.fixture(
+        params=[
+            pytest.param((failure_type, close_fails), id=f"{name}-close-{close_fails}")
+            for failure_type, name in (
+                (None, "success"),
+                (RuntimeError, "RuntimeError"),
+                (asyncio.CancelledError, "CancelledError"),
+                (KeyboardInterrupt, "KeyboardInterrupt"),
+            )
+            for close_fails in (False, True)
+        ]
+    )
+    def fault(self, request, operation):
+        failure_type, close_fails = request.param
+        primary = None if failure_type is None else failure_type("query_secret")
+        if primary is not None:
+            primary.__cause__ = ValueError("cause_secret")
+        return CursorFault(
+            marker=operation.marker,
+            primary=primary,
+            cleanup=OSError("close_secret") if close_fails else None,
+        )
+
+    @pytest.fixture
+    def run(self, operation, fault, monkeypatch):
+        connect = database.connect_database
+        drivers: list[PgConnection] = []
+
+        def connect_with_fault(settings=None):
+            driver = connect(settings)
+            driver.cursor_factory = partial(FaultingCursor, fault=fault)
+            drivers.append(driver)
+            return driver
+
+        monkeypatch.setattr(database, "connect_database", connect_with_fault)
+        observed = None
+        try:
+            operation.persist()
+        except BaseException as failure:
+            observed = failure
+        return OwnedCursorRun(fault=fault, observed=observed, drivers=drivers)
+
+    def test_connection_logs_a_cursor_close_failure_and_keeps_the_primary(
+        self, run, caplog
+    ):
+        assert run.observed is run.fault.primary
+        assert len(run.fault.closes) == 1
+        assert [driver.closed != 0 for driver in run.drivers] == [True]
+        if run.observed is not None:
+            assert isinstance(run.observed.__cause__, ValueError)
+            assert "tradevalue_cleanup" not in run.observed.__dict__
+            assert not getattr(run.observed, "__notes__", [])
+        logged = [
+            record.exc_info[1]
+            for record in caplog.get_records("setup")
+            if record.getMessage() == "Error closing cursor" and record.exc_info
+        ]
+        assert logged == ([] if run.fault.cleanup is None else [run.fault.cleanup])
