@@ -32,7 +32,7 @@ type ConnectionTransactionFactory = Callable[[], AbstractContextManager[Connecti
 type StatSqlValue = int | float | str | dict[str, object] | None
 type StatSqlRow = dict[str, StatSqlValue]
 
-# psycopg2's execute_values page size, which these multi-row inserts keep.
+# Rows per statement for season and team writes.
 INSERT_PAGE_SIZE = 100
 # Rows per statement for stat and stint writes.
 STAT_PAGE_SIZE = 1000

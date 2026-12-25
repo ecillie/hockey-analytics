@@ -206,22 +206,6 @@ def rollback_transaction(
 
 
 @runtime_checkable
-class ContextualTransaction(Protocol):
-    def __call__(
-        self, *, context: DiagnosticContext | None = None
-    ) -> AbstractContextManager[PgConnection]: ...
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
-class DatabaseTransactionFactory:
-    transaction: ContextualTransaction
-    context: DiagnosticContext | None
-
-    def __call__(self) -> AbstractContextManager[PgConnection]:
-        return self.transaction(context=self.context)
-
-
-@runtime_checkable
 class ContextualConnectionTransaction(Protocol):
     def __call__(
         self, *, context: DiagnosticContext | None = None
