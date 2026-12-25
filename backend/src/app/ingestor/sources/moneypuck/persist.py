@@ -22,6 +22,7 @@ from app.ingestor.pipeline.repository import (
     link_external_id,
     upsert_player,
     build_stat_values,
+    build_grain_key,
     require_extra_metrics,
     write_stats,
 )
@@ -96,7 +97,9 @@ class PostgresMoneyPuckRepository:
                     for row in snapshot.rows
                     if row.kind == kind
                 )
-                by_grain = {tuple(value.values())[:6]: value for value in incoming}
+                by_grain = {
+                    build_grain_key(value, advanced=True): value for value in incoming
+                }
                 values = tuple(by_grain.values())
                 new, changed = write_stats(
                     connection,

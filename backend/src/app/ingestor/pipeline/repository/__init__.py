@@ -283,6 +283,19 @@ def require_extra_metrics(row: StatRow) -> str:
     return row.extra_metrics_json
 
 
+def build_grain_key(values: StatSqlRow, *, advanced: bool) -> tuple[StatSqlValue, ...]:
+    """Identify the stored row a set of stat values writes to."""
+    columns = (
+        "player_id",
+        "season_start_year",
+        "team_id",
+        "stat_scope",
+        "situation" if advanced else "game_type",
+        "source_id",
+    )
+    return tuple(values[column] for column in columns)
+
+
 def build_stat_values(
     row: StatRow,
     player_id: int,

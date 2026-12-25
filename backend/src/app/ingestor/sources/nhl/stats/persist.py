@@ -20,6 +20,7 @@ from app.ingestor.pipeline.repository import (
     ensure_teams,
     resolve_nhl_player,
     build_stat_values,
+    build_grain_key,
     write_stats,
 )
 
@@ -61,7 +62,9 @@ class PostgresNhlStatsRepository:
                     for row in snapshot.rows
                     if row.kind == kind
                 )
-                by_grain = {tuple(value.values())[:6]: value for value in incoming}
+                by_grain = {
+                    build_grain_key(value, advanced=False): value for value in incoming
+                }
                 values = tuple(by_grain.values())
                 new, changed = write_stats(
                     connection, select_stat_layout(kind, advanced=False), nhl_id, values

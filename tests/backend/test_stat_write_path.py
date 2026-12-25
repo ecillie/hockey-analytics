@@ -13,7 +13,7 @@ from app.ingestor.pipeline.domain import (
     select_stat_layout,
 )
 from app.ingestor.pipeline.errors import PayloadViolation
-from app.ingestor.pipeline.repository import build_stat_values
+from app.ingestor.pipeline.repository import build_grain_key, build_stat_values
 from app.ingestor.sources.moneypuck.persist import PostgresMoneyPuckRepository
 from app.ingestor.sources.moneypuck.rules import MoneyPuckSnapshot
 
@@ -88,3 +88,29 @@ class TestStatConflictTarget:
         # The unpacking fails before the connection is touched.
         with pytest.raises(ValueError, match="too many values to unpack"):
             repository.write_stats(object(), layout, 1, ())
+
+
+class TestStatGrainKey:
+    @pytest.fixture(
+        params=[
+            pytest.param(True, id="advanced"),
+            pytest.param(False, id="traditional"),
+        ]
+    )
+    def advanced(self, request):
+        return request.param
+
+    def test_key_follows_column_names_not_column_order(self, advanced):
+        values = {
+            "player_id": 1,
+            "season_start_year": 2025,
+            "team_id": None,
+            "stat_scope": "TOTAL",
+            "situation" if advanced else "game_type": "all" if advanced else 2,
+            "source_id": 3,
+            "games_played": 4,
+        }
+        reordered = dict(reversed(values.items()))
+        key = build_grain_key(values, advanced=advanced)
+        assert build_grain_key(reordered, advanced=advanced) == key
+        assert key == (1, 2025, None, "TOTAL", "all" if advanced else 2, 3)
