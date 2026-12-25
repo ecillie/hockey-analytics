@@ -26,8 +26,9 @@ class StatLayout:
     advanced: bool
 
 
-@dataclass(slots=True, kw_only=True, frozen=True)
-class StatRow:
+class StatRow(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
     kind: PlayerKind
     external_id: str
     season: int
@@ -43,7 +44,7 @@ class StatRow:
 
 
 class Team(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True)
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     abbreviation: str
     name: str | None = None
@@ -64,7 +65,7 @@ class Player:
 
 
 class RosterPlayer(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True)
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     team: str
     player: Player
@@ -72,7 +73,7 @@ class RosterPlayer(BaseModel):
 
 
 class Game(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True)
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     external_id: int
     game_date: date
