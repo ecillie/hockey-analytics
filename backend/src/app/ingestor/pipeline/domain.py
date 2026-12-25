@@ -126,6 +126,7 @@ class RowSkip:
     source: str
     line: int
     reason: str
+    fields: tuple[str, ...]
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

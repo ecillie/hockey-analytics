@@ -1,6 +1,7 @@
 """A bad MoneyPuck row is skipped and reported, and the rest of the file is written."""
 
 from dataclasses import dataclass
+import json
 import logging
 
 import pytest
@@ -18,6 +19,7 @@ from app.ingestor.sources.moneypuck.client import MoneyPuckService
 from app.ingestor.sources.moneypuck.rules import MoneyPuckOptions
 from app.ingestor.sources.moneypuck.tests.fakes import MemoryMoneyPuckRepository
 from app.util.observability.domain import InvocationContext
+from app.util.observability.formatting import SafeFormatter
 
 HEADER = "playerId,season,name,team,position,situation,games_played,icetime\n"
 GOALIES = HEADER + "90,2024,Goalie,BBB,G,all,8,1000\n"
@@ -104,7 +106,7 @@ class TestBadRowsInBothFiles:
             + '2,2024,"Two\nLines",AAA,C,all,10,1200\n'
             + row("3", games="1.5")
         )
-        current = HEADER + row("", 2025) + row("4", 2025)
+        current = HEADER + row("", 2025, games="-1") + row("4", 2025)
         run = build_run(Feed(historical=historical, current=current))
 
         with caplog.at_level(logging.WARNING):
@@ -115,24 +117,27 @@ class TestBadRowsInBothFiles:
             ("2", 2024, 10),
             ("4", 2025, 10),
         ]
-        warnings = [
-            (
-                record.__dict__["file"],
-                record.__dict__["line"],
-                record.__dict__["reason"],
-            )
+        rendered = [
+            SafeFormatter().format(record)
             for record in caplog.records
             if record.levelno == logging.WARNING
         ]
-        assert [warning[:2] for warning in warnings] == [
-            ("MoneyPuck skater historical", 6),
-            ("MoneyPuck skater current", 2),
+        warnings = [json.loads(line.removeprefix("event ")) for line in rendered]
+        assert [
+            (warning["file"], warning["line"], warning["fields"])
+            for warning in warnings
+        ] == [
+            ("skater.historical", 6, "games_played"),
+            ("skater.current", 2, "playerId.games_played"),
         ]
-        assert "games_played: " in warnings[0][2]
-        assert "playerId: " in warnings[1][2]
-        assert "1.5" not in warnings[0][2]
+        assert "1.5" not in rendered[0]
         report = run.repository.snapshots[0].quality[0]
         assert (report.records_read, report.records_valid) == (5, 3)
+        assert [skip.source for skip in report.skipped] == [
+            "MoneyPuck skater historical",
+            "MoneyPuck skater current",
+        ]
+        assert "games_played: " in report.skipped[0].reason
 
 
 class TestBadLaterDuplicate:

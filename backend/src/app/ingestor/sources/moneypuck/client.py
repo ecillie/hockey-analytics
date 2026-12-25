@@ -93,13 +93,14 @@ class MoneyPuckService:
                 (historical, current), policy, MoneyPuckRow
             )
             for skip in report.skipped:
+                origin = "historical" if skip.source == historical.source else "current"
                 report_ingestion_progress(
                     self.context,
                     event="ingestion.row_skipped",
                     values={
-                        "file": skip.source,
+                        "file": f"{kind.value}.{origin}",
+                        "fields": ".".join(skip.fields),
                         "line": skip.line,
-                        "reason": skip.reason,
                         "player_kind": kind.value,
                     },
                     level=LogLevel.WARNING,

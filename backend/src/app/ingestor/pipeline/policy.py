@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 import io
 from math import isfinite
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.ingestor.pipeline.domain import (
     DataQualityReport,
@@ -167,6 +167,20 @@ def find_record_lines(text: str) -> tuple[int, ...]:
     return tuple(lines)
 
 
+def find_rejected_fields(
+    violation: PayloadViolation, schema: type[BaseModel]
+) -> tuple[str, ...]:
+    """Name the schema's fields that failed, never anything read from the row."""
+    cause = violation.__cause__
+    assert isinstance(cause, ValidationError)
+    failed = {
+        name
+        for issue in cause.errors(include_input=False, include_url=False)
+        for name in issue["loc"][:1]
+    }
+    return tuple(name for name in schema.model_fields if name in failed)
+
+
 def validate_model_rows(
     files: Sequence[CsvFile], policy: RowPolicy, schema: type[BaseModel]
 ) -> tuple[tuple[dict[str, object], ...], DataQualityReport]:
@@ -190,13 +204,13 @@ def validate_model_rows(
     skipped: list[RowSkip] = []
     good = 0
     for file in files:
-        rejected: list[tuple[int, str]] = []
+        rejected: list[tuple[int, PayloadViolation]] = []
         for index, source_row in enumerate(file.rows):
             row = dict(source_row)
             try:
                 validate_payload(row, schema, source=file.source)
             except PayloadViolation as violation:
-                rejected.append((index, violation.reason))
+                rejected.append((index, violation))
                 continue
             season = parse_strict_integer(row.get(policy.season_field))
             assert season is not None
@@ -206,8 +220,13 @@ def validate_model_rows(
         if len(rejected) > 0:
             lines = find_record_lines(file.text)
             skipped.extend(
-                RowSkip(source=file.source, line=lines[index], reason=reason)
-                for index, reason in rejected
+                RowSkip(
+                    source=file.source,
+                    line=lines[index],
+                    reason=violation.reason,
+                    fields=find_rejected_fields(violation, schema),
+                )
+                for index, violation in rejected
             )
     valid = tuple(deduplicated.values())
     return valid, DataQualityReport(
