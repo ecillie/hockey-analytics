@@ -3,8 +3,15 @@
 from dataclasses import dataclass, field
 
 import pytest
+from sqlalchemy import Column, Index, Integer, MetaData, Table
 
-from app.ingestor.pipeline.domain import PlayerKind, StatRow, select_stat_layout
+from app.ingestor.pipeline import repository
+from app.ingestor.pipeline.domain import (
+    PlayerKind,
+    StatLayout,
+    StatRow,
+    select_stat_layout,
+)
 from app.ingestor.pipeline.errors import PayloadViolation
 from app.ingestor.pipeline.repository import build_stat_values
 from app.ingestor.sources.moneypuck.persist import PostgresMoneyPuckRepository
@@ -58,3 +65,26 @@ class TestAdvancedExtraMetrics:
         ]
         assert list(built[0]) == list(built[1])
         assert "extra_metrics" in built[0]
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class DeclaredTables:
+    metadata: MetaData
+
+
+class TestStatConflictTarget:
+    def test_a_table_with_two_unique_indexes_is_refused(self, monkeypatch):
+        metadata = MetaData()
+        Table(
+            "ambiguous_stats",
+            metadata,
+            Column("first", Integer),
+            Column("second", Integer),
+            Index("ambiguous_first", "first", unique=True),
+            Index("ambiguous_second", "second", unique=True),
+        )
+        monkeypatch.setattr(repository, "Base", DeclaredTables(metadata=metadata))
+        layout = StatLayout(table="ambiguous_stats", advanced=False, metrics=())
+        # The unpacking fails before the connection is touched.
+        with pytest.raises(ValueError, match="too many values to unpack"):
+            repository.write_stats(object(), layout, 1, ())

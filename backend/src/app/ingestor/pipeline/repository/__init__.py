@@ -244,7 +244,7 @@ def write_stats(
 ) -> tuple[int, int]:
     table = Base.metadata.tables[layout.table]
     # The grain index is the only unique index, so it supplies the conflict target.
-    grain = next(index for index in table.indexes if index.unique)
+    (grain,) = (index for index in table.indexes if index.unique)
     tail = (
         ("extra_metrics", "source_row_hash")
         if layout.advanced
