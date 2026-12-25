@@ -1,0 +1,687 @@
+{
+ "rosters": {
+  "seed": {
+   "summary": null,
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "seed"},
+     {"abbreviation": "REN", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "seed"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Both", "id": "moneypuck:103,nhl:103", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlChanged", "id": "nhl:202", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlNameless", "id": "nhl:203", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlSide", "id": "nhl:104", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlSparse", "id": "nhl:201", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckFull", "id": "moneypuck:101", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:104", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSparse", "id": "moneypuck:102", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"}
+    ],
+    "player_external_ids": [
+     {"created_at": "seed", "external_id": "101", "id": "seed", "player_id": "moneypuck:101", "source_id": "moneypuck", "source_name": "PuckFull Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "102", "id": "seed", "player_id": "moneypuck:102", "source_id": "moneypuck", "source_name": "PuckSparse Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "moneypuck", "source_name": "Both Stored", "source_slug": "kept-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "nhl", "source_name": "Both Stored", "source_slug": "kept-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "moneypuck:104", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "nhl:104", "source_id": "nhl", "source_name": "NhlSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "201", "id": "seed", "player_id": "nhl:201", "source_id": "nhl", "source_name": "NhlSparse Stored", "source_slug": "stored-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "202", "id": "seed", "player_id": "nhl:202", "source_id": "nhl", "source_name": "NhlChanged Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "203", "id": "seed", "player_id": "nhl:203", "source_id": "nhl", "source_name": "NhlNameless Stored", "source_slug": null, "updated_at": "seed"}
+    ],
+    "player_team_stints": [
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:201", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:202", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "REN", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  },
+  "first": {
+   "summary": {"active_players": 12, "teams": 4},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "BRE", "active": true, "city": null, "created_at": "first", "id": "first", "name": "BRE", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "first"},
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "first"},
+     {"abbreviation": "FRS", "active": true, "city": "Fresh City", "created_at": "first", "id": "first", "name": "Fresh Team", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "first"},
+     {"abbreviation": "REN", "active": false, "city": "New Town", "created_at": "seed", "id": "seed", "name": "New Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "first"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:104", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Both", "id": "moneypuck:103,nhl:103", "last_name": "Linked", "nationality": "CZE", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "first"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Money", "id": "moneypuck:102,nhl:102", "last_name": "Sparse", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "first"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Nhl", "id": "nhl:201", "last_name": "Sparse", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "first"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlNameless", "id": "nhl:203", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "first"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Split", "id": "nhl:104", "last_name": "Identity", "nationality": "SVK", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "first"},
+     {"active": true, "birth_date": "1991-02-03", "created_at": "seed", "first_name": "Money", "id": "moneypuck:101,nhl:101", "last_name": "Updated", "nationality": "CAN", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": "1992-04-05", "created_at": "seed", "first_name": "Nhl", "id": "nhl:202", "last_name": "Changed", "nationality": "USA", "primary_position": "RW", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": "2001-03-04", "created_at": "first", "first_name": "Brand", "id": "nhl:301", "last_name": "Twice", "nationality": "FIN", "primary_position": "RW", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Fresh", "id": "nhl:304", "last_name": "Goalie", "nationality": "DEU", "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Solo", "id": "nhl:302", "last_name": "Unknown", "nationality": null, "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Unknown", "id": "nhl:303", "last_name": "Unknown", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "first"}
+    ],
+    "player_external_ids": [
+     {"created_at": "first", "external_id": "101", "id": "first", "player_id": "moneypuck:101,nhl:101", "source_id": "nhl", "source_name": "Money Updated", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "102", "id": "first", "player_id": "moneypuck:102,nhl:102", "source_id": "nhl", "source_name": "Money Sparse", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "301", "id": "first", "player_id": "nhl:301", "source_id": "nhl", "source_name": "Brand Van New", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "302", "id": "first", "player_id": "nhl:302", "source_id": "nhl", "source_name": "Solo", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "303", "id": "first", "player_id": "nhl:303", "source_id": "nhl", "source_name": "", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "304", "id": "first", "player_id": "nhl:304", "source_id": "nhl", "source_name": "Fresh Goalie", "source_slug": null, "updated_at": "first"},
+     {"created_at": "seed", "external_id": "101", "id": "seed", "player_id": "moneypuck:101,nhl:101", "source_id": "moneypuck", "source_name": "PuckFull Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "102", "id": "seed", "player_id": "moneypuck:102,nhl:102", "source_id": "moneypuck", "source_name": "PuckSparse Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "moneypuck", "source_name": "Both Stored", "source_slug": "kept-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "nhl", "source_name": "Both Linked", "source_slug": "kept-slug", "updated_at": "first"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "moneypuck:104", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "nhl:104", "source_id": "nhl", "source_name": "Split Identity", "source_slug": null, "updated_at": "first"},
+     {"created_at": "seed", "external_id": "201", "id": "seed", "player_id": "nhl:201", "source_id": "nhl", "source_name": "NhlSparse Stored", "source_slug": "stored-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "202", "id": "seed", "player_id": "nhl:202", "source_id": "nhl", "source_name": "NhlChanged Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "203", "id": "seed", "player_id": "nhl:203", "source_id": "nhl", "source_name": "NhlNameless Stored", "source_slug": null, "updated_at": "seed"}
+    ],
+    "player_team_stints": [
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:101,nhl:101", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:102,nhl:102", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:103,nhl:103", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:104", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:201", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:203", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "BRE", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:302", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:303", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:304", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "first"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:201", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:202", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "REN", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  },
+  "changed": {
+   "summary": {"active_players": 11, "teams": 4},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "BRE", "active": true, "city": "Bravo City", "created_at": "first", "id": "first", "name": "Bravo", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "changed"},
+     {"abbreviation": "EQA", "active": false, "city": "Equal Town", "created_at": "seed", "id": "seed", "name": "Equal Renamed", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "changed"},
+     {"abbreviation": "FRS", "active": true, "city": "Fresher City", "created_at": "first", "id": "first", "name": "Fresher Team", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "changed"},
+     {"abbreviation": "REN", "active": false, "city": "New Town", "created_at": "seed", "id": "seed", "name": "New Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "changed"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:104", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Both", "id": "moneypuck:103,nhl:103", "last_name": "Renamed", "nationality": "CZE", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "changed"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlNameless", "id": "nhl:203", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "first"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Split", "id": "nhl:104", "last_name": "Identity", "nationality": "SVK", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "changed"},
+     {"active": true, "birth_date": "1992-04-05", "created_at": "seed", "first_name": "Nhl", "id": "nhl:202", "last_name": "Unknown", "nationality": "USA", "primary_position": "RW", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "changed"},
+     {"active": true, "birth_date": "1993-05-06", "created_at": "seed", "first_name": "Money", "id": "moneypuck:101,nhl:101", "last_name": "Again", "nationality": "USA", "primary_position": "RW", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "changed"},
+     {"active": true, "birth_date": "1994-06-07", "created_at": "seed", "first_name": "Money", "id": "moneypuck:102,nhl:102", "last_name": "Filled", "nationality": "NOR", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "changed"},
+     {"active": true, "birth_date": "1995-07-08", "created_at": "seed", "first_name": "Nhl", "id": "nhl:201", "last_name": "Filled", "nationality": "DNK", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "changed"},
+     {"active": true, "birth_date": "2001-03-04", "created_at": "first", "first_name": "Brand", "id": "nhl:301", "last_name": "Renamed", "nationality": "FIN", "primary_position": "D", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "changed"},
+     {"active": true, "birth_date": null, "created_at": "changed", "first_name": "Late", "id": "nhl:305", "last_name": "Arrival", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "changed"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Fresh", "id": "nhl:304", "last_name": "Keeper", "nationality": "DEU", "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "changed"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Now", "id": "nhl:303", "last_name": "Named", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "changed"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Solo", "id": "nhl:302", "last_name": "Surname", "nationality": null, "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "changed"}
+    ],
+    "player_external_ids": [
+     {"created_at": "changed", "external_id": "305", "id": "changed", "player_id": "nhl:305", "source_id": "nhl", "source_name": "Late Arrival", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "101", "id": "first", "player_id": "moneypuck:101,nhl:101", "source_id": "nhl", "source_name": "Money Again", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "102", "id": "first", "player_id": "moneypuck:102,nhl:102", "source_id": "nhl", "source_name": "Money Filled", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "301", "id": "first", "player_id": "nhl:301", "source_id": "nhl", "source_name": "Brand Van New", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "302", "id": "first", "player_id": "nhl:302", "source_id": "nhl", "source_name": "Solo", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "303", "id": "first", "player_id": "nhl:303", "source_id": "nhl", "source_name": "", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "304", "id": "first", "player_id": "nhl:304", "source_id": "nhl", "source_name": "Fresh Goalie", "source_slug": null, "updated_at": "first"},
+     {"created_at": "seed", "external_id": "101", "id": "seed", "player_id": "moneypuck:101,nhl:101", "source_id": "moneypuck", "source_name": "PuckFull Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "102", "id": "seed", "player_id": "moneypuck:102,nhl:102", "source_id": "moneypuck", "source_name": "PuckSparse Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "moneypuck", "source_name": "Both Stored", "source_slug": "kept-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "nhl", "source_name": "Both Renamed", "source_slug": "kept-slug", "updated_at": "changed"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "moneypuck:104", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "nhl:104", "source_id": "nhl", "source_name": "", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "seed", "external_id": "201", "id": "seed", "player_id": "nhl:201", "source_id": "nhl", "source_name": "NhlSparse Stored", "source_slug": "stored-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "202", "id": "seed", "player_id": "nhl:202", "source_id": "nhl", "source_name": "NhlChanged Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "203", "id": "seed", "player_id": "nhl:203", "source_id": "nhl", "source_name": "NhlNameless Stored", "source_slug": null, "updated_at": "seed"}
+    ],
+    "player_team_stints": [
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:202", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "changed"},
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:305", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "changed"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:101,nhl:101", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:102,nhl:102", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:103,nhl:103", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:104", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:201", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:203", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "BRE", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:302", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:303", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:304", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "first"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:201", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:202", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "REN", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  },
+  "identical": {
+   "summary": {"active_players": 11, "teams": 4},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "BRE", "active": true, "city": "Bravo City", "created_at": "first", "id": "first", "name": "Bravo", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "identical"},
+     {"abbreviation": "EQA", "active": false, "city": "Equal Town", "created_at": "seed", "id": "seed", "name": "Equal Renamed", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "identical"},
+     {"abbreviation": "FRS", "active": true, "city": "Fresher City", "created_at": "first", "id": "first", "name": "Fresher Team", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "identical"},
+     {"abbreviation": "REN", "active": false, "city": "New Town", "created_at": "seed", "id": "seed", "name": "New Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "identical"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:104", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Both", "id": "moneypuck:103,nhl:103", "last_name": "Renamed", "nationality": "CZE", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "identical"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlNameless", "id": "nhl:203", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "first"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Split", "id": "nhl:104", "last_name": "Identity", "nationality": "SVK", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "identical"},
+     {"active": true, "birth_date": "1992-04-05", "created_at": "seed", "first_name": "Nhl", "id": "nhl:202", "last_name": "Unknown", "nationality": "USA", "primary_position": "RW", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "identical"},
+     {"active": true, "birth_date": "1993-05-06", "created_at": "seed", "first_name": "Money", "id": "moneypuck:101,nhl:101", "last_name": "Again", "nationality": "USA", "primary_position": "RW", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "identical"},
+     {"active": true, "birth_date": "1994-06-07", "created_at": "seed", "first_name": "Money", "id": "moneypuck:102,nhl:102", "last_name": "Filled", "nationality": "NOR", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "identical"},
+     {"active": true, "birth_date": "1995-07-08", "created_at": "seed", "first_name": "Nhl", "id": "nhl:201", "last_name": "Filled", "nationality": "DNK", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "identical"},
+     {"active": true, "birth_date": "2001-03-04", "created_at": "first", "first_name": "Brand", "id": "nhl:301", "last_name": "Renamed", "nationality": "FIN", "primary_position": "D", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "identical"},
+     {"active": true, "birth_date": null, "created_at": "changed", "first_name": "Late", "id": "nhl:305", "last_name": "Arrival", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "identical"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Fresh", "id": "nhl:304", "last_name": "Keeper", "nationality": "DEU", "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "identical"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Now", "id": "nhl:303", "last_name": "Named", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "identical"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Solo", "id": "nhl:302", "last_name": "Surname", "nationality": null, "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "identical"}
+    ],
+    "player_external_ids": [
+     {"created_at": "changed", "external_id": "305", "id": "changed", "player_id": "nhl:305", "source_id": "nhl", "source_name": "Late Arrival", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "101", "id": "first", "player_id": "moneypuck:101,nhl:101", "source_id": "nhl", "source_name": "Money Again", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "first", "external_id": "102", "id": "first", "player_id": "moneypuck:102,nhl:102", "source_id": "nhl", "source_name": "Money Filled", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "first", "external_id": "301", "id": "first", "player_id": "nhl:301", "source_id": "nhl", "source_name": "Brand Van New", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "302", "id": "first", "player_id": "nhl:302", "source_id": "nhl", "source_name": "Solo", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "303", "id": "first", "player_id": "nhl:303", "source_id": "nhl", "source_name": "", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "304", "id": "first", "player_id": "nhl:304", "source_id": "nhl", "source_name": "Fresh Goalie", "source_slug": null, "updated_at": "first"},
+     {"created_at": "seed", "external_id": "101", "id": "seed", "player_id": "moneypuck:101,nhl:101", "source_id": "moneypuck", "source_name": "PuckFull Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "102", "id": "seed", "player_id": "moneypuck:102,nhl:102", "source_id": "moneypuck", "source_name": "PuckSparse Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "moneypuck", "source_name": "Both Stored", "source_slug": "kept-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "nhl", "source_name": "Both Renamed", "source_slug": "kept-slug", "updated_at": "identical"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "moneypuck:104", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "nhl:104", "source_id": "nhl", "source_name": "", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "seed", "external_id": "201", "id": "seed", "player_id": "nhl:201", "source_id": "nhl", "source_name": "NhlSparse Stored", "source_slug": "stored-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "202", "id": "seed", "player_id": "nhl:202", "source_id": "nhl", "source_name": "NhlChanged Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "203", "id": "seed", "player_id": "nhl:203", "source_id": "nhl", "source_name": "NhlNameless Stored", "source_slug": null, "updated_at": "seed"}
+    ],
+    "player_team_stints": [
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:202", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "changed"},
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:305", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "changed"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:101,nhl:101", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:102,nhl:102", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:103,nhl:103", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:104", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:201", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:203", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "BRE", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:302", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:303", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:304", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "first"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:201", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:202", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "REN", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  },
+  "new-season": {
+   "summary": {"active_players": 11, "teams": 4},
+   "rows": {
+    "seasons": [
+     {"created_at": "new-season", "end_year": 2102, "label": "2101-02", "regular_end_date": null, "regular_start_date": null, "salary_cap_cents": null, "start_year": 2101, "updated_at": "new-season"}
+    ],
+    "teams": [
+     {"abbreviation": "BRE", "active": true, "city": "Bravo City", "created_at": "first", "id": "first", "name": "Bravo", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "new-season"},
+     {"abbreviation": "EQA", "active": false, "city": "Equal Town", "created_at": "seed", "id": "seed", "name": "Equal Renamed", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "new-season"},
+     {"abbreviation": "FRS", "active": true, "city": "Fresher City", "created_at": "first", "id": "first", "name": "Fresher Team", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "new-season"},
+     {"abbreviation": "REN", "active": false, "city": "New Town", "created_at": "seed", "id": "seed", "name": "New Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "new-season"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:104", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Both", "id": "moneypuck:103,nhl:103", "last_name": "Renamed", "nationality": "CZE", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "new-season"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlNameless", "id": "nhl:203", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "first"},
+     {"active": true, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Split", "id": "nhl:104", "last_name": "Identity", "nationality": "SVK", "primary_position": "C", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "new-season"},
+     {"active": true, "birth_date": "1992-04-05", "created_at": "seed", "first_name": "Nhl", "id": "nhl:202", "last_name": "Unknown", "nationality": "USA", "primary_position": "RW", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "new-season"},
+     {"active": true, "birth_date": "1993-05-06", "created_at": "seed", "first_name": "Money", "id": "moneypuck:101,nhl:101", "last_name": "Again", "nationality": "USA", "primary_position": "RW", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "new-season"},
+     {"active": true, "birth_date": "1994-06-07", "created_at": "seed", "first_name": "Money", "id": "moneypuck:102,nhl:102", "last_name": "Filled", "nationality": "NOR", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "new-season"},
+     {"active": true, "birth_date": "1995-07-08", "created_at": "seed", "first_name": "Nhl", "id": "nhl:201", "last_name": "Filled", "nationality": "DNK", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "new-season"},
+     {"active": true, "birth_date": "2001-03-04", "created_at": "first", "first_name": "Brand", "id": "nhl:301", "last_name": "Renamed", "nationality": "FIN", "primary_position": "D", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "new-season"},
+     {"active": true, "birth_date": null, "created_at": "changed", "first_name": "Late", "id": "nhl:305", "last_name": "Arrival", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "new-season"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Fresh", "id": "nhl:304", "last_name": "Keeper", "nationality": "DEU", "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "new-season"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Now", "id": "nhl:303", "last_name": "Named", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "new-season"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Solo", "id": "nhl:302", "last_name": "Surname", "nationality": null, "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": null, "updated_at": "new-season"}
+    ],
+    "player_external_ids": [
+     {"created_at": "changed", "external_id": "305", "id": "changed", "player_id": "nhl:305", "source_id": "nhl", "source_name": "Late Arrival", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "101", "id": "first", "player_id": "moneypuck:101,nhl:101", "source_id": "nhl", "source_name": "Money Again", "source_slug": null, "updated_at": "new-season"},
+     {"created_at": "first", "external_id": "102", "id": "first", "player_id": "moneypuck:102,nhl:102", "source_id": "nhl", "source_name": "Money Filled", "source_slug": null, "updated_at": "new-season"},
+     {"created_at": "first", "external_id": "301", "id": "first", "player_id": "nhl:301", "source_id": "nhl", "source_name": "Brand Van New", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "302", "id": "first", "player_id": "nhl:302", "source_id": "nhl", "source_name": "Solo", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "303", "id": "first", "player_id": "nhl:303", "source_id": "nhl", "source_name": "", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "304", "id": "first", "player_id": "nhl:304", "source_id": "nhl", "source_name": "Fresh Goalie", "source_slug": null, "updated_at": "first"},
+     {"created_at": "seed", "external_id": "101", "id": "seed", "player_id": "moneypuck:101,nhl:101", "source_id": "moneypuck", "source_name": "PuckFull Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "102", "id": "seed", "player_id": "moneypuck:102,nhl:102", "source_id": "moneypuck", "source_name": "PuckSparse Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "moneypuck", "source_name": "Both Stored", "source_slug": "kept-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "103", "id": "seed", "player_id": "moneypuck:103,nhl:103", "source_id": "nhl", "source_name": "Both Renamed", "source_slug": "kept-slug", "updated_at": "new-season"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "moneypuck:104", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "104", "id": "seed", "player_id": "nhl:104", "source_id": "nhl", "source_name": "", "source_slug": null, "updated_at": "new-season"},
+     {"created_at": "seed", "external_id": "201", "id": "seed", "player_id": "nhl:201", "source_id": "nhl", "source_name": "NhlSparse Stored", "source_slug": "stored-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "202", "id": "seed", "player_id": "nhl:202", "source_id": "nhl", "source_name": "NhlChanged Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "203", "id": "seed", "player_id": "nhl:203", "source_id": "nhl", "source_name": "NhlNameless Stored", "source_slug": null, "updated_at": "seed"}
+    ],
+    "player_team_stints": [
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:202", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "changed"},
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:305", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "changed"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:101,nhl:101", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:102,nhl:102", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:103,nhl:103", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:104", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:201", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:203", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "BRE", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:302", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:303", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "REN", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:304", "roster_status": "ACTIVE", "season_start_year": 2025, "team_id": "FRS", "updated_at": "first"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "moneypuck:101,nhl:101", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "EQA", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "moneypuck:102,nhl:102", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "EQA", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "moneypuck:103,nhl:103", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "REN", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "nhl:104", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "REN", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "nhl:201", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "EQA", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "nhl:202", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "FRS", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "nhl:301", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "EQA", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "nhl:302", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "EQA", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "nhl:303", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "REN", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "nhl:304", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "FRS", "updated_at": "new-season"},
+     {"created_at": "new-season", "departed_on": null, "id": "new-season", "joined_on": null, "player_id": "nhl:305", "roster_status": "ACTIVE", "season_start_year": 2101, "team_id": "FRS", "updated_at": "new-season"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:201", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:202", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "REN", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  }
+ },
+ "schedule": {
+  "seed": {
+   "summary": null,
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "seed"},
+     {"abbreviation": "OLD", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "seed"}
+    ],
+    "players": [],
+    "player_external_ids": [],
+    "player_team_stints": [],
+    "games": [
+     {"away_score": null, "away_team_id": "EQA", "created_at": "seed", "game_date": "2024-01-01", "game_state": "FUT", "game_type": 3, "home_score": null, "home_team_id": "OLD", "id": "seed", "last_synced_at": null, "nhl_game_id": 2025020009, "season_start_year": 2024, "start_time_utc": null, "updated_at": "seed", "venue": "Seed Arena"}
+    ],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  },
+  "first": {
+   "summary": {"games": 4, "reconciliation_policy": "retain_missing", "records_created": 3, "records_read": 5, "records_skipped": 1, "records_updated": 1},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "BBB", "active": true, "city": null, "created_at": "first", "id": "first", "name": "BBB", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "first"},
+     {"abbreviation": "CCC", "active": true, "city": null, "created_at": "first", "id": "first", "name": "CCC", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "first"},
+     {"abbreviation": "DDD", "active": true, "city": null, "created_at": "first", "id": "first", "name": "DDD", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "first"},
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "first"},
+     {"abbreviation": "OLD", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "seed"}
+    ],
+    "players": [],
+    "player_external_ids": [],
+    "player_team_stints": [],
+    "games": [
+     {"away_score": 2, "away_team_id": "EQA", "created_at": "first", "game_date": "2025-10-01", "game_state": "FINAL", "game_type": 2, "home_score": 3, "home_team_id": "BBB", "id": "first", "last_synced_at": "first", "nhl_game_id": 2025020001, "season_start_year": 2025, "start_time_utc": "2025-10-01T23:00:00+00:00", "updated_at": "first", "venue": "Arena One"},
+     {"away_score": 4, "away_team_id": "BBB", "created_at": "first", "game_date": "2025-10-02", "game_state": "FINAL", "game_type": 2, "home_score": 1, "home_team_id": "CCC", "id": "first", "last_synced_at": "first", "nhl_game_id": 2025020003, "season_start_year": 2025, "start_time_utc": "2025-10-02T23:00:00+00:00", "updated_at": "first", "venue": "Arena Three"},
+     {"away_score": 5, "away_team_id": "EQA", "created_at": "seed", "game_date": "2024-01-01", "game_state": "FINAL", "game_type": 3, "home_score": 6, "home_team_id": "OLD", "id": "seed", "last_synced_at": "first", "nhl_game_id": 2025020009, "season_start_year": 2024, "start_time_utc": null, "updated_at": "first", "venue": "Seed Arena"},
+     {"away_score": null, "away_team_id": "CCC", "created_at": "first", "game_date": "2025-10-01", "game_state": null, "game_type": 2, "home_score": null, "home_team_id": "DDD", "id": "first", "last_synced_at": "first", "nhl_game_id": 2025020002, "season_start_year": 2025, "start_time_utc": null, "updated_at": "first", "venue": null}
+    ],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  },
+  "changed": {
+   "summary": {"games": 4, "reconciliation_policy": "retain_missing", "records_created": 1, "records_read": 4, "records_skipped": 0, "records_updated": 3},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "BBB", "active": true, "city": null, "created_at": "first", "id": "first", "name": "BBB", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "changed"},
+     {"abbreviation": "CCC", "active": true, "city": null, "created_at": "first", "id": "first", "name": "CCC", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "changed"},
+     {"abbreviation": "DDD", "active": true, "city": null, "created_at": "first", "id": "first", "name": "DDD", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "changed"},
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "changed"},
+     {"abbreviation": "OLD", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "seed"}
+    ],
+    "players": [],
+    "player_external_ids": [],
+    "player_team_stints": [],
+    "games": [
+     {"away_score": 1, "away_team_id": "CCC", "created_at": "first", "game_date": "2025-10-01", "game_state": "FINAL", "game_type": 2, "home_score": 0, "home_team_id": "DDD", "id": "first", "last_synced_at": "changed", "nhl_game_id": 2025020002, "season_start_year": 2025, "start_time_utc": null, "updated_at": "changed", "venue": null},
+     {"away_score": 5, "away_team_id": "EQA", "created_at": "seed", "game_date": "2024-01-01", "game_state": "FINAL", "game_type": 3, "home_score": 6, "home_team_id": "OLD", "id": "seed", "last_synced_at": "first", "nhl_game_id": 2025020009, "season_start_year": 2024, "start_time_utc": null, "updated_at": "first", "venue": "Seed Arena"},
+     {"away_score": 7, "away_team_id": "EQA", "created_at": "first", "game_date": "2025-10-01", "game_state": "OFF", "game_type": 2, "home_score": 8, "home_team_id": "BBB", "id": "first", "last_synced_at": "changed", "nhl_game_id": 2025020001, "season_start_year": 2025, "start_time_utc": "2025-10-01T23:00:00+00:00", "updated_at": "changed", "venue": "Arena One"},
+     {"away_score": null, "away_team_id": "BBB", "created_at": "first", "game_date": "2025-10-02", "game_state": null, "game_type": 2, "home_score": null, "home_team_id": "CCC", "id": "first", "last_synced_at": "changed", "nhl_game_id": 2025020003, "season_start_year": 2025, "start_time_utc": "2025-10-02T23:00:00+00:00", "updated_at": "changed", "venue": "Arena Three"},
+     {"away_score": null, "away_team_id": "DDD", "created_at": "changed", "game_date": "2025-11-05", "game_state": "FUT", "game_type": 2, "home_score": null, "home_team_id": "EQA", "id": "changed", "last_synced_at": "changed", "nhl_game_id": 2025020004, "season_start_year": 2025, "start_time_utc": null, "updated_at": "changed", "venue": "Arena Four"}
+    ],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  },
+  "identical": {
+   "summary": {"games": 4, "reconciliation_policy": "retain_missing", "records_created": 0, "records_read": 4, "records_skipped": 0, "records_updated": 4},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "BBB", "active": true, "city": null, "created_at": "first", "id": "first", "name": "BBB", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "identical"},
+     {"abbreviation": "CCC", "active": true, "city": null, "created_at": "first", "id": "first", "name": "CCC", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "identical"},
+     {"abbreviation": "DDD", "active": true, "city": null, "created_at": "first", "id": "first", "name": "DDD", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "identical"},
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "identical"},
+     {"abbreviation": "OLD", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "seed"}
+    ],
+    "players": [],
+    "player_external_ids": [],
+    "player_team_stints": [],
+    "games": [
+     {"away_score": 1, "away_team_id": "CCC", "created_at": "first", "game_date": "2025-10-01", "game_state": "FINAL", "game_type": 2, "home_score": 0, "home_team_id": "DDD", "id": "first", "last_synced_at": "identical", "nhl_game_id": 2025020002, "season_start_year": 2025, "start_time_utc": null, "updated_at": "identical", "venue": null},
+     {"away_score": 5, "away_team_id": "EQA", "created_at": "seed", "game_date": "2024-01-01", "game_state": "FINAL", "game_type": 3, "home_score": 6, "home_team_id": "OLD", "id": "seed", "last_synced_at": "first", "nhl_game_id": 2025020009, "season_start_year": 2024, "start_time_utc": null, "updated_at": "first", "venue": "Seed Arena"},
+     {"away_score": 7, "away_team_id": "EQA", "created_at": "first", "game_date": "2025-10-01", "game_state": "OFF", "game_type": 2, "home_score": 8, "home_team_id": "BBB", "id": "first", "last_synced_at": "identical", "nhl_game_id": 2025020001, "season_start_year": 2025, "start_time_utc": "2025-10-01T23:00:00+00:00", "updated_at": "identical", "venue": "Arena One"},
+     {"away_score": null, "away_team_id": "BBB", "created_at": "first", "game_date": "2025-10-02", "game_state": null, "game_type": 2, "home_score": null, "home_team_id": "CCC", "id": "first", "last_synced_at": "identical", "nhl_game_id": 2025020003, "season_start_year": 2025, "start_time_utc": "2025-10-02T23:00:00+00:00", "updated_at": "identical", "venue": "Arena Three"},
+     {"away_score": null, "away_team_id": "DDD", "created_at": "changed", "game_date": "2025-11-05", "game_state": "FUT", "game_type": 2, "home_score": null, "home_team_id": "EQA", "id": "changed", "last_synced_at": "identical", "nhl_game_id": 2025020004, "season_start_year": 2025, "start_time_utc": null, "updated_at": "identical", "venue": "Arena Four"}
+    ],
+    "skater_season_stats": [],
+    "goalie_season_stats": []
+   }
+  }
+ },
+ "stats": {
+  "seed": {
+   "summary": null,
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "BBB", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "seed"},
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "seed"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Goalie", "id": "nhl:2002", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Multi", "id": "nhl:1002", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlLinked", "id": "nhl:1004", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlSide", "id": "nhl:1005", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckLinked", "id": "moneypuck:1003", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:1005", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"}
+    ],
+    "player_external_ids": [
+     {"created_at": "seed", "external_id": "1002", "id": "seed", "player_id": "nhl:1002", "source_id": "nhl", "source_name": "Multi Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1003", "id": "seed", "player_id": "moneypuck:1003", "source_id": "moneypuck", "source_name": "PuckLinked Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1004", "id": "seed", "player_id": "nhl:1004", "source_id": "nhl", "source_name": "NhlLinked Stored", "source_slug": "stored-slug", "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1005", "id": "seed", "player_id": "moneypuck:1005", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1005", "id": "seed", "player_id": "nhl:1005", "source_id": "nhl", "source_name": "NhlSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "2002", "id": "seed", "player_id": "nhl:2002", "source_id": "nhl", "source_name": "Goalie Stored", "source_slug": null, "updated_at": "seed"}
+    ],
+    "player_team_stints": [
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:1002", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "BBB", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:1004", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [
+     {"assists": null, "created_at": "seed", "game_type": 2, "games_played": 999, "goals": null, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": null, "player_id": "nhl:1004", "plus_minus": null, "points": null, "power_play_goals": null, "power_play_points": null, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": null, "shots": null, "source_id": "moneypuck", "source_row_hash": "seeded-hash", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "seed"},
+     {"assists": null, "created_at": "seed", "game_type": 2, "games_played": 999, "goals": null, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": null, "player_id": "nhl:1004", "plus_minus": null, "points": null, "power_play_goals": null, "power_play_points": null, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": null, "shots": null, "source_id": "nhl", "source_row_hash": "seeded-hash", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "seed"},
+     {"assists": null, "created_at": "seed", "game_type": 3, "games_played": 999, "goals": null, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": null, "player_id": "nhl:1004", "plus_minus": null, "points": null, "power_play_goals": null, "power_play_points": null, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": null, "shots": null, "source_id": "nhl", "source_row_hash": "seeded-hash", "stat_scope": "TOTAL", "team_id": null, "updated_at": "seed"}
+    ],
+    "goalie_season_stats": [
+     {"created_at": "seed", "game_type": 2, "games_played": 999, "goals_against": null, "goals_against_average": null, "id": "seed", "ingestion_run_id": "seed-run", "losses": null, "overtime_losses": null, "player_id": "nhl:2002", "save_percentage": null, "saves": null, "season_start_year": 2025, "shots_against": null, "shutouts": null, "source_id": "nhl", "source_row_hash": "seeded-hash", "stat_scope": "TOTAL", "team_id": null, "time_on_ice_seconds": null, "updated_at": "seed", "wins": null}
+    ]
+   }
+  },
+  "first": {
+   "summary": {"goalie": 5, "reconciliation_policy": "retain_missing", "records_created": 15, "records_read": 19, "records_skipped": 1, "records_updated": 3, "skater": 13, "team_stints": 10},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "AAA", "active": true, "city": null, "created_at": "first", "id": "first", "name": "AAA", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "first"},
+     {"abbreviation": "BBB", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "first"},
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "first"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Goalie", "id": "nhl:2002", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Multi", "id": "nhl:1002", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlLinked", "id": "nhl:1004", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlSide", "id": "nhl:1005", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckLinked", "id": "moneypuck:1003,nhl:1003", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:1005", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Mononym", "id": "nhl:1007", "last_name": "Unknown", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Playoff", "id": "nhl:1008", "last_name": "Only", "nationality": null, "primary_position": "C", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Regular", "id": "nhl:1001", "last_name": "Skater", "nationality": null, "primary_position": "C", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Regular", "id": "nhl:2001", "last_name": "Goalie", "nationality": null, "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Traded", "id": "nhl:1006", "last_name": "Skater", "nationality": null, "primary_position": "D", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"}
+    ],
+    "player_external_ids": [
+     {"created_at": "first", "external_id": "1001", "id": "first", "player_id": "nhl:1001", "source_id": "nhl", "source_name": "Regular Skater", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "1003", "id": "first", "player_id": "moneypuck:1003,nhl:1003", "source_id": "nhl", "source_name": "Puck Linked", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "1006", "id": "first", "player_id": "nhl:1006", "source_id": "nhl", "source_name": "Traded Skater", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "1007", "id": "first", "player_id": "nhl:1007", "source_id": "nhl", "source_name": "Mononym", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "1008", "id": "first", "player_id": "nhl:1008", "source_id": "nhl", "source_name": "Playoff Only", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "2001", "id": "first", "player_id": "nhl:2001", "source_id": "nhl", "source_name": "Regular Goalie", "source_slug": null, "updated_at": "first"},
+     {"created_at": "seed", "external_id": "1002", "id": "seed", "player_id": "nhl:1002", "source_id": "nhl", "source_name": "Multi Team Skater", "source_slug": null, "updated_at": "first"},
+     {"created_at": "seed", "external_id": "1003", "id": "seed", "player_id": "moneypuck:1003,nhl:1003", "source_id": "moneypuck", "source_name": "PuckLinked Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1004", "id": "seed", "player_id": "nhl:1004", "source_id": "nhl", "source_name": "Nhl Linked", "source_slug": "stored-slug", "updated_at": "first"},
+     {"created_at": "seed", "external_id": "1005", "id": "seed", "player_id": "moneypuck:1005", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1005", "id": "seed", "player_id": "nhl:1005", "source_id": "nhl", "source_name": "Split Identity", "source_slug": null, "updated_at": "first"},
+     {"created_at": "seed", "external_id": "2002", "id": "seed", "player_id": "nhl:2002", "source_id": "nhl", "source_name": "Multi Goalie", "source_slug": null, "updated_at": "first"}
+    ],
+    "player_team_stints": [
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:1003,nhl:1003", "roster_status": null, "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1001", "roster_status": null, "season_start_year": 2024, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1001", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1002", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1005", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1006", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2001", "roster_status": null, "season_start_year": 2024, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2001", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2002", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:1002", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "BBB", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:1004", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [
+     {"assists": 102, "created_at": "first", "game_type": 2, "games_played": 110, "goals": 101, "id": "first", "ingestion_run_id": null, "penalty_minutes": 104, "player_id": "nhl:1007", "plus_minus": -103, "points": 203, "power_play_goals": 105, "power_play_points": 106, "season_start_year": 2025, "shooting_percentage": 0.0986328125, "short_handed_goals": 107, "shots": 140, "source_id": "nhl", "source_row_hash": "8ef2aa68ab5143c8afa41bd328b2b9239423ccd016cb56f9d8bdf9a2c5882ac1", "stat_scope": "TOTAL", "team_id": null, "updated_at": "first"},
+     {"assists": 107, "created_at": "first", "game_type": 3, "games_played": 115, "goals": 106, "id": "first", "ingestion_run_id": null, "penalty_minutes": 109, "player_id": "nhl:1001", "plus_minus": -108, "points": 213, "power_play_goals": 110, "power_play_points": 111, "season_start_year": 2025, "shooting_percentage": 0.103515625, "short_handed_goals": 112, "shots": 145, "source_id": "nhl", "source_row_hash": "76c4859b7a63c86a6eb9ff9bef5af1b8e11153680e3b9c8e24f4521e193edba4", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "first"},
+     {"assists": 112, "created_at": "seed", "game_type": 3, "games_played": 120, "goals": 111, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": 114, "player_id": "nhl:1004", "plus_minus": -113, "points": 223, "power_play_goals": 115, "power_play_points": 116, "season_start_year": 2025, "shooting_percentage": 0.1083984375, "short_handed_goals": 117, "shots": 150, "source_id": "nhl", "source_row_hash": "059f167697ca4c2aac1e94494cc7a30be946b5256b7e12cab5b4c8ea37441d8d", "stat_scope": "TOTAL", "team_id": null, "updated_at": "first"},
+     {"assists": 117, "created_at": "first", "game_type": 3, "games_played": 125, "goals": 116, "id": "first", "ingestion_run_id": null, "penalty_minutes": 119, "player_id": "nhl:1008", "plus_minus": -118, "points": 233, "power_play_goals": 120, "power_play_points": 121, "season_start_year": 2025, "shooting_percentage": 0.11328125, "short_handed_goals": 122, "shots": 155, "source_id": "nhl", "source_row_hash": "e4cea98068a34753ea9201d0b455edd4b50f238ba628f8e89c80d743128aeea4", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "first"},
+     {"assists": 52, "created_at": "first", "game_type": 2, "games_played": 60, "goals": 51, "id": "first", "ingestion_run_id": null, "penalty_minutes": 54, "player_id": "nhl:1001", "plus_minus": -53, "points": 103, "power_play_goals": 55, "power_play_points": 56, "season_start_year": 2024, "shooting_percentage": 0.0498046875, "short_handed_goals": 57, "shots": 90, "source_id": "nhl", "source_row_hash": "b79bf2aa680f3523108b60ab0f1383d3cfeed24e2997d9c341ba2cabea51eaa5", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "first"},
+     {"assists": 57, "created_at": "first", "game_type": 3, "games_played": 65, "goals": 56, "id": "first", "ingestion_run_id": null, "penalty_minutes": 59, "player_id": "nhl:1001", "plus_minus": -58, "points": 113, "power_play_goals": 60, "power_play_points": 61, "season_start_year": 2024, "shooting_percentage": 0.0546875, "short_handed_goals": 62, "shots": 95, "source_id": "nhl", "source_row_hash": "8c1a31b18a67d9a0359997c708f46591c528a39a7866981fd2f82ad7ee576d9a", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "first"},
+     {"assists": 67, "created_at": "first", "game_type": 2, "games_played": 75, "goals": 66, "id": "first", "ingestion_run_id": null, "penalty_minutes": 69, "player_id": "nhl:1001", "plus_minus": -68, "points": 133, "power_play_goals": 70, "power_play_points": 71, "season_start_year": 2025, "shooting_percentage": 0.064453125, "short_handed_goals": 72, "shots": 105, "source_id": "nhl", "source_row_hash": "02bcfcfbf9f67aa52fc470208d8d08989fcc6eb5b291dc097777db58a3556f02", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "first"},
+     {"assists": 72, "created_at": "first", "game_type": 2, "games_played": 80, "goals": 71, "id": "first", "ingestion_run_id": null, "penalty_minutes": 74, "player_id": "nhl:1002", "plus_minus": -73, "points": 143, "power_play_goals": 75, "power_play_points": 76, "season_start_year": 2025, "shooting_percentage": 0.0693359375, "short_handed_goals": 77, "shots": 110, "source_id": "nhl", "source_row_hash": "d87fc0ffb19cfed4d18dde3c3b17a92043677043d70380313698129c38e4abb6", "stat_scope": "TOTAL", "team_id": null, "updated_at": "first"},
+     {"assists": 77, "created_at": "first", "game_type": 2, "games_played": 85, "goals": 76, "id": "first", "ingestion_run_id": null, "penalty_minutes": 79, "player_id": "moneypuck:1003,nhl:1003", "plus_minus": -78, "points": 153, "power_play_goals": 80, "power_play_points": 81, "season_start_year": 2025, "shooting_percentage": 0.07421875, "short_handed_goals": 82, "shots": 115, "source_id": "nhl", "source_row_hash": "7b8aabc02c890860ccfc5fe0e2b399d50f9a772e75ea50ba15d7c7a2310be5d4", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "first"},
+     {"assists": 82, "created_at": "seed", "game_type": 2, "games_played": 90, "goals": 81, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": 84, "player_id": "nhl:1004", "plus_minus": -83, "points": 163, "power_play_goals": 85, "power_play_points": 86, "season_start_year": 2025, "shooting_percentage": 0.0791015625, "short_handed_goals": 87, "shots": 120, "source_id": "nhl", "source_row_hash": "6afc79a86f5784ffd721ebba27891802e63ee0a3f1db87f79a72647528d7b7f6", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "first"},
+     {"assists": 87, "created_at": "first", "game_type": 2, "games_played": 95, "goals": 86, "id": "first", "ingestion_run_id": null, "penalty_minutes": 89, "player_id": "nhl:1005", "plus_minus": -88, "points": 173, "power_play_goals": 90, "power_play_points": 91, "season_start_year": 2025, "shooting_percentage": 0.083984375, "short_handed_goals": 92, "shots": 125, "source_id": "nhl", "source_row_hash": "cad59a6fb3a66a9898bbf3a0d0296d8e2d3678125c4b9ae927553bf6f92ff0b0", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "first"},
+     {"assists": 92, "created_at": "first", "game_type": 2, "games_played": 100, "goals": 91, "id": "first", "ingestion_run_id": null, "penalty_minutes": 94, "player_id": "nhl:1006", "plus_minus": -93, "points": 183, "power_play_goals": 95, "power_play_points": 96, "season_start_year": 2025, "shooting_percentage": 0.0888671875, "short_handed_goals": 97, "shots": 130, "source_id": "nhl", "source_row_hash": "6b4d76d7a5108874b74e2b179ff6d49ca04917c391f841d8bfd9a113172d7d20", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "first"},
+     {"assists": 97, "created_at": "first", "game_type": 2, "games_played": 105, "goals": 96, "id": "first", "ingestion_run_id": null, "penalty_minutes": 99, "player_id": "nhl:1006", "plus_minus": -98, "points": 193, "power_play_goals": 100, "power_play_points": 101, "season_start_year": 2025, "shooting_percentage": 0.09375, "short_handed_goals": 102, "shots": 135, "source_id": "nhl", "source_row_hash": "2c4787f2c85172495e5f602ebc670724431553e21e9d10361bf3f10bbc9106af", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "first"},
+     {"assists": null, "created_at": "seed", "game_type": 2, "games_played": 999, "goals": null, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": null, "player_id": "nhl:1004", "plus_minus": null, "points": null, "power_play_goals": null, "power_play_points": null, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": null, "shots": null, "source_id": "moneypuck", "source_row_hash": "seeded-hash", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "seed"}
+    ],
+    "goalie_season_stats": [
+     {"created_at": "first", "game_type": 2, "games_played": 60, "goals_against": 50, "goals_against_average": 3.4375, "id": "first", "ingestion_run_id": null, "losses": 52, "overtime_losses": 53, "player_id": "nhl:2001", "save_percentage": 0.390625, "saves": 400, "season_start_year": 2024, "shots_against": 450, "shutouts": 56, "source_id": "nhl", "source_row_hash": "da99664410cfc3ec6f831bc1ad36f7811f83c642d87f13a8a5d77897fe2dd6fb", "stat_scope": "TEAM", "team_id": "EQA", "time_on_ice_seconds": 30050, "updated_at": "first", "wins": 51},
+     {"created_at": "first", "game_type": 2, "games_played": 70, "goals_against": 60, "goals_against_average": 4.0625, "id": "first", "ingestion_run_id": null, "losses": 62, "overtime_losses": 63, "player_id": "nhl:2001", "save_percentage": 0.46875, "saves": 480, "season_start_year": 2025, "shots_against": 540, "shutouts": 66, "source_id": "nhl", "source_row_hash": "8dbfe89d2af748164f0577058690dfabd16ff7c07a994f44f4bedf2223f6824e", "stat_scope": "TEAM", "team_id": "AAA", "time_on_ice_seconds": 36060, "updated_at": "first", "wins": 61},
+     {"created_at": "first", "game_type": 3, "games_played": 65, "goals_against": 55, "goals_against_average": 3.75, "id": "first", "ingestion_run_id": null, "losses": 57, "overtime_losses": 58, "player_id": "nhl:2001", "save_percentage": 0.4296875, "saves": 440, "season_start_year": 2024, "shots_against": 495, "shutouts": 61, "source_id": "nhl", "source_row_hash": "9d0965fb810bdbb5056f210d332137676f62a3b6679487d91fbd54f619921a85", "stat_scope": "TEAM", "team_id": "EQA", "time_on_ice_seconds": 33055, "updated_at": "first", "wins": 56},
+     {"created_at": "first", "game_type": 3, "games_played": 90, "goals_against": 80, "goals_against_average": 5.3125, "id": "first", "ingestion_run_id": null, "losses": 82, "overtime_losses": 83, "player_id": "nhl:2001", "save_percentage": 0.625, "saves": 640, "season_start_year": 2025, "shots_against": 720, "shutouts": 86, "source_id": "nhl", "source_row_hash": "0510ed811b66c1fd1c8d9c2a533f237e460202d57bede0758ce9ca302f59d54d", "stat_scope": "TEAM", "team_id": "AAA", "time_on_ice_seconds": 48080, "updated_at": "first", "wins": 81},
+     {"created_at": "seed", "game_type": 2, "games_played": 80, "goals_against": 70, "goals_against_average": 4.6875, "id": "seed", "ingestion_run_id": "seed-run", "losses": 72, "overtime_losses": 73, "player_id": "nhl:2002", "save_percentage": 0.546875, "saves": 560, "season_start_year": 2025, "shots_against": 630, "shutouts": 76, "source_id": "nhl", "source_row_hash": "2cdf44c9594bd38a8f639b44a74b0e6f946d3feac4985552c2cb19ed688ad670", "stat_scope": "TOTAL", "team_id": null, "time_on_ice_seconds": 42070, "updated_at": "first", "wins": 71}
+    ]
+   }
+  },
+  "changed": {
+   "summary": {"goalie": 5, "reconciliation_policy": "retain_missing", "records_created": 3, "records_read": 17, "records_skipped": 0, "records_updated": 14, "skater": 12, "team_stints": 11},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "AAA", "active": true, "city": null, "created_at": "first", "id": "first", "name": "AAA", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "changed"},
+     {"abbreviation": "BBB", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "changed"},
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "changed"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Goalie", "id": "nhl:2002", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Multi", "id": "nhl:1002", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlLinked", "id": "nhl:1004", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlSide", "id": "nhl:1005", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckLinked", "id": "moneypuck:1003,nhl:1003", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:1005", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": true, "birth_date": null, "created_at": "changed", "first_name": "Late", "id": "nhl:1009", "last_name": "Skater", "nationality": null, "primary_position": "LW", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "changed"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Mononym", "id": "nhl:1007", "last_name": "Unknown", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Playoff", "id": "nhl:1008", "last_name": "Only", "nationality": null, "primary_position": "C", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Regular", "id": "nhl:1001", "last_name": "Skater", "nationality": null, "primary_position": "C", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Regular", "id": "nhl:2001", "last_name": "Goalie", "nationality": null, "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Traded", "id": "nhl:1006", "last_name": "Skater", "nationality": null, "primary_position": "D", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"}
+    ],
+    "player_external_ids": [
+     {"created_at": "changed", "external_id": "1009", "id": "changed", "player_id": "nhl:1009", "source_id": "nhl", "source_name": "Late Skater", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "1001", "id": "first", "player_id": "nhl:1001", "source_id": "nhl", "source_name": "Renamed Skater", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "1003", "id": "first", "player_id": "moneypuck:1003,nhl:1003", "source_id": "nhl", "source_name": "Puck Linked", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "1006", "id": "first", "player_id": "nhl:1006", "source_id": "nhl", "source_name": "Traded Skater", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "1007", "id": "first", "player_id": "nhl:1007", "source_id": "nhl", "source_name": "Mononym", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "1008", "id": "first", "player_id": "nhl:1008", "source_id": "nhl", "source_name": "Playoff Only", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "first", "external_id": "2001", "id": "first", "player_id": "nhl:2001", "source_id": "nhl", "source_name": "Regular Goalie", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "seed", "external_id": "1002", "id": "seed", "player_id": "nhl:1002", "source_id": "nhl", "source_name": "Multi Team Skater", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "seed", "external_id": "1003", "id": "seed", "player_id": "moneypuck:1003,nhl:1003", "source_id": "moneypuck", "source_name": "PuckLinked Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1004", "id": "seed", "player_id": "nhl:1004", "source_id": "nhl", "source_name": "Nhl Linked", "source_slug": "stored-slug", "updated_at": "changed"},
+     {"created_at": "seed", "external_id": "1005", "id": "seed", "player_id": "moneypuck:1005", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1005", "id": "seed", "player_id": "nhl:1005", "source_id": "nhl", "source_name": "Split Identity", "source_slug": null, "updated_at": "changed"},
+     {"created_at": "seed", "external_id": "2002", "id": "seed", "player_id": "nhl:2002", "source_id": "nhl", "source_name": "Multi Goalie", "source_slug": null, "updated_at": "changed"}
+    ],
+    "player_team_stints": [
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:1001", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "changed"},
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:1006", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "changed"},
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:1009", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "changed"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:1003,nhl:1003", "roster_status": null, "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1001", "roster_status": null, "season_start_year": 2024, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1001", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1002", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1005", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1006", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2001", "roster_status": null, "season_start_year": 2024, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2001", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2002", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:1002", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "BBB", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:1004", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [
+     {"assists": 102, "created_at": "first", "game_type": 2, "games_played": 110, "goals": 101, "id": "first", "ingestion_run_id": null, "penalty_minutes": 104, "player_id": "nhl:1007", "plus_minus": -103, "points": 203, "power_play_goals": 105, "power_play_points": 106, "season_start_year": 2025, "shooting_percentage": 0.0986328125, "short_handed_goals": 107, "shots": 140, "source_id": "nhl", "source_row_hash": "8ef2aa68ab5143c8afa41bd328b2b9239423ccd016cb56f9d8bdf9a2c5882ac1", "stat_scope": "TOTAL", "team_id": null, "updated_at": "first"},
+     {"assists": 152, "created_at": "first", "game_type": 2, "games_played": 160, "goals": 151, "id": "first", "ingestion_run_id": null, "penalty_minutes": 154, "player_id": "nhl:1001", "plus_minus": -153, "points": 303, "power_play_goals": 155, "power_play_points": 156, "season_start_year": 2024, "shooting_percentage": 0.1474609375, "short_handed_goals": 157, "shots": 190, "source_id": "nhl", "source_row_hash": "d7cc8285a54aa8e7e4f87084a917c28d1ad8c1e579cbb59da78e17a835dda7eb", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "changed"},
+     {"assists": 157, "created_at": "first", "game_type": 3, "games_played": 165, "goals": 156, "id": "first", "ingestion_run_id": null, "penalty_minutes": 159, "player_id": "nhl:1001", "plus_minus": -158, "points": 313, "power_play_goals": 160, "power_play_points": 161, "season_start_year": 2024, "shooting_percentage": 0.15234375, "short_handed_goals": 162, "shots": 195, "source_id": "nhl", "source_row_hash": "0b62b4f3c5f32d87aa0b833859619be2646fb5f07973b907ac3302477ef2e461", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "changed"},
+     {"assists": 162, "created_at": "changed", "game_type": 2, "games_played": 170, "goals": 161, "id": "changed", "ingestion_run_id": null, "penalty_minutes": 164, "player_id": "nhl:1001", "plus_minus": -163, "points": 323, "power_play_goals": 165, "power_play_points": 166, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": 167, "shots": null, "source_id": "nhl", "source_row_hash": "85e6d7893245e42d01fd405f46968e0fd88976d8b09fef3e30e148324c1e5ca4", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "changed"},
+     {"assists": 172, "created_at": "changed", "game_type": 2, "games_played": 180, "goals": 171, "id": "changed", "ingestion_run_id": null, "penalty_minutes": 174, "player_id": "nhl:1002", "plus_minus": -173, "points": 343, "power_play_goals": 175, "power_play_points": 176, "season_start_year": 2025, "shooting_percentage": 0.1669921875, "short_handed_goals": 177, "shots": 210, "source_id": "nhl", "source_row_hash": "0d873f164ad748337e5d3c12a7d2697534756d6a206e16d5d5e6775788bb0cb7", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "changed"},
+     {"assists": 177, "created_at": "first", "game_type": 2, "games_played": 185, "goals": 176, "id": "first", "ingestion_run_id": null, "penalty_minutes": 179, "player_id": "moneypuck:1003,nhl:1003", "plus_minus": -178, "points": 353, "power_play_goals": 180, "power_play_points": 181, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": 182, "shots": null, "source_id": "nhl", "source_row_hash": "48a55d13b920f9f8dae2e2081705a836dbf963cc9025e819411e11eb078a2b75", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "changed"},
+     {"assists": 182, "created_at": "seed", "game_type": 2, "games_played": 190, "goals": 181, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": 184, "player_id": "nhl:1004", "plus_minus": -183, "points": 363, "power_play_goals": 185, "power_play_points": 186, "season_start_year": 2025, "shooting_percentage": 0.1767578125, "short_handed_goals": 187, "shots": 220, "source_id": "nhl", "source_row_hash": "a032e8461da7be0ebcdf48b76dca843149af4eb30234f35421233db0e68a19d2", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "changed"},
+     {"assists": 187, "created_at": "first", "game_type": 2, "games_played": 195, "goals": 186, "id": "first", "ingestion_run_id": null, "penalty_minutes": 189, "player_id": "nhl:1005", "plus_minus": -188, "points": 373, "power_play_goals": 190, "power_play_points": 191, "season_start_year": 2025, "shooting_percentage": 0.181640625, "short_handed_goals": 192, "shots": 225, "source_id": "nhl", "source_row_hash": "a4bccb03c75c66449c9306d0df580356d33ea16acf4a2ef6d2391a3000a97c0a", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "changed"},
+     {"assists": 192, "created_at": "first", "game_type": 2, "games_played": 200, "goals": 191, "id": "first", "ingestion_run_id": null, "penalty_minutes": 194, "player_id": "nhl:1006", "plus_minus": -193, "points": 383, "power_play_goals": 195, "power_play_points": 196, "season_start_year": 2025, "shooting_percentage": 0.1865234375, "short_handed_goals": 197, "shots": 230, "source_id": "nhl", "source_row_hash": "092c54331c1847618e09719ed6513f0a2b52ff40a1a60ef9de37479302173739", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "changed"},
+     {"assists": 202, "created_at": "changed", "game_type": 2, "games_played": 210, "goals": 201, "id": "changed", "ingestion_run_id": null, "penalty_minutes": 204, "player_id": "nhl:1009", "plus_minus": -203, "points": 403, "power_play_goals": 205, "power_play_points": 206, "season_start_year": 2025, "shooting_percentage": 0.1962890625, "short_handed_goals": 207, "shots": 240, "source_id": "nhl", "source_row_hash": "9776bb5cfc5fb923ccd8d41be70481f3b5b3d89b089c3798baa8c123564017a6", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "changed"},
+     {"assists": 207, "created_at": "first", "game_type": 3, "games_played": 215, "goals": 206, "id": "first", "ingestion_run_id": null, "penalty_minutes": 209, "player_id": "nhl:1001", "plus_minus": -208, "points": 413, "power_play_goals": 210, "power_play_points": 211, "season_start_year": 2025, "shooting_percentage": 0.201171875, "short_handed_goals": 212, "shots": 245, "source_id": "nhl", "source_row_hash": "24b27d3f17613107aec4617681ee0dadf4682def6e52a4aca61221ff09f6b2fa", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "changed"},
+     {"assists": 212, "created_at": "seed", "game_type": 3, "games_played": 220, "goals": 211, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": 214, "player_id": "nhl:1004", "plus_minus": -213, "points": 423, "power_play_goals": 215, "power_play_points": 216, "season_start_year": 2025, "shooting_percentage": 0.2060546875, "short_handed_goals": 217, "shots": 250, "source_id": "nhl", "source_row_hash": "b9795578b584b4586c73478e66fe4e89ddf69a819372ad10ccbd469ff5eb57d4", "stat_scope": "TOTAL", "team_id": null, "updated_at": "changed"},
+     {"assists": 217, "created_at": "first", "game_type": 3, "games_played": 225, "goals": 216, "id": "first", "ingestion_run_id": null, "penalty_minutes": 219, "player_id": "nhl:1008", "plus_minus": -218, "points": 433, "power_play_goals": 220, "power_play_points": 221, "season_start_year": 2025, "shooting_percentage": 0.2109375, "short_handed_goals": 222, "shots": 255, "source_id": "nhl", "source_row_hash": "304b501a3c8a5b20dfb0886c1290eb5616703942a07403a67104c02b372ff2bb", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "changed"},
+     {"assists": 67, "created_at": "first", "game_type": 2, "games_played": 75, "goals": 66, "id": "first", "ingestion_run_id": null, "penalty_minutes": 69, "player_id": "nhl:1001", "plus_minus": -68, "points": 133, "power_play_goals": 70, "power_play_points": 71, "season_start_year": 2025, "shooting_percentage": 0.064453125, "short_handed_goals": 72, "shots": 105, "source_id": "nhl", "source_row_hash": "02bcfcfbf9f67aa52fc470208d8d08989fcc6eb5b291dc097777db58a3556f02", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "first"},
+     {"assists": 72, "created_at": "first", "game_type": 2, "games_played": 80, "goals": 71, "id": "first", "ingestion_run_id": null, "penalty_minutes": 74, "player_id": "nhl:1002", "plus_minus": -73, "points": 143, "power_play_goals": 75, "power_play_points": 76, "season_start_year": 2025, "shooting_percentage": 0.0693359375, "short_handed_goals": 77, "shots": 110, "source_id": "nhl", "source_row_hash": "d87fc0ffb19cfed4d18dde3c3b17a92043677043d70380313698129c38e4abb6", "stat_scope": "TOTAL", "team_id": null, "updated_at": "first"},
+     {"assists": 97, "created_at": "first", "game_type": 2, "games_played": 105, "goals": 96, "id": "first", "ingestion_run_id": null, "penalty_minutes": 99, "player_id": "nhl:1006", "plus_minus": -98, "points": 193, "power_play_goals": 100, "power_play_points": 101, "season_start_year": 2025, "shooting_percentage": 0.09375, "short_handed_goals": 102, "shots": 135, "source_id": "nhl", "source_row_hash": "2c4787f2c85172495e5f602ebc670724431553e21e9d10361bf3f10bbc9106af", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "first"},
+     {"assists": null, "created_at": "seed", "game_type": 2, "games_played": 999, "goals": null, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": null, "player_id": "nhl:1004", "plus_minus": null, "points": null, "power_play_goals": null, "power_play_points": null, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": null, "shots": null, "source_id": "moneypuck", "source_row_hash": "seeded-hash", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "seed"}
+    ],
+    "goalie_season_stats": [
+     {"created_at": "first", "game_type": 2, "games_played": 160, "goals_against": 150, "goals_against_average": 9.6875, "id": "first", "ingestion_run_id": null, "losses": 152, "overtime_losses": 153, "player_id": "nhl:2001", "save_percentage": 1.171875, "saves": 1200, "season_start_year": 2024, "shots_against": 1350, "shutouts": 156, "source_id": "nhl", "source_row_hash": "e87681ce821634618782a86d8e085e62c1334385918b8bcd85348e4708a24641", "stat_scope": "TEAM", "team_id": "EQA", "time_on_ice_seconds": 90150, "updated_at": "changed", "wins": 151},
+     {"created_at": "first", "game_type": 2, "games_played": 170, "goals_against": 160, "goals_against_average": null, "id": "first", "ingestion_run_id": null, "losses": 162, "overtime_losses": 163, "player_id": "nhl:2001", "save_percentage": null, "saves": 1280, "season_start_year": 2025, "shots_against": 1440, "shutouts": 166, "source_id": "nhl", "source_row_hash": "145a535a99e93730b73b431560ea2e8dd40a89b3e12c32a1f78b083546926299", "stat_scope": "TEAM", "team_id": "AAA", "time_on_ice_seconds": 96160, "updated_at": "changed", "wins": 161},
+     {"created_at": "first", "game_type": 3, "games_played": 165, "goals_against": 155, "goals_against_average": 10.0, "id": "first", "ingestion_run_id": null, "losses": 157, "overtime_losses": 158, "player_id": "nhl:2001", "save_percentage": 1.2109375, "saves": 1240, "season_start_year": 2024, "shots_against": 1395, "shutouts": 161, "source_id": "nhl", "source_row_hash": "68955bc4930534e87719128814189b041ea9ae2e8c8a0ef4ca092f831b707dcb", "stat_scope": "TEAM", "team_id": "EQA", "time_on_ice_seconds": 93155, "updated_at": "changed", "wins": 156},
+     {"created_at": "first", "game_type": 3, "games_played": 190, "goals_against": 180, "goals_against_average": 11.5625, "id": "first", "ingestion_run_id": null, "losses": 182, "overtime_losses": 183, "player_id": "nhl:2001", "save_percentage": 1.40625, "saves": 1440, "season_start_year": 2025, "shots_against": 1620, "shutouts": 186, "source_id": "nhl", "source_row_hash": "49c9c7840c52a1a7db1bbca4269f84936b49353f958e2b02cf5f4c731aa013ce", "stat_scope": "TEAM", "team_id": "AAA", "time_on_ice_seconds": 108180, "updated_at": "changed", "wins": 181},
+     {"created_at": "seed", "game_type": 2, "games_played": 180, "goals_against": 170, "goals_against_average": 10.9375, "id": "seed", "ingestion_run_id": "seed-run", "losses": 172, "overtime_losses": 173, "player_id": "nhl:2002", "save_percentage": 1.328125, "saves": 1360, "season_start_year": 2025, "shots_against": 1530, "shutouts": 176, "source_id": "nhl", "source_row_hash": "7449a443d2502b270879f45503c365941edb320e38c815f463bc4e0d838b4904", "stat_scope": "TOTAL", "team_id": null, "time_on_ice_seconds": 102170, "updated_at": "changed", "wins": 171}
+    ]
+   }
+  },
+  "identical": {
+   "summary": {"goalie": 5, "reconciliation_policy": "retain_missing", "records_created": 0, "records_read": 17, "records_skipped": 0, "records_updated": 17, "skater": 12, "team_stints": 11},
+   "rows": {
+    "seasons": [],
+    "teams": [
+     {"abbreviation": "AAA", "active": true, "city": null, "created_at": "first", "id": "first", "name": "AAA", "nhl_franchise_id": null, "nhl_team_id": null, "updated_at": "identical"},
+     {"abbreviation": "BBB", "active": false, "city": "Old Name City", "created_at": "seed", "id": "seed", "name": "Old Name", "nhl_franchise_id": 111, "nhl_team_id": 11, "updated_at": "identical"},
+     {"abbreviation": "EQA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "identical"}
+    ],
+    "players": [
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Goalie", "id": "nhl:2002", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "Multi", "id": "nhl:1002", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlLinked", "id": "nhl:1004", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "NhlSide", "id": "nhl:1005", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckLinked", "id": "moneypuck:1003,nhl:1003", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": false, "birth_date": "1990-01-02", "created_at": "seed", "first_name": "PuckSide", "id": "moneypuck:1005", "last_name": "Stored", "nationality": "SWE", "primary_position": "D", "roster_status": "LTIR", "roster_status_updated_at": null, "shoots_catches": "R", "updated_at": "seed"},
+     {"active": true, "birth_date": null, "created_at": "changed", "first_name": "Late", "id": "nhl:1009", "last_name": "Skater", "nationality": null, "primary_position": "LW", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "changed"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Mononym", "id": "nhl:1007", "last_name": "Unknown", "nationality": null, "primary_position": null, "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Playoff", "id": "nhl:1008", "last_name": "Only", "nationality": null, "primary_position": "C", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Regular", "id": "nhl:1001", "last_name": "Skater", "nationality": null, "primary_position": "C", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Regular", "id": "nhl:2001", "last_name": "Goalie", "nationality": null, "primary_position": "G", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"},
+     {"active": true, "birth_date": null, "created_at": "first", "first_name": "Traded", "id": "nhl:1006", "last_name": "Skater", "nationality": null, "primary_position": "D", "roster_status": "UNKNOWN", "roster_status_updated_at": null, "shoots_catches": "L", "updated_at": "first"}
+    ],
+    "player_external_ids": [
+     {"created_at": "changed", "external_id": "1009", "id": "changed", "player_id": "nhl:1009", "source_id": "nhl", "source_name": "Late Skater", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "first", "external_id": "1001", "id": "first", "player_id": "nhl:1001", "source_id": "nhl", "source_name": "Renamed Skater", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "first", "external_id": "1003", "id": "first", "player_id": "moneypuck:1003,nhl:1003", "source_id": "nhl", "source_name": "Puck Linked", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "first", "external_id": "1006", "id": "first", "player_id": "nhl:1006", "source_id": "nhl", "source_name": "Traded Skater", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "first", "external_id": "1007", "id": "first", "player_id": "nhl:1007", "source_id": "nhl", "source_name": "Mononym", "source_slug": null, "updated_at": "first"},
+     {"created_at": "first", "external_id": "1008", "id": "first", "player_id": "nhl:1008", "source_id": "nhl", "source_name": "Playoff Only", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "first", "external_id": "2001", "id": "first", "player_id": "nhl:2001", "source_id": "nhl", "source_name": "Regular Goalie", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "seed", "external_id": "1002", "id": "seed", "player_id": "nhl:1002", "source_id": "nhl", "source_name": "Multi Team Skater", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "seed", "external_id": "1003", "id": "seed", "player_id": "moneypuck:1003,nhl:1003", "source_id": "moneypuck", "source_name": "PuckLinked Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1004", "id": "seed", "player_id": "nhl:1004", "source_id": "nhl", "source_name": "Nhl Linked", "source_slug": "stored-slug", "updated_at": "identical"},
+     {"created_at": "seed", "external_id": "1005", "id": "seed", "player_id": "moneypuck:1005", "source_id": "moneypuck", "source_name": "PuckSide Stored", "source_slug": null, "updated_at": "seed"},
+     {"created_at": "seed", "external_id": "1005", "id": "seed", "player_id": "nhl:1005", "source_id": "nhl", "source_name": "Split Identity", "source_slug": null, "updated_at": "identical"},
+     {"created_at": "seed", "external_id": "2002", "id": "seed", "player_id": "nhl:2002", "source_id": "nhl", "source_name": "Multi Goalie", "source_slug": null, "updated_at": "identical"}
+    ],
+    "player_team_stints": [
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:1001", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "changed"},
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:1006", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "changed"},
+     {"created_at": "changed", "departed_on": null, "id": "changed", "joined_on": null, "player_id": "nhl:1009", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "changed"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "moneypuck:1003,nhl:1003", "roster_status": null, "season_start_year": 2025, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1001", "roster_status": null, "season_start_year": 2024, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1001", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1002", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1005", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:1006", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2001", "roster_status": null, "season_start_year": 2024, "team_id": "EQA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2001", "roster_status": null, "season_start_year": 2025, "team_id": "AAA", "updated_at": "first"},
+     {"created_at": "first", "departed_on": null, "id": "first", "joined_on": null, "player_id": "nhl:2002", "roster_status": null, "season_start_year": 2025, "team_id": "BBB", "updated_at": "first"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": "2025-07-01", "player_id": "nhl:1002", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "BBB", "updated_at": "seed"},
+     {"created_at": "seed", "departed_on": null, "id": "seed", "joined_on": null, "player_id": "nhl:1004", "roster_status": "MINORS", "season_start_year": 2025, "team_id": "EQA", "updated_at": "seed"}
+    ],
+    "games": [],
+    "skater_season_stats": [
+     {"assists": 102, "created_at": "first", "game_type": 2, "games_played": 110, "goals": 101, "id": "first", "ingestion_run_id": null, "penalty_minutes": 104, "player_id": "nhl:1007", "plus_minus": -103, "points": 203, "power_play_goals": 105, "power_play_points": 106, "season_start_year": 2025, "shooting_percentage": 0.0986328125, "short_handed_goals": 107, "shots": 140, "source_id": "nhl", "source_row_hash": "8ef2aa68ab5143c8afa41bd328b2b9239423ccd016cb56f9d8bdf9a2c5882ac1", "stat_scope": "TOTAL", "team_id": null, "updated_at": "first"},
+     {"assists": 152, "created_at": "first", "game_type": 2, "games_played": 160, "goals": 151, "id": "first", "ingestion_run_id": null, "penalty_minutes": 154, "player_id": "nhl:1001", "plus_minus": -153, "points": 303, "power_play_goals": 155, "power_play_points": 156, "season_start_year": 2024, "shooting_percentage": 0.1474609375, "short_handed_goals": 157, "shots": 190, "source_id": "nhl", "source_row_hash": "d7cc8285a54aa8e7e4f87084a917c28d1ad8c1e579cbb59da78e17a835dda7eb", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "identical"},
+     {"assists": 157, "created_at": "first", "game_type": 3, "games_played": 165, "goals": 156, "id": "first", "ingestion_run_id": null, "penalty_minutes": 159, "player_id": "nhl:1001", "plus_minus": -158, "points": 313, "power_play_goals": 160, "power_play_points": 161, "season_start_year": 2024, "shooting_percentage": 0.15234375, "short_handed_goals": 162, "shots": 195, "source_id": "nhl", "source_row_hash": "0b62b4f3c5f32d87aa0b833859619be2646fb5f07973b907ac3302477ef2e461", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "identical"},
+     {"assists": 162, "created_at": "changed", "game_type": 2, "games_played": 170, "goals": 161, "id": "changed", "ingestion_run_id": null, "penalty_minutes": 164, "player_id": "nhl:1001", "plus_minus": -163, "points": 323, "power_play_goals": 165, "power_play_points": 166, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": 167, "shots": null, "source_id": "nhl", "source_row_hash": "85e6d7893245e42d01fd405f46968e0fd88976d8b09fef3e30e148324c1e5ca4", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "identical"},
+     {"assists": 172, "created_at": "changed", "game_type": 2, "games_played": 180, "goals": 171, "id": "changed", "ingestion_run_id": null, "penalty_minutes": 174, "player_id": "nhl:1002", "plus_minus": -173, "points": 343, "power_play_goals": 175, "power_play_points": 176, "season_start_year": 2025, "shooting_percentage": 0.1669921875, "short_handed_goals": 177, "shots": 210, "source_id": "nhl", "source_row_hash": "0d873f164ad748337e5d3c12a7d2697534756d6a206e16d5d5e6775788bb0cb7", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "identical"},
+     {"assists": 177, "created_at": "first", "game_type": 2, "games_played": 185, "goals": 176, "id": "first", "ingestion_run_id": null, "penalty_minutes": 179, "player_id": "moneypuck:1003,nhl:1003", "plus_minus": -178, "points": 353, "power_play_goals": 180, "power_play_points": 181, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": 182, "shots": null, "source_id": "nhl", "source_row_hash": "48a55d13b920f9f8dae2e2081705a836dbf963cc9025e819411e11eb078a2b75", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "identical"},
+     {"assists": 182, "created_at": "seed", "game_type": 2, "games_played": 190, "goals": 181, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": 184, "player_id": "nhl:1004", "plus_minus": -183, "points": 363, "power_play_goals": 185, "power_play_points": 186, "season_start_year": 2025, "shooting_percentage": 0.1767578125, "short_handed_goals": 187, "shots": 220, "source_id": "nhl", "source_row_hash": "a032e8461da7be0ebcdf48b76dca843149af4eb30234f35421233db0e68a19d2", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "identical"},
+     {"assists": 187, "created_at": "first", "game_type": 2, "games_played": 195, "goals": 186, "id": "first", "ingestion_run_id": null, "penalty_minutes": 189, "player_id": "nhl:1005", "plus_minus": -188, "points": 373, "power_play_goals": 190, "power_play_points": 191, "season_start_year": 2025, "shooting_percentage": 0.181640625, "short_handed_goals": 192, "shots": 225, "source_id": "nhl", "source_row_hash": "a4bccb03c75c66449c9306d0df580356d33ea16acf4a2ef6d2391a3000a97c0a", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "identical"},
+     {"assists": 192, "created_at": "first", "game_type": 2, "games_played": 200, "goals": 191, "id": "first", "ingestion_run_id": null, "penalty_minutes": 194, "player_id": "nhl:1006", "plus_minus": -193, "points": 383, "power_play_goals": 195, "power_play_points": 196, "season_start_year": 2025, "shooting_percentage": 0.1865234375, "short_handed_goals": 197, "shots": 230, "source_id": "nhl", "source_row_hash": "092c54331c1847618e09719ed6513f0a2b52ff40a1a60ef9de37479302173739", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "identical"},
+     {"assists": 202, "created_at": "changed", "game_type": 2, "games_played": 210, "goals": 201, "id": "changed", "ingestion_run_id": null, "penalty_minutes": 204, "player_id": "nhl:1009", "plus_minus": -203, "points": 403, "power_play_goals": 205, "power_play_points": 206, "season_start_year": 2025, "shooting_percentage": 0.1962890625, "short_handed_goals": 207, "shots": 240, "source_id": "nhl", "source_row_hash": "9776bb5cfc5fb923ccd8d41be70481f3b5b3d89b089c3798baa8c123564017a6", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "identical"},
+     {"assists": 207, "created_at": "first", "game_type": 3, "games_played": 215, "goals": 206, "id": "first", "ingestion_run_id": null, "penalty_minutes": 209, "player_id": "nhl:1001", "plus_minus": -208, "points": 413, "power_play_goals": 210, "power_play_points": 211, "season_start_year": 2025, "shooting_percentage": 0.201171875, "short_handed_goals": 212, "shots": 245, "source_id": "nhl", "source_row_hash": "24b27d3f17613107aec4617681ee0dadf4682def6e52a4aca61221ff09f6b2fa", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "identical"},
+     {"assists": 212, "created_at": "seed", "game_type": 3, "games_played": 220, "goals": 211, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": 214, "player_id": "nhl:1004", "plus_minus": -213, "points": 423, "power_play_goals": 215, "power_play_points": 216, "season_start_year": 2025, "shooting_percentage": 0.2060546875, "short_handed_goals": 217, "shots": 250, "source_id": "nhl", "source_row_hash": "b9795578b584b4586c73478e66fe4e89ddf69a819372ad10ccbd469ff5eb57d4", "stat_scope": "TOTAL", "team_id": null, "updated_at": "identical"},
+     {"assists": 217, "created_at": "first", "game_type": 3, "games_played": 225, "goals": 216, "id": "first", "ingestion_run_id": null, "penalty_minutes": 219, "player_id": "nhl:1008", "plus_minus": -218, "points": 433, "power_play_goals": 220, "power_play_points": 221, "season_start_year": 2025, "shooting_percentage": 0.2109375, "short_handed_goals": 222, "shots": 255, "source_id": "nhl", "source_row_hash": "304b501a3c8a5b20dfb0886c1290eb5616703942a07403a67104c02b372ff2bb", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "identical"},
+     {"assists": 67, "created_at": "first", "game_type": 2, "games_played": 75, "goals": 66, "id": "first", "ingestion_run_id": null, "penalty_minutes": 69, "player_id": "nhl:1001", "plus_minus": -68, "points": 133, "power_play_goals": 70, "power_play_points": 71, "season_start_year": 2025, "shooting_percentage": 0.064453125, "short_handed_goals": 72, "shots": 105, "source_id": "nhl", "source_row_hash": "02bcfcfbf9f67aa52fc470208d8d08989fcc6eb5b291dc097777db58a3556f02", "stat_scope": "TEAM", "team_id": "AAA", "updated_at": "first"},
+     {"assists": 72, "created_at": "first", "game_type": 2, "games_played": 80, "goals": 71, "id": "first", "ingestion_run_id": null, "penalty_minutes": 74, "player_id": "nhl:1002", "plus_minus": -73, "points": 143, "power_play_goals": 75, "power_play_points": 76, "season_start_year": 2025, "shooting_percentage": 0.0693359375, "short_handed_goals": 77, "shots": 110, "source_id": "nhl", "source_row_hash": "d87fc0ffb19cfed4d18dde3c3b17a92043677043d70380313698129c38e4abb6", "stat_scope": "TOTAL", "team_id": null, "updated_at": "first"},
+     {"assists": 97, "created_at": "first", "game_type": 2, "games_played": 105, "goals": 96, "id": "first", "ingestion_run_id": null, "penalty_minutes": 99, "player_id": "nhl:1006", "plus_minus": -98, "points": 193, "power_play_goals": 100, "power_play_points": 101, "season_start_year": 2025, "shooting_percentage": 0.09375, "short_handed_goals": 102, "shots": 135, "source_id": "nhl", "source_row_hash": "2c4787f2c85172495e5f602ebc670724431553e21e9d10361bf3f10bbc9106af", "stat_scope": "TEAM", "team_id": "BBB", "updated_at": "first"},
+     {"assists": null, "created_at": "seed", "game_type": 2, "games_played": 999, "goals": null, "id": "seed", "ingestion_run_id": "seed-run", "penalty_minutes": null, "player_id": "nhl:1004", "plus_minus": null, "points": null, "power_play_goals": null, "power_play_points": null, "season_start_year": 2025, "shooting_percentage": null, "short_handed_goals": null, "shots": null, "source_id": "moneypuck", "source_row_hash": "seeded-hash", "stat_scope": "TEAM", "team_id": "EQA", "updated_at": "seed"}
+    ],
+    "goalie_season_stats": [
+     {"created_at": "first", "game_type": 2, "games_played": 160, "goals_against": 150, "goals_against_average": 9.6875, "id": "first", "ingestion_run_id": null, "losses": 152, "overtime_losses": 153, "player_id": "nhl:2001", "save_percentage": 1.171875, "saves": 1200, "season_start_year": 2024, "shots_against": 1350, "shutouts": 156, "source_id": "nhl", "source_row_hash": "e87681ce821634618782a86d8e085e62c1334385918b8bcd85348e4708a24641", "stat_scope": "TEAM", "team_id": "EQA", "time_on_ice_seconds": 90150, "updated_at": "identical", "wins": 151},
+     {"created_at": "first", "game_type": 2, "games_played": 170, "goals_against": 160, "goals_against_average": null, "id": "first", "ingestion_run_id": null, "losses": 162, "overtime_losses": 163, "player_id": "nhl:2001", "save_percentage": null, "saves": 1280, "season_start_year": 2025, "shots_against": 1440, "shutouts": 166, "source_id": "nhl", "source_row_hash": "145a535a99e93730b73b431560ea2e8dd40a89b3e12c32a1f78b083546926299", "stat_scope": "TEAM", "team_id": "AAA", "time_on_ice_seconds": 96160, "updated_at": "identical", "wins": 161},
+     {"created_at": "first", "game_type": 3, "games_played": 165, "goals_against": 155, "goals_against_average": 10.0, "id": "first", "ingestion_run_id": null, "losses": 157, "overtime_losses": 158, "player_id": "nhl:2001", "save_percentage": 1.2109375, "saves": 1240, "season_start_year": 2024, "shots_against": 1395, "shutouts": 161, "source_id": "nhl", "source_row_hash": "68955bc4930534e87719128814189b041ea9ae2e8c8a0ef4ca092f831b707dcb", "stat_scope": "TEAM", "team_id": "EQA", "time_on_ice_seconds": 93155, "updated_at": "identical", "wins": 156},
+     {"created_at": "first", "game_type": 3, "games_played": 190, "goals_against": 180, "goals_against_average": 11.5625, "id": "first", "ingestion_run_id": null, "losses": 182, "overtime_losses": 183, "player_id": "nhl:2001", "save_percentage": 1.40625, "saves": 1440, "season_start_year": 2025, "shots_against": 1620, "shutouts": 186, "source_id": "nhl", "source_row_hash": "49c9c7840c52a1a7db1bbca4269f84936b49353f958e2b02cf5f4c731aa013ce", "stat_scope": "TEAM", "team_id": "AAA", "time_on_ice_seconds": 108180, "updated_at": "identical", "wins": 181},
+     {"created_at": "seed", "game_type": 2, "games_played": 180, "goals_against": 170, "goals_against_average": 10.9375, "id": "seed", "ingestion_run_id": "seed-run", "losses": 172, "overtime_losses": 173, "player_id": "nhl:2002", "save_percentage": 1.328125, "saves": 1360, "season_start_year": 2025, "shots_against": 1530, "shutouts": 176, "source_id": "nhl", "source_row_hash": "7449a443d2502b270879f45503c365941edb320e38c815f463bc4e0d838b4904", "stat_scope": "TOTAL", "team_id": null, "time_on_ice_seconds": 102170, "updated_at": "identical", "wins": 171}
+    ]
+   }
+  }
+ }
+}

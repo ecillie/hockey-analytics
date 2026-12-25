@@ -6,8 +6,13 @@ from pathlib import Path
 import logging
 
 import pytest
+from sqlalchemy.engine import Connection
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.db.database import open_database_cursor
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_cursor,
+    open_driver_cursor,
+)
 from app.ingestor.sources.capspace import client as capspace_client
 from app.ingestor.sources.capwages.persist import (
     resolve_active_player,
@@ -272,8 +277,17 @@ class TestActivePlayerIdentity:
             yield scenario
 
     @pytest.fixture
-    def cursor(self, scenario):
-        with open_database_cursor(scenario.connection) as cursor:
+    def connection(self, scenario, disposable_database_url) -> Generator[Connection]:
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+        with open_database_connection_transaction(settings) as connection:
+            yield connection
+            connection.rollback()
+
+    @pytest.fixture
+    def cursor(self, connection):
+        with open_driver_cursor(connection) as cursor:
             yield cursor
 
     @pytest.fixture
@@ -281,7 +295,9 @@ class TestActivePlayerIdentity:
         cursor.execute("SELECT id FROM data_sources WHERE code='capwages'")
         return cursor.fetchone()[0]
 
-    def test_mapped_slug_keeps_its_player_over_a_name_match(self, cursor, capwages_id):
+    def test_mapped_slug_keeps_its_player_over_a_name_match(
+        self, connection, cursor, capwages_id
+    ):
         cursor.execute("""INSERT INTO players(id,first_name,last_name,birth_date)
             VALUES (20001,'Renamed','Person',NULL),(20002,'Pat','Doe','1990-01-01')""")
         cursor.execute(
@@ -299,7 +315,11 @@ class TestActivePlayerIdentity:
         )
 
         player_id = resolve_active_player(
-            cursor, item, capwages_id, defaultdict(list, {("pat", "doe"): [20002]})
+            connection,
+            cursor,
+            item,
+            capwages_id,
+            defaultdict(list, {("pat", "doe"): [20002]}),
         )
 
         assert player_id == 20001
@@ -314,7 +334,7 @@ class TestActivePlayerIdentity:
         ],
     )
     def test_unmapped_name_match_requires_compatible_birth_date(
-        self, cursor, capwages_id, stored, profile, links
+        self, connection, cursor, capwages_id, stored, profile, links
     ):
         cursor.execute(
             """INSERT INTO players(id,first_name,last_name,birth_date)
@@ -331,7 +351,11 @@ class TestActivePlayerIdentity:
         )
 
         player_id = resolve_active_player(
-            cursor, item, capwages_id, defaultdict(list, {("pat", "doe"): [20002]})
+            connection,
+            cursor,
+            item,
+            capwages_id,
+            defaultdict(list, {("pat", "doe"): [20002]}),
         )
 
         assert (player_id == 20002) is links
@@ -373,10 +397,11 @@ class TestActivePlayerIdentity:
         ],
     )
     def test_namesake_born_on_another_date_does_not_duplicate_the_original(
-        self, cursor, capwages_id, original_and_namesake, runs
+        self, connection, cursor, capwages_id, original_and_namesake, runs
     ):
         for order in runs:
             save_active_snapshot(
+                connection,
                 cursor,
                 ActiveContractSnapshot(
                     profiles=tuple(original_and_namesake[index] for index in order),

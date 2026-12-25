@@ -1,8 +1,13 @@
 """Atomic MoneyPuck identity and advanced-stat persistence."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from app.db.database import open_database_cursor
+from app.db.database import open_driver_cursor
 from psycopg2.extensions import cursor as PgCursor
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import Connection
+
+from app.db.models.players import PlayerExternalId
 from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     Player,
@@ -15,42 +20,108 @@ from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
 from app.ingestor.pipeline.repository import (
-    TransactionFactory,
+    ConnectionTransactionFactory,
     load_source_ids,
     ensure_teams,
-    link_external_id,
-    upsert_player,
+    insert_linked_players,
+    replace_link_on_conflict,
+    update_players,
+    STAT_PAGE_SIZE,
     build_stat_values,
+    build_grain_key,
+    require_extra_metrics,
     write_stats,
 )
 
 
-def link_nhl_player(
-    cursor: PgCursor, moneypuck_id: int, nhl_id: int, external_id: str, name: str
-) -> None:
-    """Attach a MoneyPuck id to the player already known only by its NHL id."""
+def resolve_moneypuck_players(
+    connection: Connection,
+    cursor: PgCursor,
+    moneypuck_id: int,
+    nhl_id: int,
+    profiles: Mapping[str, StatRow],
+) -> dict[str, int]:
+    """Return the player id of each MoneyPuck id, storing players and links.
+
+    Works on the whole batch: SQLAlchemy recompiles a PostgreSQL upsert on every
+    execution, so one statement per player is slow.
+    """
+    if len(profiles) == 0:
+        return {}
     cursor.execute(
-        "SELECT source_id, player_id FROM player_external_ids WHERE source_id IN (%s,%s) AND external_id=%s",
-        (moneypuck_id, nhl_id, external_id),
+        "SELECT source_id, external_id, player_id FROM player_external_ids WHERE source_id IN (%s,%s) AND external_id = ANY(%s)",
+        (moneypuck_id, nhl_id, list(profiles)),
     )
-    players = dict(cursor.fetchall())
-    if moneypuck_id not in players and nhl_id in players:
-        link_external_id(cursor, players[nhl_id], moneypuck_id, external_id, name)
+    players = {
+        (source_id, external_id): player_id
+        for source_id, external_id, player_id in cursor.fetchall()
+    }
+    found = {
+        external_id: players[moneypuck_id, external_id]
+        for external_id in profiles
+        if (moneypuck_id, external_id) in players
+    }
+    # A player already known only by its NHL id gets the MoneyPuck id too.
+    nhl_only = [
+        {
+            "player_id": players[nhl_id, external_id],
+            "source_id": moneypuck_id,
+            "external_id": external_id,
+            "source_name": row.name,
+        }
+        for external_id, row in profiles.items()
+        if external_id not in found and (nhl_id, external_id) in players
+    ]
+    if len(nhl_only) > 0:
+        attached = connection.execute(
+            replace_link_on_conflict(insert(PlayerExternalId)).returning(
+                PlayerExternalId.external_id, PlayerExternalId.player_id
+            ),
+            nhl_only,
+            execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
+        )
+        found.update({external_id: player_id for external_id, player_id in attached})
+    incoming = {
+        external_id: Player(
+            external_id=external_id, name=row.name, position=row.position
+        )
+        for external_id, row in profiles.items()
+    }
+    update_players(
+        connection,
+        (
+            (found[external_id], player)
+            for external_id, player in incoming.items()
+            if external_id in found
+        ),
+    )
+    created = insert_linked_players(
+        connection,
+        moneypuck_id,
+        tuple(
+            player
+            for external_id, player in incoming.items()
+            if external_id not in found
+        ),
+    )
+    return found | created
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresMoneyPuckRepository:
-    transaction: TransactionFactory
+    transaction: ConnectionTransactionFactory
 
     def persist(self, snapshot: MoneyPuckSnapshot) -> MoneyPuckSummary:
+        for row in snapshot.rows:
+            require_extra_metrics(row)
         with (
             self.transaction() as connection,
-            open_database_cursor(connection) as cursor,
+            open_driver_cursor(connection) as cursor,
         ):
-            sources = load_source_ids(cursor)
+            sources = load_source_ids(connection)
             source_id, nhl_id = sources["moneypuck"], sources["nhl"]
             team_ids = ensure_teams(
-                cursor, (team for row in snapshot.rows for team in row.teams)
+                connection, (team for row in snapshot.rows for team in row.teams)
             )
             latest: dict[str, StatRow] = {}
             for row in snapshot.rows:
@@ -59,18 +130,9 @@ class PostgresMoneyPuckRepository:
                     or row.season >= latest[row.external_id].season
                 ):
                     latest[row.external_id] = row
-            for external_id, row in latest.items():
-                link_nhl_player(cursor, source_id, nhl_id, external_id, row.name)
-            player_ids = {
-                external_id: upsert_player(
-                    cursor,
-                    source_id,
-                    Player(
-                        external_id=external_id, name=row.name, position=row.position
-                    ),
-                )
-                for external_id, row in latest.items()
-            }
+            player_ids = resolve_moneypuck_players(
+                connection, cursor, source_id, nhl_id, latest
+            )
             counts: dict[PlayerKind, int] = {}
             created = updated = 0
             for kind in PlayerKind:
@@ -85,10 +147,15 @@ class PostgresMoneyPuckRepository:
                     for row in snapshot.rows
                     if row.kind == kind
                 )
-                by_grain = {tuple(value[:6]): value for value in incoming}
+                by_grain = {
+                    build_grain_key(value, advanced=True): value for value in incoming
+                }
                 values = tuple(by_grain.values())
                 new, changed = write_stats(
-                    cursor, select_stat_layout(kind, advanced=True), source_id, values
+                    connection,
+                    select_stat_layout(kind, advanced=True),
+                    source_id,
+                    values,
                 )
                 created += new
                 updated += changed

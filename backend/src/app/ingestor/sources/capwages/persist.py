@@ -4,10 +4,13 @@ from collections import defaultdict
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from app.db.database import open_database_cursor
+from app.db.database import open_database_cursor, open_driver_cursor
 from decimal import Decimal
 
-from app.db.database import open_database_transaction
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_transaction,
+)
 from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
@@ -47,6 +50,7 @@ from app.ingestor.pipeline.util import (
 from app.ingestor.sources.capwages.client import ActiveContractRepository
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json
+from sqlalchemy.engine import Connection
 
 
 type ActiveContractCounts = tuple[int, int]
@@ -170,6 +174,7 @@ def name_match_is_player(
 
 
 def resolve_active_player(
+    connection: Connection,
     cursor: PgCursor,
     item: ActivePlayer,
     capwages_id: int,
@@ -184,7 +189,7 @@ def resolve_active_player(
     if len(matches) == 1:
         player_id = matches[0]
         _link_external_id(
-            cursor,
+            connection,
             player_id,
             capwages_id,
             item.slug,
@@ -193,7 +198,7 @@ def resolve_active_player(
         )
         return player_id
     player_id = upsert_player(
-        cursor,
+        connection,
         capwages_id,
         Player(
             external_id=item.slug,
@@ -209,27 +214,29 @@ def resolve_active_player(
 
 
 def save_active_snapshot(
-    cursor: PgCursor, snapshot: ActiveContractSnapshot
+    connection: Connection, cursor: PgCursor, snapshot: ActiveContractSnapshot
 ) -> dict[str, int | str]:
     players = tuple(profile.player for profile in snapshot.profiles)
     contracts_by_slug = {
         profile.player.slug: profile.contracts for profile in snapshot.profiles
     }
-    sources = _source_ids(cursor)
+    sources = _source_ids(connection)
     capwages_id = sources["capwages"]
     contract_teams = [
         contract.signing_team
         for contracts in contracts_by_slug.values()
         for contract in contracts
     ]
-    team_ids = _ensure_teams(cursor, [item.team for item in players] + contract_teams)
+    team_ids = _ensure_teams(
+        connection, [item.team for item in players] + contract_teams
+    )
     contract_years = [
         season.season_start_year
         for contracts in contracts_by_slug.values()
         for contract in contracts
         for season in contract.seasons
     ]
-    _ensure_seasons(cursor, contract_years)
+    _ensure_seasons(connection, contract_years)
     cursor.execute(
         """SELECT p.id, lower(p.first_name), lower(p.last_name) FROM players p"""
     )
@@ -238,7 +245,9 @@ def save_active_snapshot(
         by_name[(first, last)].append(player_id)
     contract_count = season_count = contract_created_count = season_created_count = 0
     for item in players:
-        player_id = resolve_active_player(cursor, item, capwages_id, by_name)
+        player_id = resolve_active_player(
+            connection, cursor, item, capwages_id, by_name
+        )
         for index, contract in enumerate(contracts_by_slug[item.slug]):
             created, seasons_created = upsert_active_contract(
                 cursor,
@@ -278,10 +287,11 @@ def save_active_snapshot(
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresActiveContractRepository:
+    connection: Connection
     cursor: PgCursor
 
     def save_snapshot(self, snapshot: ActiveContractSnapshot) -> dict[str, int | str]:
-        return save_active_snapshot(self.cursor, snapshot)
+        return save_active_snapshot(self.connection, self.cursor, snapshot)
 
 
 @contextmanager
@@ -289,10 +299,10 @@ def open_active_repository(
     *, context: DiagnosticContext | None = None
 ) -> Generator[ActiveContractRepository]:
     with (
-        open_database_transaction(context=context) as connection,
-        open_database_cursor(connection) as cursor,
+        open_database_connection_transaction(context=context) as connection,
+        open_driver_cursor(connection) as cursor,
     ):
-        yield PostgresActiveContractRepository(cursor=cursor)
+        yield PostgresActiveContractRepository(connection=connection, cursor=cursor)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

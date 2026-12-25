@@ -17,6 +17,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="rewrite the golden API responses from the current code",
     )
+    parser.addoption(
+        "--record-nhl-golden",
+        action="store_true",
+        help="rewrite the golden NHL ingestion rows from the current code",
+    )
 
 
 def pytest_report_header() -> str:
