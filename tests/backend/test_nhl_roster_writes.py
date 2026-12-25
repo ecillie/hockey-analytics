@@ -147,3 +147,12 @@ def test_blank_feed_name_keeps_the_stored_name(code, settings, engine):
 
     player = read_player(engine, player_id)
     assert (player.first_name, player.last_name) == ("Kept", "Stored")
+
+
+@pytest.mark.parametrize("code", ["nhl", "moneypuck"])
+def test_rostered_player_is_left_active(code, settings, engine):
+    player_id = seed_player(engine, (code, "1"), first_name="Idle")
+
+    ingest_roster(settings, entry(1, "Idle", "Stored"))
+
+    assert read_player(engine, player_id).active is True

@@ -50,14 +50,12 @@ class PostgresNhlRosterRepository:
                     link_external_id(
                         connection, player_id, nhl_id, player.external_id, player.name
                     )
-                    player_id = upsert_player(connection, nhl_id, player)
-                    connection.execute(
-                        update(PlayerRecord)
-                        .where(PlayerRecord.id == player_id)
-                        .values(active=True, updated_at=func.current_timestamp())
-                    )
-                else:
-                    player_id = upsert_player(connection, nhl_id, player)
+                player_id = upsert_player(connection, nhl_id, player)
+                connection.execute(
+                    update(PlayerRecord)
+                    .where(PlayerRecord.id == player_id)
+                    .values(active=True, updated_at=func.current_timestamp())
+                )
                 connection.execute(
                     insert(PlayerTeamStint)
                     .values(
