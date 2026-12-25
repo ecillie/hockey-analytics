@@ -10,6 +10,7 @@ import psycopg2
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool, PoolProxiedConnection
 
@@ -117,6 +118,17 @@ def open_database_transaction(
 
 
 @contextmanager
+def raise_driver_errors() -> Generator[None]:
+    """Raise the DB-API exception that a SQLAlchemy DBAPIError wraps."""
+    try:
+        yield
+    except DBAPIError as failure:
+        if failure.orig is None:
+            raise
+        raise failure.orig from None
+
+
+@contextmanager
 def open_database_connection_transaction(
     settings: DatabaseSettings | None = None,
     *,
@@ -129,16 +141,18 @@ def open_database_connection_transaction(
     )
     primary: BaseException | None = None
     try:
-        connection = engine.connect()
+        with raise_driver_errors():
+            connection = engine.connect()
         try:
             driver = connection.connection
-            # Without an explicit begin, commit() skips the driver when a block
-            # runs raw SQL only.
-            connection.begin()
-            report_transaction_outcome(context, TransactionOutcome.STARTED)
-            yield connection
-            connection.commit()
-            report_transaction_outcome(context, TransactionOutcome.COMMITTED)
+            with raise_driver_errors():
+                # Without an explicit begin, commit() skips the driver when a
+                # block runs raw SQL only.
+                connection.begin()
+                report_transaction_outcome(context, TransactionOutcome.STARTED)
+                yield connection
+                connection.commit()
+                report_transaction_outcome(context, TransactionOutcome.COMMITTED)
         except BaseException as failure:
             primary = failure
             # After a failed commit, Connection.rollback() never reaches the driver.

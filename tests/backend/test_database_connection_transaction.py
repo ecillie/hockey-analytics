@@ -6,12 +6,14 @@ from dataclasses import dataclass
 from typing import Self
 from uuid import uuid4
 
+import psycopg2
 from psycopg2 import sql
 from psycopg2.extensions import connection as PgConnection
+from psycopg2.errors import lookup
 import pytest
-from sqlalchemy import text
+from sqlalchemy import column, insert, table, text
 from sqlalchemy.engine import Connection
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError
 
 from app.db import database
 from app.db.database import (
@@ -173,6 +175,73 @@ class TestConnectionTransactionOutcomes:
         assert all(any(stage in note for note in notes) for stage in secondary)
 
 
+def wrapped(orig: BaseException | None) -> DBAPIError:
+    error = DBAPIError("SELECT 1", {}, Exception("replaced"))
+    error.orig = orig
+    return error
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class WrappedCase:
+    stage: str | None
+    orig: BaseException | None
+    cleanup_stages: tuple[str, ...] = ()
+
+
+class TestConnectionTransactionDriverErrors:
+    @pytest.fixture(
+        params=[
+            pytest.param(
+                WrappedCase(stage=stage, orig=psycopg2.OperationalError("lost")),
+                id=f"{stage or 'block'}-unwrapped",
+            )
+            for stage in ("connect", "begin", None, "commit")
+        ]
+        + [
+            pytest.param(
+                WrappedCase(
+                    stage="commit",
+                    orig=psycopg2.OperationalError("lost"),
+                    cleanup_stages=("rollback", "close"),
+                ),
+                id="cleanup-notes",
+            ),
+            pytest.param(WrappedCase(stage="commit", orig=None), id="no-orig"),
+        ]
+    )
+    def case(self, request):
+        return request.param
+
+    @pytest.fixture
+    def failure(self, case):
+        return wrapped(case.orig)
+
+    @pytest.fixture
+    def observed(self, case, failure, monkeypatch):
+        failures: dict[str, BaseException] = {
+            stage: RuntimeError(f"{stage} failed") for stage in case.cleanup_stages
+        }
+        if case.stage is not None:
+            failures[case.stage] = failure
+        probe = EngineProbe(failures=failures)
+        monkeypatch.setattr(database, "create_engine", probe.create_resource)
+        try:
+            with open_database_connection_transaction():
+                if case.stage is None:
+                    raise failure
+        except BaseException as error:
+            return error
+        return None
+
+    def test_raises_driver_error(self, observed, failure, case):
+        assert observed is (failure if case.orig is None else case.orig)
+        notes = getattr(observed, "__notes__", [])
+        assert len(notes) == len(case.cleanup_stages)
+        assert all(
+            any(stage in note for note in notes) for stage in case.cleanup_stages
+        )
+
+
 def driver_connection(connection: Connection) -> PgConnection:
     driver = connection.connection.dbapi_connection
     assert isinstance(driver, PgConnection)
@@ -262,9 +331,20 @@ class TestConnectionTransactionDatabase:
         assert scenario.values() == []
 
     def test_rejected_commit_writes_nothing(self, scenario):
-        with pytest.raises(IntegrityError):
+        with pytest.raises(lookup("23505")) as raised:
             with open_database_connection_transaction(scenario.settings) as connection:
                 scenario.insert_core(connection, 4)
                 scenario.insert_core(connection, 4)
+        assert "[SQL:" not in str(raised.value)
         assert connection.closed
+        assert scenario.values() == []
+
+    def test_rejected_core_statement_raises_driver_error(self, scenario):
+        statement = insert(table(scenario.table, column("value")))
+        with pytest.raises(lookup("23505")) as raised:
+            with open_database_connection_transaction(scenario.settings) as connection:
+                connection.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+                connection.execute(statement, {"value": 5})
+                connection.execute(statement, {"value": 5})
+        assert "[SQL:" not in str(raised.value)
         assert scenario.values() == []
