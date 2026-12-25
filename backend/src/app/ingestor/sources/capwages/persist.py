@@ -50,6 +50,7 @@ from app.ingestor.pipeline.util import (
 from app.ingestor.sources.capwages.client import ActiveContractRepository
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json
+from sqlalchemy.engine import Connection
 
 
 type ActiveContractCounts = tuple[int, int]
@@ -212,27 +213,29 @@ def resolve_active_player(
 
 
 def save_active_snapshot(
-    cursor: PgCursor, snapshot: ActiveContractSnapshot
+    connection: Connection, cursor: PgCursor, snapshot: ActiveContractSnapshot
 ) -> dict[str, int | str]:
     players = tuple(profile.player for profile in snapshot.profiles)
     contracts_by_slug = {
         profile.player.slug: profile.contracts for profile in snapshot.profiles
     }
-    sources = _source_ids(cursor)
+    sources = _source_ids(connection)
     capwages_id = sources["capwages"]
     contract_teams = [
         contract.signing_team
         for contracts in contracts_by_slug.values()
         for contract in contracts
     ]
-    team_ids = _ensure_teams(cursor, [item.team for item in players] + contract_teams)
+    team_ids = _ensure_teams(
+        connection, [item.team for item in players] + contract_teams
+    )
     contract_years = [
         season.season_start_year
         for contracts in contracts_by_slug.values()
         for contract in contracts
         for season in contract.seasons
     ]
-    _ensure_seasons(cursor, contract_years)
+    _ensure_seasons(connection, contract_years)
     cursor.execute(
         """SELECT p.id, lower(p.first_name), lower(p.last_name) FROM players p"""
     )
@@ -281,10 +284,11 @@ def save_active_snapshot(
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresActiveContractRepository:
+    connection: Connection
     cursor: PgCursor
 
     def save_snapshot(self, snapshot: ActiveContractSnapshot) -> dict[str, int | str]:
-        return save_active_snapshot(self.cursor, snapshot)
+        return save_active_snapshot(self.connection, self.cursor, snapshot)
 
 
 @contextmanager
@@ -295,7 +299,7 @@ def open_active_repository(
         open_database_connection_transaction(context=context) as connection,
         open_driver_cursor(connection) as cursor,
     ):
-        yield PostgresActiveContractRepository(cursor=cursor)
+        yield PostgresActiveContractRepository(connection=connection, cursor=cursor)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

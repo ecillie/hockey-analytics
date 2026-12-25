@@ -75,6 +75,10 @@ class EngineProbe(ResourceProbe):
     def connection(self) -> Self:
         return self
 
+    def execute(self, statement: object) -> None:
+        assert self.cursor_resource is not None
+        self.cursor_resource.execute(statement)
+
 
 class TestTeamStintRangeBeforeResources:
     @pytest.fixture(

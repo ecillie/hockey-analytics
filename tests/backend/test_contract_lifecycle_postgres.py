@@ -6,8 +6,13 @@ from pathlib import Path
 import logging
 
 import pytest
+from sqlalchemy.engine import Connection
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.db.database import open_database_cursor
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_cursor,
+    open_driver_cursor,
+)
 from app.ingestor.sources.capspace import client as capspace_client
 from app.ingestor.sources.capwages.persist import (
     resolve_active_player,
@@ -272,8 +277,17 @@ class TestActivePlayerIdentity:
             yield scenario
 
     @pytest.fixture
-    def cursor(self, scenario):
-        with open_database_cursor(scenario.connection) as cursor:
+    def connection(self, scenario, disposable_database_url) -> Generator[Connection]:
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+        with open_database_connection_transaction(settings) as connection:
+            yield connection
+            connection.rollback()
+
+    @pytest.fixture
+    def cursor(self, connection):
+        with open_driver_cursor(connection) as cursor:
             yield cursor
 
     @pytest.fixture
@@ -373,10 +387,11 @@ class TestActivePlayerIdentity:
         ],
     )
     def test_namesake_born_on_another_date_does_not_duplicate_the_original(
-        self, cursor, capwages_id, original_and_namesake, runs
+        self, connection, cursor, capwages_id, original_and_namesake, runs
     ):
         for order in runs:
             save_active_snapshot(
+                connection,
                 cursor,
                 ActiveContractSnapshot(
                     profiles=tuple(original_and_namesake[index] for index in order),

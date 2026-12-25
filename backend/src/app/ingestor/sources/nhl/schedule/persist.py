@@ -32,7 +32,7 @@ class PostgresScheduleRepository:
             assert incoming is not None
             incoming_before = incoming[0]
             team_ids = ensure_teams(
-                cursor,
+                connection,
                 (
                     team
                     for game in snapshot.games

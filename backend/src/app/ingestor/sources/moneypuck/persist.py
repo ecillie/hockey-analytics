@@ -47,10 +47,10 @@ class PostgresMoneyPuckRepository:
             self.transaction() as connection,
             open_driver_cursor(connection) as cursor,
         ):
-            sources = load_source_ids(cursor)
+            sources = load_source_ids(connection)
             source_id, nhl_id = sources["moneypuck"], sources["nhl"]
             team_ids = ensure_teams(
-                cursor, (team for row in snapshot.rows for team in row.teams)
+                connection, (team for row in snapshot.rows for team in row.teams)
             )
             latest: dict[str, StatRow] = {}
             for row in snapshot.rows:

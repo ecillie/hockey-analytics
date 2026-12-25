@@ -26,11 +26,11 @@ class PostgresNhlRosterRepository:
             self.transaction() as connection,
             open_driver_cursor(connection) as cursor,
         ):
-            sources = load_source_ids(cursor)
+            sources = load_source_ids(connection)
             moneypuck_id, nhl_id = sources["moneypuck"], sources["nhl"]
-            ensure_seasons(cursor, (snapshot.season,))
+            ensure_seasons(connection, (snapshot.season,))
             team_ids = ensure_teams(
-                cursor,
+                connection,
                 (team.abbreviation for team in snapshot.teams),
                 {team.abbreviation: team for team in snapshot.teams},
             )

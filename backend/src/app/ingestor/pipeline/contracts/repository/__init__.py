@@ -46,6 +46,7 @@ from app.ingestor.pipeline.contracts.schemas.contracts import (
 from app.ingestor.pipeline.contracts.util import clean_text as _clean_text
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json, execute_values
+from sqlalchemy.engine import Connection
 
 DEFAULT_FIRST_SEASON = HistoricalContractOptions().first_season
 DEFAULT_LAST_SEASON = HistoricalContractOptions().last_season
@@ -783,6 +784,7 @@ class ContractRepository(Protocol):
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresContractRepository:
+    connection: Connection
     cursor: PgCursor
 
     def select_candidates(
@@ -834,7 +836,7 @@ class PostgresContractRepository:
             return summary
         if options.selection is CandidateSelection.CURRENT_ROSTER and not dry_run:
             ensure_seasons(
-                self.cursor, range(options.first_season, options.last_season + 1)
+                self.connection, range(options.first_season, options.last_season + 1)
             )
         context = load_persistence_context(
             self.cursor, options.first_season, options.last_season
@@ -872,7 +874,7 @@ def open_contract_repository(
         open_database_connection_transaction(context=context) as connection,
         open_driver_cursor(connection) as cursor,
     ):
-        yield PostgresContractRepository(cursor=cursor)
+        yield PostgresContractRepository(connection=connection, cursor=cursor)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

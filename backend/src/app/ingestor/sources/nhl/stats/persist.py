@@ -32,10 +32,10 @@ class PostgresNhlStatsRepository:
             self.transaction() as connection,
             open_driver_cursor(connection) as cursor,
         ):
-            sources = load_source_ids(cursor)
+            sources = load_source_ids(connection)
             nhl_id, moneypuck_id = sources["nhl"], sources["moneypuck"]
             team_ids = ensure_teams(
-                cursor, (team for row in snapshot.rows for team in row.teams)
+                connection, (team for row in snapshot.rows for team in row.teams)
             )
             first_profiles = {}
             for row in snapshot.rows:

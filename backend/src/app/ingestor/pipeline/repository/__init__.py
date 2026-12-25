@@ -7,8 +7,12 @@ from pathlib import Path
 
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json, execute_values
+from sqlalchemy import case, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
+from app.db.models.ingestion import DataSource, Season
+from app.db.models.teams import Team as TeamRecord
 from app.ingestor.pipeline.domain import (
     Player,
     StatLayout,
@@ -26,32 +30,39 @@ type ConnectionTransactionFactory = Callable[[], AbstractContextManager[Connecti
 type StatSqlValue = int | float | str | Json | None
 type StatSqlRow = tuple[StatSqlValue, ...]
 
+# psycopg2's execute_values page size, which these multi-row inserts keep.
+INSERT_PAGE_SIZE = 100
+
 
 def read_csv(path: Path) -> list[dict[str, object]]:
     with path.open(newline="", encoding="utf-8-sig") as handle:
         return parse_csv(handle.read(), source=str(path))
 
 
-def load_source_ids(cursor: PgCursor) -> dict[str, int]:
-    cursor.execute("SELECT code, id FROM data_sources")
-    return {code: source_id for code, source_id in cursor.fetchall()}
+def load_source_ids(connection: Connection) -> dict[str, int]:
+    rows = connection.execute(select(DataSource.code, DataSource.id))
+    return {code: source_id for code, source_id in rows}
 
 
-def load_team_ids(cursor: PgCursor) -> dict[str, int]:
-    cursor.execute("SELECT abbreviation, id FROM teams")
-    return {abbr: team_id for abbr, team_id in cursor.fetchall()}
+def load_team_ids(connection: Connection) -> dict[str, int]:
+    rows = connection.execute(select(TeamRecord.abbreviation, TeamRecord.id))
+    return {abbr: team_id for abbr, team_id in rows}
 
 
-def ensure_seasons(cursor: PgCursor, years: Iterable[int]) -> None:
+def ensure_seasons(connection: Connection, years: Iterable[int]) -> None:
     rows = [
-        (year, year + 1, f"{year}-{str(year + 1)[-2:]}") for year in sorted(set(years))
+        {
+            "start_year": year,
+            "end_year": year + 1,
+            "label": f"{year}-{str(year + 1)[-2:]}",
+        }
+        for year in sorted(set(years))
     ]
     if len(rows) > 0:
-        execute_values(
-            cursor,
-            """INSERT INTO seasons (start_year,end_year,label) VALUES %s
-               ON CONFLICT (start_year) DO NOTHING""",
+        connection.execute(
+            insert(Season).on_conflict_do_nothing(index_elements=[Season.start_year]),
             rows,
+            execution_options={"insertmanyvalues_page_size": INSERT_PAGE_SIZE},
         )
 
 
@@ -75,7 +86,7 @@ def link_external_id(
 
 
 def ensure_teams(
-    cursor: PgCursor,
+    connection: Connection,
     abbreviations: Iterable[object],
     details: Mapping[str, Team] | None = None,
 ) -> dict[str, int]:
@@ -90,19 +101,39 @@ def ensure_teams(
         team = details.get(abbreviation, Team(abbreviation=abbreviation))
         name = abbreviation if team.name is None or team.name == "" else team.name
         rows.append(
-            (abbreviation, name, team.city, team.nhl_team_id, team.nhl_franchise_id)
+            {
+                "abbreviation": abbreviation,
+                "name": name,
+                "city": team.city,
+                "nhl_team_id": team.nhl_team_id,
+                "nhl_franchise_id": team.nhl_franchise_id,
+            }
         )
     if len(rows) > 0:
-        execute_values(
-            cursor,
-            """INSERT INTO teams (abbreviation,name,city,nhl_team_id,nhl_franchise_id) VALUES %s
-            ON CONFLICT (abbreviation) DO UPDATE SET
-                name=CASE WHEN EXCLUDED.name=EXCLUDED.abbreviation THEN teams.name ELSE EXCLUDED.name END,
-                city=COALESCE(EXCLUDED.city,teams.city),nhl_team_id=COALESCE(EXCLUDED.nhl_team_id,teams.nhl_team_id),
-                nhl_franchise_id=COALESCE(EXCLUDED.nhl_franchise_id,teams.nhl_franchise_id),updated_at=CURRENT_TIMESTAMP""",
+        statement = insert(TeamRecord)
+        incoming = statement.excluded
+        connection.execute(
+            statement.on_conflict_do_update(
+                index_elements=[TeamRecord.abbreviation],
+                set_={
+                    "name": case(
+                        (incoming.name == incoming.abbreviation, TeamRecord.name),
+                        else_=incoming.name,
+                    ),
+                    "city": func.coalesce(incoming.city, TeamRecord.city),
+                    "nhl_team_id": func.coalesce(
+                        incoming.nhl_team_id, TeamRecord.nhl_team_id
+                    ),
+                    "nhl_franchise_id": func.coalesce(
+                        incoming.nhl_franchise_id, TeamRecord.nhl_franchise_id
+                    ),
+                    "updated_at": func.current_timestamp(),
+                },
+            ),
             rows,
+            execution_options={"insertmanyvalues_page_size": INSERT_PAGE_SIZE},
         )
-    return load_team_ids(cursor)
+    return load_team_ids(connection)
 
 
 def upsert_player(cursor: PgCursor, source_id: int, player: Player) -> int:
