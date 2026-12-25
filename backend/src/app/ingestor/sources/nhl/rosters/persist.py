@@ -1,7 +1,14 @@
 """Atomic NHL roster persistence."""
 
 from dataclasses import dataclass
-from app.db.database import open_driver_cursor
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+
+from app.db.models.players import (
+    Player as PlayerRecord,
+    PlayerExternalId,
+    PlayerTeamStint,
+)
 from app.ingestor.pipeline.domain import RosterSummary
 from app.ingestor.pipeline.repository import (
     ConnectionTransactionFactory,
@@ -22,10 +29,7 @@ class PostgresNhlRosterRepository:
     transaction: ConnectionTransactionFactory
 
     def persist(self, snapshot: NhlRosterSnapshot) -> RosterSummary:
-        with (
-            self.transaction() as connection,
-            open_driver_cursor(connection) as cursor,
-        ):
+        with self.transaction() as connection:
             sources = load_source_ids(connection)
             moneypuck_id, nhl_id = sources["moneypuck"], sources["nhl"]
             ensure_seasons(connection, (snapshot.season,))
@@ -36,34 +40,42 @@ class PostgresNhlRosterRepository:
             )
             for row in snapshot.players:
                 player = row.player
-                cursor.execute(
-                    "SELECT player_id FROM player_external_ids WHERE source_id=%s AND external_id=%s",
-                    (moneypuck_id, player.external_id),
-                )
-                found = cursor.fetchone()
-                if found is not None:
-                    player_id = found[0]
+                player_id = connection.execute(
+                    select(PlayerExternalId.player_id).where(
+                        PlayerExternalId.source_id == moneypuck_id,
+                        PlayerExternalId.external_id == player.external_id,
+                    )
+                ).scalar_one_or_none()
+                if player_id is not None:
                     link_external_id(
                         connection, player_id, nhl_id, player.external_id, player.name
                     )
-                    cursor.execute(
-                        """UPDATE players SET first_name=%s,last_name=%s,birth_date=%s,primary_position=%s,
-                        shoots_catches=%s,nationality=%s,active=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=%s""",
-                        (
-                            *split_name(player.name),
-                            player.birth_date,
-                            player.position,
-                            player.shoots_catches,
-                            row.birth_country,
-                            player_id,
-                        ),
+                    first_name, last_name = split_name(player.name)
+                    connection.execute(
+                        update(PlayerRecord)
+                        .where(PlayerRecord.id == player_id)
+                        .values(
+                            first_name=first_name,
+                            last_name=last_name,
+                            birth_date=player.birth_date,
+                            primary_position=player.position,
+                            shoots_catches=player.shoots_catches,
+                            nationality=row.birth_country,
+                            active=True,
+                            updated_at=func.current_timestamp(),
+                        )
                     )
-                if found is None:
+                else:
                     player_id = upsert_player(connection, nhl_id, player)
-                cursor.execute(
-                    """INSERT INTO player_team_stints (player_id,season_start_year,team_id,roster_status)
-                    VALUES (%s,%s,%s,'ACTIVE') ON CONFLICT DO NOTHING""",
-                    (player_id, snapshot.season, team_ids[row.team]),
+                connection.execute(
+                    insert(PlayerTeamStint)
+                    .values(
+                        player_id=player_id,
+                        season_start_year=snapshot.season,
+                        team_id=team_ids[row.team],
+                        roster_status="ACTIVE",
+                    )
+                    .on_conflict_do_nothing()
                 )
         return RosterSummary(
             teams=len(snapshot.teams), active_players=len(snapshot.players)

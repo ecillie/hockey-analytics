@@ -77,7 +77,12 @@ class EngineProbe(ResourceProbe):
 
     def execute(self, statement: object) -> None:
         assert self.cursor_resource is not None
-        self.cursor_resource.execute(statement)
+        if "cursor" in self.events:
+            self.cursor_resource.execute(statement)
+            return
+        # With no borrowed cursor, the Connection owns one for the statement.
+        with database.open_database_cursor(self) as cursor:
+            cursor.execute(statement)
 
 
 class TestTeamStintRangeBeforeResources:
