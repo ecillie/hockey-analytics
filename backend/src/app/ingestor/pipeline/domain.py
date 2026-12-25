@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum, auto
 
+from pydantic import BaseModel, ConfigDict
+
 
 class PlayerKind(StrEnum):
     SKATER = auto()
@@ -24,8 +26,9 @@ class StatLayout:
     advanced: bool
 
 
-@dataclass(slots=True, kw_only=True, frozen=True)
-class StatRow:
+class StatRow(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
     kind: PlayerKind
     external_id: str
     season: int
@@ -40,8 +43,9 @@ class StatRow:
     shoots_catches: str | None = None
 
 
-@dataclass(slots=True, kw_only=True, frozen=True)
-class Team:
+class Team(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
     abbreviation: str
     name: str | None = None
     city: str | None = None
@@ -60,15 +64,16 @@ class Player:
     source_slug: str | None = None
 
 
-@dataclass(slots=True, kw_only=True, frozen=True)
-class RosterPlayer:
+class RosterPlayer(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
     team: str
     player: Player
-    birth_country: str | None
 
 
-@dataclass(slots=True, kw_only=True, frozen=True)
-class Game:
+class Game(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
     external_id: int
     game_date: date
     away_team: str

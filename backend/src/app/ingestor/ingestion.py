@@ -22,8 +22,8 @@ from app.ingestor.pipeline.errors import (
     PlayerKindViolation,
 )
 from app.db.database import (
-    DatabaseTransactionFactory,
-    open_database_transaction,
+    DatabaseConnectionTransactionFactory,
+    open_database_connection_transaction,
     init_db,
 )
 from app.db.database import open_database_cursor as open_database_cursor
@@ -262,8 +262,8 @@ def ingest_moneypuck(
     )
     repository = (
         PostgresMoneyPuckRepository(
-            transaction=DatabaseTransactionFactory(
-                transaction=open_database_transaction, context=context
+            transaction=DatabaseConnectionTransactionFactory(
+                transaction=open_database_connection_transaction, context=context
             )
         )
         if repository is None
@@ -291,8 +291,8 @@ def ingest_nhl_rosters(
 ) -> dict[str, int | str]:
     repository = (
         PostgresNhlRosterRepository(
-            transaction=DatabaseTransactionFactory(
-                transaction=open_database_transaction, context=context
+            transaction=DatabaseConnectionTransactionFactory(
+                transaction=open_database_connection_transaction, context=context
             )
         )
         if repository is None
@@ -342,8 +342,8 @@ def ingest_nhl_stats(
     )
     repository = (
         PostgresNhlStatsRepository(
-            transaction=DatabaseTransactionFactory(
-                transaction=open_database_transaction, context=context
+            transaction=DatabaseConnectionTransactionFactory(
+                transaction=open_database_connection_transaction, context=context
             )
         )
         if repository is None
@@ -388,8 +388,8 @@ def ingest_schedule(
 ) -> dict[str, int | str]:
     repository = (
         PostgresScheduleRepository(
-            transaction=DatabaseTransactionFactory(
-                transaction=open_database_transaction, context=context
+            transaction=DatabaseConnectionTransactionFactory(
+                transaction=open_database_connection_transaction, context=context
             )
         )
         if repository is None

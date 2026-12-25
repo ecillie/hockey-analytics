@@ -5,14 +5,21 @@ from contextlib import AbstractContextManager
 import json
 from pathlib import Path
 
-from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
-from psycopg2.extras import Json, execute_values
+from sqlalchemy import bindparam, case, func, select, update
+from sqlalchemy.dialects.postgresql import Insert, insert
+from sqlalchemy.engine import Connection
 
+from app.db.models.base import Base
+from app.db.models.ingestion import DataSource, Season
+from app.db.models.players import Player as PlayerRecord, PlayerExternalId
+from app.db.models.teams import Team as TeamRecord
+from app.ingestor.pipeline.errors import PayloadViolation
 from app.ingestor.pipeline.domain import (
     Player,
     StatLayout,
     StatRow,
     Team,
+    select_stat_layout,
 )
 from app.ingestor.pipeline.util import (
     split_name,
@@ -21,9 +28,14 @@ from app.ingestor.pipeline.util import (
 )
 
 
-type TransactionFactory = Callable[[], AbstractContextManager[PgConnection]]
-type StatSqlValue = int | float | str | Json | None
-type StatSqlRow = tuple[StatSqlValue, ...]
+type ConnectionTransactionFactory = Callable[[], AbstractContextManager[Connection]]
+type StatSqlValue = int | float | str | dict[str, object] | None
+type StatSqlRow = dict[str, StatSqlValue]
+
+# Rows per statement for season and team writes.
+INSERT_PAGE_SIZE = 100
+# Rows per statement for stat and stint writes.
+STAT_PAGE_SIZE = 1000
 
 
 def read_csv(path: Path) -> list[dict[str, object]]:
@@ -31,50 +43,70 @@ def read_csv(path: Path) -> list[dict[str, object]]:
         return parse_csv(handle.read(), source=str(path))
 
 
-def load_source_ids(cursor: PgCursor) -> dict[str, int]:
-    cursor.execute("SELECT code, id FROM data_sources")
-    return {code: source_id for code, source_id in cursor.fetchall()}
+def load_source_ids(connection: Connection) -> dict[str, int]:
+    rows = connection.execute(select(DataSource.code, DataSource.id))
+    return {code: source_id for code, source_id in rows}
 
 
-def load_team_ids(cursor: PgCursor) -> dict[str, int]:
-    cursor.execute("SELECT abbreviation, id FROM teams")
-    return {abbr: team_id for abbr, team_id in cursor.fetchall()}
+def load_team_ids(connection: Connection) -> dict[str, int]:
+    rows = connection.execute(select(TeamRecord.abbreviation, TeamRecord.id))
+    return {abbr: team_id for abbr, team_id in rows}
 
 
-def ensure_seasons(cursor: PgCursor, years: Iterable[int]) -> None:
+def ensure_seasons(connection: Connection, years: Iterable[int]) -> None:
     rows = [
-        (year, year + 1, f"{year}-{str(year + 1)[-2:]}") for year in sorted(set(years))
+        {
+            "start_year": year,
+            "end_year": year + 1,
+            "label": f"{year}-{str(year + 1)[-2:]}",
+        }
+        for year in sorted(set(years))
     ]
     if len(rows) > 0:
-        execute_values(
-            cursor,
-            """INSERT INTO seasons (start_year,end_year,label) VALUES %s
-               ON CONFLICT (start_year) DO NOTHING""",
+        connection.execute(
+            insert(Season).on_conflict_do_nothing(index_elements=[Season.start_year]),
             rows,
+            execution_options={"insertmanyvalues_page_size": INSERT_PAGE_SIZE},
         )
 
 
 def link_external_id(
-    cursor: PgCursor,
+    connection: Connection,
     player_id: int,
     source_id: int,
     external_id: str,
     name: str,
     slug: str | None = None,
 ) -> None:
-    cursor.execute(
-        """INSERT INTO player_external_ids
-               (player_id, source_id, external_id, source_slug, source_name)
-           VALUES (%s, %s, %s, %s, %s)
-           ON CONFLICT (source_id, external_id) DO UPDATE SET
-               source_slug = COALESCE(EXCLUDED.source_slug, player_external_ids.source_slug),
-               source_name = EXCLUDED.source_name, updated_at = CURRENT_TIMESTAMP""",
-        (player_id, source_id, external_id, slug, name),
+    connection.execute(
+        replace_link_on_conflict(
+            insert(PlayerExternalId).values(
+                player_id=player_id,
+                source_id=source_id,
+                external_id=external_id,
+                source_slug=slug,
+                source_name=name,
+            )
+        )
+    )
+
+
+def replace_link_on_conflict(statement: Insert) -> Insert:
+    incoming = statement.excluded
+    return statement.on_conflict_do_update(
+        index_elements=[PlayerExternalId.source_id, PlayerExternalId.external_id],
+        set_={
+            "source_slug": func.coalesce(
+                incoming.source_slug, PlayerExternalId.source_slug
+            ),
+            "source_name": incoming.source_name,
+            "updated_at": func.current_timestamp(),
+        },
     )
 
 
 def ensure_teams(
-    cursor: PgCursor,
+    connection: Connection,
     abbreviations: Iterable[object],
     details: Mapping[str, Team] | None = None,
 ) -> dict[str, int]:
@@ -89,141 +121,289 @@ def ensure_teams(
         team = details.get(abbreviation, Team(abbreviation=abbreviation))
         name = abbreviation if team.name is None or team.name == "" else team.name
         rows.append(
-            (abbreviation, name, team.city, team.nhl_team_id, team.nhl_franchise_id)
+            {
+                "abbreviation": abbreviation,
+                "name": name,
+                "city": team.city,
+                "nhl_team_id": team.nhl_team_id,
+                "nhl_franchise_id": team.nhl_franchise_id,
+            }
         )
     if len(rows) > 0:
-        execute_values(
-            cursor,
-            """INSERT INTO teams (abbreviation,name,city,nhl_team_id,nhl_franchise_id) VALUES %s
-            ON CONFLICT (abbreviation) DO UPDATE SET
-                name=CASE WHEN EXCLUDED.name=EXCLUDED.abbreviation THEN teams.name ELSE EXCLUDED.name END,
-                city=COALESCE(EXCLUDED.city,teams.city),nhl_team_id=COALESCE(EXCLUDED.nhl_team_id,teams.nhl_team_id),
-                nhl_franchise_id=COALESCE(EXCLUDED.nhl_franchise_id,teams.nhl_franchise_id),updated_at=CURRENT_TIMESTAMP""",
-            rows,
-        )
-    return load_team_ids(cursor)
-
-
-def upsert_player(cursor: PgCursor, source_id: int, player: Player) -> int:
-    cursor.execute(
-        "SELECT player_id FROM player_external_ids WHERE source_id=%s AND external_id=%s",
-        (source_id, player.external_id),
-    )
-    found = cursor.fetchone()
-    first_name, last_name = split_name(player.name)
-    if found is not None:
-        player_id = found[0]
-        cursor.execute(
-            """UPDATE players SET first_name=COALESCE(%s,first_name),last_name=COALESCE(%s,last_name),
-            birth_date=COALESCE(%s,birth_date),primary_position=COALESCE(%s,primary_position),
-            shoots_catches=COALESCE(%s,shoots_catches),nationality=COALESCE(%s,nationality),updated_at=CURRENT_TIMESTAMP WHERE id=%s""",
-            (
-                first_name if first_name != "" else None,
-                last_name if last_name != "" else None,
-                player.birth_date,
-                player.position,
-                player.shoots_catches,
-                player.nationality,
-                player_id,
+        statement = insert(TeamRecord)
+        incoming = statement.excluded
+        connection.execute(
+            statement.on_conflict_do_update(
+                index_elements=[TeamRecord.abbreviation],
+                set_={
+                    "name": case(
+                        (incoming.name == incoming.abbreviation, TeamRecord.name),
+                        else_=incoming.name,
+                    ),
+                    "city": func.coalesce(incoming.city, TeamRecord.city),
+                    "nhl_team_id": func.coalesce(
+                        incoming.nhl_team_id, TeamRecord.nhl_team_id
+                    ),
+                    "nhl_franchise_id": func.coalesce(
+                        incoming.nhl_franchise_id, TeamRecord.nhl_franchise_id
+                    ),
+                    "updated_at": func.current_timestamp(),
+                },
             ),
+            rows,
+            execution_options={"insertmanyvalues_page_size": INSERT_PAGE_SIZE},
         )
+    return load_team_ids(connection)
+
+
+def upsert_player(connection: Connection, source_id: int, player: Player) -> int:
+    player_id = connection.execute(
+        select(PlayerExternalId.player_id).where(
+            PlayerExternalId.source_id == source_id,
+            PlayerExternalId.external_id == player.external_id,
+        )
+    ).scalar_one_or_none()
+    if player_id is not None:
+        update_players(connection, ((player_id, player),))
         return player_id
-    cursor.execute(
-        """INSERT INTO players (first_name,last_name,birth_date,primary_position,shoots_catches,nationality)
-        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
-        (
-            first_name if first_name != "" else "Unknown",
-            last_name if last_name != "" else "Unknown",
-            player.birth_date,
-            player.position,
-            player.shoots_catches,
-            player.nationality,
-        ),
-    )
-    inserted = cursor.fetchone()
-    assert inserted is not None
-    player_id = inserted[0]
-    cursor.execute(
-        """INSERT INTO player_external_ids (player_id,source_id,external_id,source_slug,source_name)
-        VALUES (%s,%s,%s,%s,%s)""",
-        (player_id, source_id, player.external_id, player.source_slug, player.name),
+    first_name, last_name = split_known_name(player.name)
+    player_id = connection.execute(
+        insert(PlayerRecord)
+        .values(
+            first_name=first_name if first_name != "" else "Unknown",
+            last_name=last_name if last_name != "" else "Unknown",
+            birth_date=player.birth_date,
+            primary_position=player.position,
+            shoots_catches=player.shoots_catches,
+            nationality=player.nationality,
+        )
+        .returning(PlayerRecord.id)
+    ).scalar_one()
+    connection.execute(
+        insert(PlayerExternalId).values(
+            player_id=player_id,
+            source_id=source_id,
+            external_id=player.external_id,
+            source_slug=player.source_slug,
+            source_name=player.name,
+        )
     )
     return player_id
 
 
-def resolve_nhl_player(
-    cursor: PgCursor, nhl_id: int, moneypuck_id: int, row: StatRow
-) -> int:
-    cursor.execute(
-        "SELECT player_id FROM player_external_ids WHERE source_id IN (%s,%s) AND external_id=%s ORDER BY source_id=%s DESC LIMIT 1",
-        (nhl_id, moneypuck_id, row.external_id, nhl_id),
+def update_players(
+    connection: Connection, players: Iterable[tuple[int, Player]]
+) -> None:
+    """Update stored players in the given order, keeping values the feed lacks."""
+    rows = []
+    for player_id, player in players:
+        first_name, last_name = split_known_name(player.name)
+        rows.append(
+            {
+                "stored_id": player_id,
+                "new_first_name": first_name if first_name != "" else None,
+                "new_last_name": last_name if last_name != "" else None,
+                "new_birth_date": player.birth_date,
+                "new_position": player.position,
+                "new_shoots_catches": player.shoots_catches,
+                "new_nationality": player.nationality,
+            }
+        )
+    if len(rows) == 0:
+        return
+    connection.execute(
+        update(PlayerRecord)
+        .where(PlayerRecord.id == bindparam("stored_id"))
+        .values(
+            first_name=func.coalesce(
+                bindparam("new_first_name"), PlayerRecord.first_name
+            ),
+            last_name=func.coalesce(bindparam("new_last_name"), PlayerRecord.last_name),
+            birth_date=func.coalesce(
+                bindparam("new_birth_date"), PlayerRecord.birth_date
+            ),
+            primary_position=func.coalesce(
+                bindparam("new_position"), PlayerRecord.primary_position
+            ),
+            shoots_catches=func.coalesce(
+                bindparam("new_shoots_catches"), PlayerRecord.shoots_catches
+            ),
+            nationality=func.coalesce(
+                bindparam("new_nationality"), PlayerRecord.nationality
+            ),
+            updated_at=func.current_timestamp(),
+        ),
+        rows,
     )
-    found = cursor.fetchone()
-    player_id = (
-        found[0]
-        if found is not None
-        else upsert_player(
-            cursor,
-            nhl_id,
+
+
+def split_known_name(name: str) -> tuple[str, str]:
+    """Split a name, leaving both parts empty when the feed name is blank."""
+    # An insert fills "Unknown" into the empty parts itself; split_name's placeholder
+    # would overwrite a stored last name on update.
+    return split_name(name) if name.strip() != "" else ("", "")
+
+
+def resolve_nhl_players(
+    connection: Connection,
+    nhl_id: int,
+    moneypuck_id: int,
+    profiles: Mapping[str, StatRow],
+) -> dict[str, int]:
+    """Return the player id of each NHL external id, storing players and links.
+
+    Works on the whole batch: SQLAlchemy recompiles a PostgreSQL upsert on every
+    execution, so one statement per player is slow.
+    """
+    if len(profiles) == 0:
+        return {}
+    links = connection.execute(
+        select(PlayerExternalId.external_id, PlayerExternalId.player_id)
+        .where(
+            PlayerExternalId.source_id.in_((nhl_id, moneypuck_id)),
+            PlayerExternalId.external_id.in_(tuple(profiles)),
+        )
+        # The NHL link comes last, so it wins over the MoneyPuck one.
+        .order_by(PlayerExternalId.source_id == nhl_id)
+    )
+    found = {external_id: player_id for external_id, player_id in links}
+    missing = tuple(row for key, row in profiles.items() if key not in found)
+    created = insert_linked_players(
+        connection,
+        nhl_id,
+        tuple(
             Player(
                 external_id=row.external_id,
                 name=row.name,
                 position=row.position,
                 shoots_catches=row.shoots_catches,
-            ),
-        )
+            )
+            for row in missing
+        ),
     )
-    link_external_id(cursor, player_id, nhl_id, row.external_id, row.name)
-    return player_id
+    existing = [
+        {
+            "player_id": found[external_id],
+            "source_id": nhl_id,
+            "external_id": external_id,
+            "source_name": row.name,
+        }
+        for external_id, row in profiles.items()
+        if external_id in found
+    ]
+    if len(existing) > 0:
+        connection.execute(
+            replace_link_on_conflict(insert(PlayerExternalId)),
+            existing,
+            execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
+        )
+    return found | created
+
+
+def insert_linked_players(
+    connection: Connection, source_id: int, players: tuple[Player, ...]
+) -> dict[str, int]:
+    """Store players that have no link yet, and link each to the source."""
+    if len(players) == 0:
+        return {}
+    rows = []
+    for player in players:
+        first_name, last_name = split_known_name(player.name)
+        rows.append(
+            {
+                "first_name": first_name if first_name != "" else "Unknown",
+                "last_name": last_name if last_name != "" else "Unknown",
+                "birth_date": player.birth_date,
+                "primary_position": player.position,
+                "shoots_catches": player.shoots_catches,
+                "nationality": player.nationality,
+            }
+        )
+    player_ids = connection.execute(
+        insert(PlayerRecord).returning(PlayerRecord.id, sort_by_parameter_order=True),
+        rows,
+        execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
+    ).scalars()
+    created = {
+        player.external_id: player_id
+        for player, player_id in zip(players, player_ids, strict=True)
+    }
+    # No conflict clause: a link committed after the batch lookup fails the run.
+    connection.execute(
+        insert(PlayerExternalId),
+        [
+            {
+                "player_id": created[player.external_id],
+                "source_id": source_id,
+                "external_id": player.external_id,
+                "source_slug": player.source_slug,
+                "source_name": player.name,
+            }
+            for player in players
+        ],
+        execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
+    )
+    return created
 
 
 def write_stats(
-    cursor: PgCursor,
+    connection: Connection,
     layout: StatLayout,
     source_id: int,
     values: tuple[StatSqlRow, ...],
 ) -> tuple[int, int]:
-    dimensions = (
-        "player_id",
-        "season_start_year",
-        "team_id",
-        "stat_scope",
-        "situation" if layout.advanced else "game_type",
-        "source_id",
-    )
-    metrics = tuple(spec.column for spec in layout.metrics)
+    table = Base.metadata.tables[layout.table]
+    # The grain index is the only unique index, so it supplies the conflict target.
+    (grain,) = (index for index in table.indexes if index.unique)
     tail = (
         ("extra_metrics", "source_row_hash")
         if layout.advanced
         else ("source_row_hash",)
     )
-    columns = ",".join(dimensions + metrics + tail)
-    mutable = metrics + tail
-    updates = ",".join(f"{column}=EXCLUDED.{column}" for column in mutable)
-    grain = (
-        "player_id,season_start_year,(COALESCE(team_id,0)),stat_scope,game_type,"
-        + ("situation," if layout.advanced else "")
-        + "source_id"
+    mutable = tuple(spec.column for spec in layout.metrics) + tail
+    count = (
+        select(func.count()).select_from(table).where(table.c.source_id == source_id)
     )
-    cursor.execute(
-        f"SELECT count(*) FROM {layout.table} WHERE source_id=%s", (source_id,)
-    )
-    before = cursor.fetchone()
-    assert before is not None
+    before = connection.execute(count).scalar_one()
     if len(values) > 0:
-        execute_values(
-            cursor,
-            f"INSERT INTO {layout.table} ({columns}) VALUES %s ON CONFLICT ({grain}) DO UPDATE SET {updates},updated_at=CURRENT_TIMESTAMP",
-            values,
-            page_size=1000,
+        statement = insert(table)
+        updates = {column: statement.excluded[column] for column in mutable}
+        connection.execute(
+            statement.on_conflict_do_update(
+                index_elements=list(grain.expressions),
+                set_={**updates, "updated_at": func.current_timestamp()},
+            ),
+            list(values),
+            execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
         )
-    cursor.execute(
-        f"SELECT count(*) FROM {layout.table} WHERE source_id=%s", (source_id,)
-    )
-    after = cursor.fetchone()
-    assert after is not None
-    created = after[0] - before[0]
+    created = connection.execute(count).scalar_one() - before
     return created, len(values) - created
+
+
+def require_extra_metrics(row: StatRow) -> str:
+    """Return the metrics document every advanced stat row has to carry."""
+    if row.extra_metrics_json is None:
+        raise PayloadViolation(
+            source="MoneyPuck",
+            reason=(
+                f"advanced stat row for player {row.external_id} in season "
+                f"{row.season} has no extra_metrics_json"
+            ),
+        )
+    return row.extra_metrics_json
+
+
+def build_grain_key(values: StatSqlRow, *, advanced: bool) -> tuple[StatSqlValue, ...]:
+    """Identify the stored row a set of stat values writes to."""
+    columns = (
+        "player_id",
+        "season_start_year",
+        "team_id",
+        "stat_scope",
+        "situation" if advanced else "game_type",
+        "source_id",
+    )
+    return tuple(values[column] for column in columns)
 
 
 def build_stat_values(
@@ -235,20 +415,22 @@ def build_stat_values(
     advanced: bool,
 ) -> StatSqlRow:
     team_id = team_ids.get(row.teams[0]) if len(row.teams) == 1 else None
-    scope = "TEAM" if team_id is not None else "TOTAL"
-    dimension = row.situation if advanced else row.game_type
-    extra = (
-        (Json(json.loads(row.extra_metrics_json)), row.source_row_hash)
-        if advanced and row.extra_metrics_json is not None
-        else (row.source_row_hash,)
-    )
-    return (
-        player_id,
-        row.season,
-        team_id,
-        scope,
-        dimension,
-        source_id,
-        *row.metrics,
-        *extra,
-    )
+    layout = select_stat_layout(row.kind, advanced=advanced)
+    values: StatSqlRow = {
+        "player_id": player_id,
+        "season_start_year": row.season,
+        "team_id": team_id,
+        "stat_scope": "TEAM" if team_id is not None else "TOTAL",
+        "situation" if advanced else "game_type": (
+            row.situation if advanced else row.game_type
+        ),
+        "source_id": source_id,
+        **{
+            spec.column: metric
+            for spec, metric in zip(layout.metrics, row.metrics, strict=True)
+        },
+        "source_row_hash": row.source_row_hash,
+    }
+    if advanced:
+        values["extra_metrics"] = json.loads(require_extra_metrics(row))
+    return values
