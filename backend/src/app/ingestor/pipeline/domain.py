@@ -69,7 +69,6 @@ class RosterPlayer(BaseModel):
 
     team: str
     player: Player
-    birth_country: str | None
 
 
 class Game(BaseModel):

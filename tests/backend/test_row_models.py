@@ -42,7 +42,6 @@ class TestRowModelFields:
                     {
                         "team": "TOR",
                         "player": Player(external_id="7", name="Fixture Player"),
-                        "birth_country": None,
                     },
                 ),
                 id="roster-player",

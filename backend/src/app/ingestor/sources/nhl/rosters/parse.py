@@ -28,7 +28,6 @@ def parse_roster_players(roster: Roster, *, team: str) -> tuple[RosterPlayer, ..
     return tuple(
         RosterPlayer(
             team=team,
-            birth_country=row.birthCountry,
             player=Player(
                 external_id=str(row.id),
                 name=extract_roster_player_name(row.firstName, row.lastName),
