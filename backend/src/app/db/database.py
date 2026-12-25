@@ -125,7 +125,17 @@ def raise_driver_errors() -> Generator[None]:
     except DBAPIError as failure:
         if failure.orig is None:
             raise
+        carry_cleanup_annotations(failure, failure.orig)
         raise failure.orig from None
+
+
+def carry_cleanup_annotations(source: BaseException, target: BaseException) -> None:
+    """Move what cleanup recorded on a wrapper onto the error that replaces it."""
+    for note in getattr(source, "__notes__", ()):
+        target.add_note(note)
+    for name, value in source.__dict__.items():
+        if name.startswith("tradevalue_"):
+            target.__dict__.setdefault(name, value)
 
 
 def keep_connection_on_cancellation(context: ExceptionContext) -> None:

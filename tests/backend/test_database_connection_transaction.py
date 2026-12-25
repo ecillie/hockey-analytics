@@ -21,6 +21,7 @@ from app.db.database import (
     open_database_cursor,
     open_database_transaction,
 )
+from app.util.cleanup import retain_cleanup_failure
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.util.observability.domain import DiagnosticContext, TransactionOutcome
 from app.util.observability.util import is_expected_cancellation
@@ -246,6 +247,36 @@ class TestConnectionTransactionDriverErrors:
         assert all(
             any(stage in note for note in notes) for stage in case.cleanup_stages
         )
+
+
+class TestConnectionTransactionWrapperAnnotations:
+    @pytest.fixture
+    def cleanup(self):
+        return OSError("cursor close failed")
+
+    @pytest.fixture
+    def failure(self, cleanup):
+        failure = wrapped(psycopg2.OperationalError("lost"))
+        retain_cleanup_failure(failure, cleanup)
+        return failure
+
+    @pytest.fixture
+    def observed(self, failure, monkeypatch):
+        probe = EngineProbe(failures={})
+        monkeypatch.setattr(database, "create_engine", probe.create_resource)
+        monkeypatch.setattr(database, "event", probe)
+        try:
+            with open_database_connection_transaction():
+                raise failure
+        except BaseException as error:
+            return error
+        return None
+
+    def test_unwrapped_error_keeps_the_cleanup_record(self, observed, failure, cleanup):
+        assert observed is failure.orig
+        assert observed.__notes__ == failure.__notes__
+        assert observed.tradevalue_cleanup is cleanup
+        assert observed.tradevalue_cleanup_failed is True
 
 
 def driver_connection(connection: Connection) -> PgConnection:
