@@ -1,4 +1,4 @@
-"""MoneyPuckRow by itself rejects every value a MoneyPuck run rejects."""
+"""MoneyPuckRow by itself rejects every value a MoneyPuck run skips a row for."""
 
 import csv
 from dataclasses import dataclass
@@ -6,7 +6,7 @@ import io
 
 import pytest
 
-from app.ingestor.pipeline.errors import IngestionValidationError, PayloadViolation
+from app.ingestor.pipeline.errors import PayloadViolation
 from app.ingestor.pipeline.schemas import MoneyPuckRow, validate_payload
 from app.ingestor.pipeline.tests.fakes import MemorySourceClient
 from app.ingestor.sources.moneypuck.client import MoneyPuckService
@@ -32,7 +32,7 @@ VALID_ROW = {
     "position": "C",
 }
 
-# Raw CSV values a run rejects. None is a row too short to reach the column.
+# Raw CSV values a run skips the row for. None is a row too short to reach the column.
 REJECTED = (
     *(
         pytest.param(field, value, id=f"{field}-{label}")
@@ -189,14 +189,19 @@ class TestWholeRun:
         return build
 
     @pytest.mark.parametrize(("field", "value"), REJECTED)
-    def test_a_rejected_value_fails_the_run(self, build_run, field, value):
+    def test_a_rejected_value_is_not_written_and_is_reported(
+        self, build_run, field, value
+    ):
         run = build_run(field, value)
-        # Either layer may refuse it: the row policy or the row model.
-        with pytest.raises(
-            IngestionValidationError, match=rf"(field |MoneyPuckRow: ){field}\b"
-        ):
-            run.service.ingest()
-        assert run.repository.snapshots == []
+        run.service.ingest()
+        snapshot = run.repository.snapshots[0]
+        # Only the two companion rows are written.
+        assert [row.external_id for row in snapshot.rows] == ["999", "999"]
+        (skip,) = [skip for report in snapshot.quality for skip in report.skipped]
+        assert (skip.source, skip.line) == ("MoneyPuck skater current", 2)
+        assert skip.reason.startswith(
+            f"source response does not match MoneyPuckRow: {field}: "
+        )
 
     @pytest.mark.parametrize(("field", "value", "parsed"), ACCEPTED)
     def test_an_accepted_value_is_written(self, build_run, field, value, parsed):

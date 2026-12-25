@@ -1,0 +1,242 @@
+"""A bad MoneyPuck row is skipped and reported, and the rest of the file is written."""
+
+from dataclasses import dataclass
+import logging
+
+import pytest
+
+from app.ingestor.pipeline.errors import (
+    ColumnViolation,
+    DuplicateRatioViolation,
+    PayloadViolation,
+    RowCountViolation,
+    SeasonCoverageViolation,
+)
+from app.ingestor.pipeline.tests.fakes import MemorySourceClient
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.ingestor.sources.moneypuck.client import MoneyPuckService
+from app.ingestor.sources.moneypuck.rules import MoneyPuckOptions
+from app.ingestor.sources.moneypuck.tests.fakes import MemoryMoneyPuckRepository
+from app.util.observability.domain import InvocationContext
+
+HEADER = "playerId,season,name,team,position,situation,games_played,icetime\n"
+GOALIES = HEADER + "90,2024,Goalie,BBB,G,all,8,1000\n"
+CURRENT_GOALIES = HEADER + "90,2025,Goalie,BBB,G,all,8,1000\n"
+
+
+def row(player_id: str, season: int = 2024, *, games: str = "10") -> str:
+    return f"{player_id},{season},Player,AAA,C,all,{games},1200\n"
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class Feed:
+    historical: str
+    current: str
+    expected_seasons: tuple[int, ...] = ()
+    minimum_rows: int = 0
+    maximum_duplicate_ratio: float = 1.0
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class Run:
+    service: MoneyPuckService
+    repository: MemoryMoneyPuckRepository
+
+
+@pytest.fixture
+def build_run(tmp_path):
+    def build(feed: Feed) -> Run:
+        skaters = tmp_path / "skaters.csv"
+        goalies = tmp_path / "goalies.csv"
+        skaters.write_text(feed.historical, encoding="utf-8", newline="")
+        goalies.write_text(GOALIES, encoding="utf-8", newline="")
+        options = MoneyPuckOptions(
+            skater_file=skaters,
+            goalie_file=goalies,
+            expected_seasons=feed.expected_seasons,
+            minimum_rows_per_kind=feed.minimum_rows,
+            maximum_duplicate_ratio=feed.maximum_duplicate_ratio,
+        )
+        client = MemorySourceClient(
+            csv_files={
+                options.skater_url: feed.current,
+                options.goalie_url: CURRENT_GOALIES,
+            }
+        )
+        repository = MemoryMoneyPuckRepository()
+        context = IngestionContext(
+            invocation=InvocationContext(
+                invocation_id="test", source="moneypuck", started_ns=0
+            ),
+            source="moneypuck",
+            stage="ingest_moneypuck",
+        )
+        return Run(
+            service=MoneyPuckService(
+                client=client,
+                repository=repository,
+                options=options,
+                context=context,
+            ),
+            repository=repository,
+        )
+
+    return build
+
+
+def written_skaters(run: Run) -> list[tuple[str, int, object]]:
+    return [
+        (stored.external_id, stored.season, stored.metrics[0])
+        for stored in run.repository.snapshots[0].rows
+        if stored.kind == "skater"
+    ]
+
+
+class TestBadRowsInBothFiles:
+    def test_the_other_rows_are_written_and_each_skip_is_logged(
+        self, build_run, caplog
+    ):
+        # A blank line and a quoted two-line value move the bad row down the file.
+        historical = (
+            HEADER
+            + row("1")
+            + "\n"
+            + '2,2024,"Two\nLines",AAA,C,all,10,1200\n'
+            + row("3", games="1.5")
+        )
+        current = HEADER + row("", 2025) + row("4", 2025)
+        run = build_run(Feed(historical=historical, current=current))
+
+        with caplog.at_level(logging.WARNING):
+            run.service.ingest()
+
+        assert written_skaters(run) == [
+            ("1", 2024, 10),
+            ("2", 2024, 10),
+            ("4", 2025, 10),
+        ]
+        warnings = [
+            (
+                record.__dict__["file"],
+                record.__dict__["line"],
+                record.__dict__["reason"],
+            )
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+        ]
+        assert [warning[:2] for warning in warnings] == [
+            ("MoneyPuck skater historical", 6),
+            ("MoneyPuck skater current", 2),
+        ]
+        assert "games_played: " in warnings[0][2]
+        assert "playerId: " in warnings[1][2]
+        assert "1.5" not in warnings[0][2]
+        report = run.repository.snapshots[0].quality[0]
+        assert (report.records_read, report.records_valid) == (5, 3)
+
+
+class TestBadLaterDuplicate:
+    def test_the_earlier_good_row_is_kept(self, build_run):
+        run = build_run(
+            Feed(
+                historical=HEADER + row("1", games="10"),
+                current=HEADER + row("1", games="-1"),
+            )
+        )
+        run.service.ingest()
+        assert written_skaters(run) == [("1", 2024, 10)]
+        assert run.repository.snapshots[0].quality[0].duplicate_records == 0
+
+
+class TestQualityChecksCountOnlyGoodRows:
+    @pytest.fixture(
+        params=[
+            pytest.param(
+                (
+                    Feed(
+                        historical=HEADER + row("1"),
+                        current=HEADER + row("2", games="x"),
+                        minimum_rows=2,
+                    ),
+                    RowCountViolation,
+                ),
+                id="minimum-rows",
+            ),
+            pytest.param(
+                (
+                    Feed(
+                        historical=HEADER + row("1"),
+                        current=HEADER + row("2", 2025, games="x"),
+                        expected_seasons=(2024, 2025),
+                    ),
+                    SeasonCoverageViolation,
+                ),
+                id="season-coverage",
+            ),
+            pytest.param(
+                (
+                    # One duplicate in two good rows; over all four it would pass.
+                    Feed(
+                        historical=HEADER + row("1") + row("1"),
+                        current=HEADER + row("2", games="x") + row("3", games="x"),
+                        maximum_duplicate_ratio=0.4,
+                    ),
+                    DuplicateRatioViolation,
+                ),
+                id="duplicate-ratio",
+            ),
+            pytest.param(
+                (
+                    Feed(
+                        historical=HEADER + row("1", games="x"),
+                        current=HEADER + row("2", games="x"),
+                        minimum_rows=1,
+                    ),
+                    RowCountViolation,
+                ),
+                id="every-row-bad",
+            ),
+        ]
+    )
+    def case(self, request, build_run):
+        feed, violation = request.param
+        return build_run(feed), violation
+
+    def test_the_run_fails(self, case):
+        run, violation = case
+        with pytest.raises(violation):
+            run.service.ingest()
+        assert run.repository.snapshots == []
+
+
+class TestWholeFileProblems:
+    @pytest.fixture(
+        params=[
+            pytest.param(
+                (Feed(historical="", current=""), PayloadViolation), id="empty"
+            ),
+            pytest.param(
+                (
+                    Feed(historical="playerId\n1\n", current=HEADER + row("2")),
+                    ColumnViolation,
+                ),
+                id="missing-columns-in-one-file",
+            ),
+            pytest.param(
+                (
+                    Feed(historical=HEADER + row("1"), current="name,name\na,b\n"),
+                    PayloadViolation,
+                ),
+                id="duplicate-columns",
+            ),
+        ]
+    )
+    def case(self, request, build_run):
+        feed, violation = request.param
+        return build_run(feed), violation
+
+    def test_the_run_fails_instead_of_skipping(self, case):
+        run, violation = case
+        with pytest.raises(violation):
+            run.service.ingest()
+        assert run.repository.snapshots == []

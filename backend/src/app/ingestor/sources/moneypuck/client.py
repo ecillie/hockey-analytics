@@ -1,6 +1,7 @@
 """Load and validate MoneyPuck snapshots before the repository is called."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol, runtime_checkable
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
@@ -23,12 +24,14 @@ from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
 from app.ingestor.pipeline.policy import (
+    CsvFile,
+    find_coverage_violation,
     find_quality_violation,
     RowPolicy,
-    validate_rows,
+    validate_model_rows,
     find_quality_options_violation,
 )
-from app.ingestor.pipeline.repository import read_csv
+from app.ingestor.pipeline.schemas import MoneyPuckRow
 from app.ingestor.pipeline.util import (
     parse_csv,
 )
@@ -37,6 +40,14 @@ from app.ingestor.pipeline.util import (
 @runtime_checkable
 class MoneyPuckRepository(Protocol):
     def persist(self, snapshot: MoneyPuckSnapshot) -> MoneyPuckSummary: ...
+
+
+def read_historical_file(path: Path, *, source: str) -> CsvFile:
+    with path.open(newline="", encoding="utf-8-sig") as handle:
+        text = handle.read()
+    return CsvFile(
+        source=source, text=text, rows=tuple(parse_csv(text, source=str(path)))
+    )
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -55,8 +66,14 @@ class MoneyPuckService:
         reports = []
         for kind in PlayerKind:
             source = f"MoneyPuck {kind}"
-            incoming = read_csv(self.options.historical_file(kind)) + parse_csv(
-                self.client.get_csv(self.options.current_url(kind)), source=source
+            historical = read_historical_file(
+                self.options.historical_file(kind), source=f"{source} historical"
+            )
+            current_text = self.client.get_csv(self.options.current_url(kind))
+            current = CsvFile(
+                source=f"{source} current",
+                text=current_text,
+                rows=tuple(parse_csv(current_text, source=source)),
             )
             policy = RowPolicy(
                 source=source,
@@ -71,19 +88,34 @@ class MoneyPuckService:
                 grain_fields=("playerId", "season", "team", "situation"),
                 expected_seasons=self.options.expected_seasons,
                 integer_fields=frozenset({"playerId", "season", "games_played"}),
-                numeric_fields=frozenset({"icetime"}),
             )
-            valid, report = validate_rows(incoming, policy)
+            valid, report = validate_model_rows(
+                (historical, current), policy, MoneyPuckRow
+            )
+            for skip in report.skipped:
+                report_ingestion_progress(
+                    self.context,
+                    event="ingestion.row_skipped",
+                    values={
+                        "file": skip.source,
+                        "line": skip.line,
+                        "reason": skip.reason,
+                        "player_kind": kind.value,
+                    },
+                    level=LogLevel.WARNING,
+                )
             report_ingestion_progress(
                 self.context,
                 event="ingestion.rows_read",
                 values={
-                    "fetched": len(incoming),
+                    "fetched": report.records_read,
                     "validated": len(valid),
                     "player_kind": kind.value,
                 },
                 level=LogLevel.DEBUG,
             )
+            if violation := find_coverage_violation(report.seasons, policy):
+                raise violation
             if violation := find_quality_violation(
                 report,
                 minimum_rows=self.options.minimum_rows_per_kind,

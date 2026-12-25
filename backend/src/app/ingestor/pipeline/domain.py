@@ -122,18 +122,25 @@ class ScheduleSummary:
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
+class RowSkip:
+    source: str
+    line: int
+    reason: str
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
 class DataQualityReport:
     source: str
     records_read: int
     records_valid: int
     duplicate_records: int
     seasons: tuple[int, ...]
+    skipped: tuple[RowSkip, ...] = ()
 
     @property
     def duplicate_ratio(self) -> float:
-        return (
-            self.duplicate_records / self.records_read if self.records_read > 0 else 0.0
-        )
+        good = self.records_read - len(self.skipped)
+        return self.duplicate_records / good if good > 0 else 0.0
 
 
 def serialize_summary(
