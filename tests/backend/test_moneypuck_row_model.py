@@ -171,6 +171,7 @@ class TestWholeRun:
                 expected_seasons=(),
                 minimum_rows_per_kind=0,
                 maximum_duplicate_ratio=0.0,
+                maximum_skipped_ratio=1.0,
             )
             client = MemorySourceClient(
                 csv_files={

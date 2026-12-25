@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -12,6 +13,7 @@ from app.ingestor.pipeline.errors import (
     PayloadViolation,
     RowCountViolation,
     SeasonCoverageViolation,
+    SkippedRatioViolation,
 )
 from app.ingestor.pipeline.tests.fakes import MemorySourceClient
 from app.ingestor.pipeline.tracking.domain import IngestionContext
@@ -24,6 +26,9 @@ from app.util.observability.formatting import SafeFormatter
 HEADER = "playerId,season,name,team,position,situation,games_played,icetime\n"
 GOALIES = HEADER + "90,2024,Goalie,BBB,G,all,8,1000\n"
 CURRENT_GOALIES = HEADER + "90,2025,Goalie,BBB,G,all,8,1000\n"
+DEFAULT_SKIPPED_RATIO = MoneyPuckOptions(
+    skater_file=Path(), goalie_file=Path()
+).maximum_skipped_ratio
 
 
 def row(player_id: str, season: int = 2024, *, games: str = "10") -> str:
@@ -37,6 +42,7 @@ class Feed:
     expected_seasons: tuple[int, ...] = ()
     minimum_rows: int = 0
     maximum_duplicate_ratio: float = 1.0
+    maximum_skipped_ratio: float = 1.0
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -58,6 +64,7 @@ def build_run(tmp_path):
             expected_seasons=feed.expected_seasons,
             minimum_rows_per_kind=feed.minimum_rows,
             maximum_duplicate_ratio=feed.maximum_duplicate_ratio,
+            maximum_skipped_ratio=feed.maximum_skipped_ratio,
         )
         client = MemorySourceClient(
             csv_files={
@@ -269,3 +276,75 @@ class TestWholeFileProblems:
         with pytest.raises(violation):
             run.service.ingest()
         assert run.repository.snapshots == []
+
+
+def rows(first_id: int, count: int, season: int = 2024, *, games: str = "10") -> str:
+    return "".join(
+        row(str(player_id), season, games=games)
+        for player_id in range(first_id, first_id + count)
+    )
+
+
+class TestSkippedShareOfOneFile:
+    def test_a_mostly_bad_current_file_fails_beside_a_good_historical_file(
+        self, build_run
+    ):
+        run = build_run(
+            Feed(
+                historical=HEADER + rows(1, 200),
+                current=HEADER + rows(201, 1, 2025) + rows(202, 50, 2025, games="x"),
+                minimum_rows=100,
+                maximum_skipped_ratio=DEFAULT_SKIPPED_RATIO,
+            )
+        )
+        with pytest.raises(SkippedRatioViolation) as failure:
+            run.service.ingest()
+        assert failure.value.source == "MoneyPuck skater current"
+        assert run.repository.snapshots == []
+
+    def test_exactly_one_percent_skipped_succeeds(self, build_run):
+        run = build_run(
+            Feed(
+                historical=HEADER + rows(1, 1),
+                current=HEADER + rows(2, 99, 2025) + rows(101, 1, 2025, games="x"),
+                maximum_skipped_ratio=DEFAULT_SKIPPED_RATIO,
+            )
+        )
+        run.service.ingest()
+        assert len(written_skaters(run)) == 100
+
+
+class TestSkipWarningLimit:
+    @pytest.fixture(
+        params=[
+            pytest.param((1.0, None), id="run-succeeds"),
+            pytest.param(
+                (DEFAULT_SKIPPED_RATIO, SkippedRatioViolation), id="run-fails"
+            ),
+        ]
+    )
+    def case(self, request, build_run):
+        ratio, violation = request.param
+        feed = Feed(
+            historical=HEADER + rows(1, 1),
+            current=HEADER + rows(2, 50, 2025, games="x"),
+            maximum_skipped_ratio=ratio,
+        )
+        return build_run(feed), violation
+
+    def test_twenty_rows_and_then_the_total_are_logged(self, case, caplog):
+        run, violation = case
+        with caplog.at_level(logging.WARNING):
+            if violation is None:
+                run.service.ingest()
+            else:
+                with pytest.raises(violation):
+                    run.service.ingest()
+
+        warnings = [
+            json.loads(SafeFormatter().format(record).removeprefix("event "))
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+        ]
+        assert [warning.get("line") for warning in warnings] == [*range(2, 22), None]
+        assert (warnings[-1]["file"], warnings[-1]["rows"]) == ("skater.current", 50)

@@ -173,14 +173,15 @@ class TestMoneyPuckBoundary:
         ]
     )
     def bad_row_stage(self, request, source_puck_options, source_puck_csv):
-        url = source_puck_options.skater_url
+        options = replace(source_puck_options, maximum_skipped_ratio=0.5)
+        url = options.skater_url
         source_puck_csv[url] = source_puck_csv[url].replace(*request.param)
         repository = MemoryMoneyPuckRepository()
         return RepositoryStage(
             service=MoneyPuckService(
                 client=MemorySourceClient(csv_files=source_puck_csv),
                 repository=repository,
-                options=source_puck_options,
+                options=options,
             ),
             repository=repository,
         )
@@ -681,14 +682,19 @@ class TestSessionLifetimeCleanup:
 class TestInvalidQualityOptions:
     @pytest.fixture(
         params=[
-            pytest.param(float("nan"), id="nan-ratio"),
-            pytest.param(float("inf"), id="infinite-ratio"),
-            pytest.param(-1.0, id="negative-ratio"),
-            pytest.param(1.5, id="ratio-above-one"),
+            pytest.param({"maximum_duplicate_ratio": float("nan")}, id="nan-ratio"),
+            pytest.param(
+                {"maximum_duplicate_ratio": float("inf")}, id="infinite-ratio"
+            ),
+            pytest.param({"maximum_duplicate_ratio": -1.0}, id="negative-ratio"),
+            pytest.param({"maximum_duplicate_ratio": 1.5}, id="ratio-above-one"),
+            pytest.param({"maximum_skipped_ratio": float("nan")}, id="nan-skipped"),
+            pytest.param({"maximum_skipped_ratio": -0.1}, id="negative-skipped"),
+            pytest.param({"maximum_skipped_ratio": 1.5}, id="skipped-above-one"),
         ]
     )
     def stage(self, request, source_puck_options, source_puck_csv):
-        options = replace(source_puck_options, maximum_duplicate_ratio=request.param)
+        options = replace(source_puck_options, **request.param)
         client = MemorySourceClient(csv_files=source_puck_csv)
         repository = MemoryMoneyPuckRepository()
         return ClientStage(
