@@ -7,6 +7,7 @@ from pathlib import Path
 
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 from psycopg2.extras import Json, execute_values
+from sqlalchemy.engine import Connection
 
 from app.ingestor.pipeline.domain import (
     Player,
@@ -22,6 +23,7 @@ from app.ingestor.pipeline.util import (
 
 
 type TransactionFactory = Callable[[], AbstractContextManager[PgConnection]]
+type ConnectionTransactionFactory = Callable[[], AbstractContextManager[Connection]]
 type StatSqlValue = int | float | str | Json | None
 type StatSqlRow = tuple[StatSqlValue, ...]
 

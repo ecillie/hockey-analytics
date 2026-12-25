@@ -1,10 +1,10 @@
 """Atomic NHL roster persistence."""
 
 from dataclasses import dataclass
-from app.db.database import open_database_cursor
+from app.db.database import open_driver_cursor
 from app.ingestor.pipeline.domain import RosterSummary
 from app.ingestor.pipeline.repository import (
-    TransactionFactory,
+    ConnectionTransactionFactory,
     load_source_ids,
     ensure_teams,
     ensure_seasons,
@@ -19,12 +19,12 @@ from app.ingestor.sources.nhl.rosters.rules import (
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresNhlRosterRepository:
-    transaction: TransactionFactory
+    transaction: ConnectionTransactionFactory
 
     def persist(self, snapshot: NhlRosterSnapshot) -> RosterSummary:
         with (
             self.transaction() as connection,
-            open_database_cursor(connection) as cursor,
+            open_driver_cursor(connection) as cursor,
         ):
             sources = load_source_ids(cursor)
             moneypuck_id, nhl_id = sources["moneypuck"], sources["nhl"]

@@ -3,7 +3,11 @@
 import pytest
 
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.db.database import open_database_cursor, open_database_transaction
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_cursor,
+    open_database_transaction,
+)
 from app.ingestor.pipeline.domain import (
     PlayerKind,
     select_stat_layout,
@@ -53,6 +57,17 @@ class TestCanonicalPersistence:
 
         return open_transaction
 
+    @pytest.fixture
+    def connection_transaction(self, disposable_database_url):
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+
+        def open_transaction(*, context=None):
+            return open_database_connection_transaction(settings, context=context)
+
+        return open_transaction
+
     @pytest.fixture(
         params=[
             pytest.param(PlayerKind.SKATER, id="skater"),
@@ -99,10 +114,10 @@ class TestCanonicalPersistence:
         )
 
     @pytest.fixture
-    def repositories(self, transaction):
+    def repositories(self, transaction, connection_transaction):
         return IdentityRepositories(
             moneypuck=PostgresMoneyPuckRepository(transaction=transaction),
-            nhl=PostgresNhlStatsRepository(transaction=transaction),
+            nhl=PostgresNhlStatsRepository(transaction=connection_transaction),
         )
 
     def test_aliases_share_one_player_and_one_stat_grain_across_repeat_ingestion(

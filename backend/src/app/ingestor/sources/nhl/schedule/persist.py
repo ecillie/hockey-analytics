@@ -1,13 +1,13 @@
 """Atomic, retain-missing schedule upserts."""
 
 from dataclasses import dataclass
-from app.db.database import open_database_cursor
+from app.db.database import open_driver_cursor
 from app.ingestor.pipeline.domain import (
     ScheduleSummary,
     WriteCounts,
 )
 from app.ingestor.pipeline.repository import (
-    TransactionFactory,
+    ConnectionTransactionFactory,
     ensure_teams,
 )
 from app.ingestor.sources.nhl.schedule.rules import (
@@ -17,12 +17,12 @@ from app.ingestor.sources.nhl.schedule.rules import (
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresScheduleRepository:
-    transaction: TransactionFactory
+    transaction: ConnectionTransactionFactory
 
     def persist(self, snapshot: ScheduleSnapshot) -> ScheduleSummary:
         with (
             self.transaction() as connection,
-            open_database_cursor(connection) as cursor,
+            open_driver_cursor(connection) as cursor,
         ):
             cursor.execute(
                 "SELECT count(*) FROM games WHERE nhl_game_id = ANY(%s)",

@@ -22,7 +22,9 @@ from app.ingestor.pipeline.errors import (
     PlayerKindViolation,
 )
 from app.db.database import (
+    DatabaseConnectionTransactionFactory,
     DatabaseTransactionFactory,
+    open_database_connection_transaction,
     open_database_transaction,
     init_db,
 )
@@ -291,8 +293,8 @@ def ingest_nhl_rosters(
 ) -> dict[str, int | str]:
     repository = (
         PostgresNhlRosterRepository(
-            transaction=DatabaseTransactionFactory(
-                transaction=open_database_transaction, context=context
+            transaction=DatabaseConnectionTransactionFactory(
+                transaction=open_database_connection_transaction, context=context
             )
         )
         if repository is None
@@ -342,8 +344,8 @@ def ingest_nhl_stats(
     )
     repository = (
         PostgresNhlStatsRepository(
-            transaction=DatabaseTransactionFactory(
-                transaction=open_database_transaction, context=context
+            transaction=DatabaseConnectionTransactionFactory(
+                transaction=open_database_connection_transaction, context=context
             )
         )
         if repository is None
@@ -388,8 +390,8 @@ def ingest_schedule(
 ) -> dict[str, int | str]:
     repository = (
         PostgresScheduleRepository(
-            transaction=DatabaseTransactionFactory(
-                transaction=open_database_transaction, context=context
+            transaction=DatabaseConnectionTransactionFactory(
+                transaction=open_database_connection_transaction, context=context
             )
         )
         if repository is None

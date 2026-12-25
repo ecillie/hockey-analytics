@@ -1,7 +1,7 @@
 """Atomic NHL identity and traditional-stat persistence."""
 
 from dataclasses import dataclass
-from app.db.database import open_database_cursor
+from app.db.database import open_driver_cursor
 from psycopg2.extras import execute_values
 
 from app.ingestor.pipeline.domain import (
@@ -14,7 +14,7 @@ from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsSnapshot,
 )
 from app.ingestor.pipeline.repository import (
-    TransactionFactory,
+    ConnectionTransactionFactory,
     load_source_ids,
     ensure_teams,
     resolve_nhl_player,
@@ -25,12 +25,12 @@ from app.ingestor.pipeline.repository import (
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresNhlStatsRepository:
-    transaction: TransactionFactory
+    transaction: ConnectionTransactionFactory
 
     def persist(self, snapshot: NhlStatsSnapshot) -> NhlStatsSummary:
         with (
             self.transaction() as connection,
-            open_database_cursor(connection) as cursor,
+            open_driver_cursor(connection) as cursor,
         ):
             sources = load_source_ids(cursor)
             nhl_id, moneypuck_id = sources["nhl"], sources["moneypuck"]

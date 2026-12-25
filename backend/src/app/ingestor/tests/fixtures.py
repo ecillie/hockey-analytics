@@ -8,7 +8,12 @@ from pathlib import Path
 from app.ingestor import ingestion
 from sqlalchemy import text
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.db.database import open_database_resources, open_database_transaction
+from sqlalchemy.engine import Connection
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_resources,
+    open_database_transaction,
+)
 
 
 @pytest.fixture()
@@ -36,7 +41,19 @@ def migrated_database(monkeypatch, tmp_path, disposable_database_url):
             with open_database_transaction(settings, context=context) as connection:
                 yield connection
 
+        @contextmanager
+        def test_connection_transaction(*, context=None) -> Generator[Connection]:
+            with open_database_connection_transaction(
+                settings, context=context
+            ) as connection:
+                yield connection
+
         monkeypatch.setattr(ingestion, "open_database_transaction", test_transaction)
+        monkeypatch.setattr(
+            ingestion,
+            "open_database_connection_transaction",
+            test_connection_transaction,
+        )
         for folder, name, fixture_name in (
             ("skater advanced", "skaters_2008_to_2024.csv", "moneypuck_skaters.csv"),
             ("goalie_advanced", "goalies_2008_to_2024.csv", "moneypuck_goalies.csv"),

@@ -4,7 +4,7 @@ from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from functools import partial
-from typing import Protocol, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 
 import psycopg2
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
@@ -154,6 +154,14 @@ def open_database_connection_transaction(
         complete_cleanup((engine.dispose,), primary)
 
 
+@contextmanager
+def open_driver_cursor(connection: Connection) -> Generator[PgCursor]:
+    """Borrow a psycopg2 cursor inside the Connection's transaction."""
+    # The pooled wrapper forwards cursor() to the connection connect_database built.
+    with open_database_cursor(cast(PgConnection, connection.connection)) as cursor:
+        yield cursor
+
+
 def rollback_transaction(
     connection: PgConnection | PoolProxiedConnection, primary: BaseException
 ) -> TransactionOutcome:
@@ -178,6 +186,22 @@ class DatabaseTransactionFactory:
     context: DiagnosticContext | None
 
     def __call__(self) -> AbstractContextManager[PgConnection]:
+        return self.transaction(context=self.context)
+
+
+@runtime_checkable
+class ContextualConnectionTransaction(Protocol):
+    def __call__(
+        self, *, context: DiagnosticContext | None = None
+    ) -> AbstractContextManager[Connection]: ...
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class DatabaseConnectionTransactionFactory:
+    transaction: ContextualConnectionTransaction
+    context: DiagnosticContext | None
+
+    def __call__(self) -> AbstractContextManager[Connection]:
         return self.transaction(context=self.context)
 
 

@@ -3,8 +3,10 @@
 import asyncio
 import json
 import logging
+from dataclasses import dataclass
 from datetime import date
 from itertools import product
+from typing import Self
 
 import pytest
 
@@ -56,6 +58,22 @@ from app.ingestor.sources.nhl.schedule.rules import (
 from app.ingestor.sources.nhl.schedule.persist import (
     PostgresScheduleRepository,
 )
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class EngineProbe(ResourceProbe):
+    """Also stands in for the engine, its Connection and the pooled connection."""
+
+    def connect(self) -> Self:
+        self.record_operation("connect")
+        return self
+
+    def begin(self) -> None:
+        self.record_operation("begin")
+
+    @property
+    def connection(self) -> Self:
+        return self
 
 
 class TestTeamStintRangeBeforeResources:
@@ -421,8 +439,9 @@ class TestAdapterCursorFailures:
             failures["cursor.close"] = cleanup
         events = []
         cursor = CursorProbe(row=(1,), failures=failures, events=events)
-        connection = ResourceProbe(failures={}, cursor_resource=cursor, events=events)
+        connection = EngineProbe(failures={}, cursor_resource=cursor, events=events)
         monkeypatch.setattr(database, "connect_database", connection.create_resource)
+        monkeypatch.setattr(database, "create_engine", connection.create_resource)
         return CursorFailureScenario(
             connection=connection,
             primary=primary,
@@ -449,15 +468,15 @@ class TestAdapterCursorFailures:
                 ).persist(MoneyPuckSnapshot(rows=(), quality=()))
             if operation == "nhl-stats":
                 PostgresNhlStatsRepository(
-                    transaction=database.open_database_transaction
+                    transaction=database.open_database_connection_transaction
                 ).persist(NhlStatsSnapshot(rows=()))
             if operation == "nhl-roster":
                 PostgresNhlRosterRepository(
-                    transaction=database.open_database_transaction
+                    transaction=database.open_database_connection_transaction
                 ).persist(NhlRosterSnapshot(season=2025, teams=(), players=()))
             if operation == "schedule":
                 PostgresScheduleRepository(
-                    transaction=database.open_database_transaction
+                    transaction=database.open_database_connection_transaction
                 ).persist(ScheduleSnapshot(season=2025, games=(), records_read=0))
             if operation == "contract-report":
                 contracts.load_coverage_report()
