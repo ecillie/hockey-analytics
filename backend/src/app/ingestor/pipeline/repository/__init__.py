@@ -158,7 +158,10 @@ def upsert_player(connection: Connection, source_id: int, player: Player) -> int
             PlayerExternalId.external_id == player.external_id,
         )
     ).scalar_one_or_none()
-    first_name, last_name = split_name(player.name)
+    # split_name gives a blank name the last name "Unknown", which is only for inserts.
+    first_name, last_name = (
+        split_name(player.name) if player.name.strip() != "" else ("", "")
+    )
     if player_id is not None:
         connection.execute(
             update(PlayerRecord)

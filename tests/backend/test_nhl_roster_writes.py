@@ -137,3 +137,13 @@ def test_nhl_link_wins_over_a_different_moneypuck_link(settings, engine):
     player = read_player(engine, nhl)
     assert (player.first_name, player.last_name) == ("New", "Name")
     assert read_player(engine, puck) == before
+
+
+@pytest.mark.parametrize("code", ["nhl", "moneypuck"])
+def test_blank_feed_name_keeps_the_stored_name(code, settings, engine):
+    player_id = seed_player(engine, (code, "1"), first_name="Kept")
+
+    ingest_roster(settings, entry(1, None, None))
+
+    player = read_player(engine, player_id)
+    assert (player.first_name, player.last_name) == ("Kept", "Stored")
