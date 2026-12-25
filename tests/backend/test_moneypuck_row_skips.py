@@ -94,6 +94,10 @@ def written_skaters(run: Run) -> list[tuple[str, int, object]]:
     ]
 
 
+def stray_quote_row(player_id: str, season: int = 2024) -> str:
+    return f'{player_id},{season},"Player,AAA,C,all,10,1200\n'
+
+
 class TestBadRowsInBothFiles:
     def test_the_other_rows_are_written_and_each_skip_is_logged(
         self, build_run, caplog
@@ -104,7 +108,7 @@ class TestBadRowsInBothFiles:
             + row("1")
             + "\n"
             + '2,2024,"Two\nLines",AAA,C,all,10,1200\n'
-            + row("3", games="1.5")
+            + row("3", games="987654.5")
         )
         current = HEADER + row("", 2025, games="-1") + row("4", 2025)
         run = build_run(Feed(historical=historical, current=current))
@@ -130,7 +134,7 @@ class TestBadRowsInBothFiles:
             ("skater.historical", 6, "games_played"),
             ("skater.current", 2, "playerId.games_played"),
         ]
-        assert "1.5" not in rendered[0]
+        assert all("987654.5" not in line for line in rendered)
         report = run.repository.snapshots[0].quality[0]
         assert (report.records_read, report.records_valid) == (5, 3)
         assert [skip.source for skip in report.skipped] == [
@@ -233,6 +237,26 @@ class TestWholeFileProblems:
                     PayloadViolation,
                 ),
                 id="duplicate-columns",
+            ),
+            pytest.param(
+                (
+                    Feed(
+                        historical=HEADER + stray_quote_row("1") + row("2"),
+                        current=HEADER + row("3", 2025),
+                    ),
+                    PayloadViolation,
+                ),
+                id="stray-quote-in-historical-file",
+            ),
+            pytest.param(
+                (
+                    Feed(
+                        historical=HEADER + row("1"),
+                        current=HEADER + stray_quote_row("2", 2025) + row("3", 2025),
+                    ),
+                    PayloadViolation,
+                ),
+                id="stray-quote-in-current-file",
             ),
         ]
     )

@@ -112,16 +112,22 @@ def hash_source_row(row: dict[str, object]) -> str:
 
 
 def parse_csv(text: str, *, source: str) -> list[dict[str, object]]:
-    reader = csv.DictReader(io.StringIO(text))
-    fieldnames = reader.fieldnames
-    if fieldnames is None:
-        fieldnames = []
-    duplicates = sorted({name for name in fieldnames if fieldnames.count(name) > 1})
-    if len(duplicates) > 0:
+    # Strict, so a stray quote cannot silently swallow the rows that follow it.
+    reader = csv.DictReader(io.StringIO(text), strict=True)
+    try:
+        fieldnames = reader.fieldnames
+        if fieldnames is None:
+            fieldnames = []
+        duplicates = sorted({name for name in fieldnames if fieldnames.count(name) > 1})
+        if len(duplicates) > 0:
+            raise PayloadViolation(
+                source=source, reason=f"duplicate CSV columns: {', '.join(duplicates)}"
+            )
+        rows = list(reader)
+    except csv.Error as error:
         raise PayloadViolation(
-            source=source, reason=f"duplicate CSV columns: {', '.join(duplicates)}"
-        )
-    rows = list(reader)
+            source=source, reason=f"malformed CSV: {error}"
+        ) from error
     if any(None in row for row in rows):
         raise PayloadViolation(
             source=source, reason="malformed CSV row has too many values"
