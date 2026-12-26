@@ -29,6 +29,7 @@ from app.ingestor.pipeline.domain import (
 from app.ingestor.pipeline.domain import select_stat_layout
 from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
+    build_report_source,
 )
 from app.ingestor.pipeline.repository import (
     ConnectionTransactionFactory,
@@ -181,10 +182,11 @@ def find_protected_players(
     snapshot has no good row under that id. None means a skipped row names no
     player, and then nothing of this kind may be removed.
     """
+    source = build_report_source(kind)
     skipped = {
         skip.player_id
         for report in snapshot.quality
-        if report.source == f"MoneyPuck {kind}"
+        if report.source == source
         for skip in report.skipped
     }
     if None in skipped:

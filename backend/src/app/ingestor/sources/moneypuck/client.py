@@ -24,6 +24,7 @@ from app.ingestor.sources.moneypuck.parse import normalize_row
 from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckOptions,
     MoneyPuckSnapshot,
+    build_report_source,
 )
 from app.ingestor.pipeline.policy import (
     CsvFile,
@@ -74,7 +75,7 @@ class MoneyPuckService:
         rows: list[StatRow] = []
         reports = []
         for kind in PlayerKind:
-            source = f"MoneyPuck {kind}"
+            source = build_report_source(kind)
             historical = read_historical_file(
                 self.options.historical_file(kind), source=f"{source} historical"
             )

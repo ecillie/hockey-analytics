@@ -17,6 +17,7 @@ from app.ingestor.pipeline.util import (
     normalize_position,
     hash_source_row,
 )
+from app.ingestor.sources.moneypuck.rules import build_report_source
 
 DOTTED_TEAM_CODES = {"L.A": "LAK", "N.J": "NJD", "S.J": "SJS", "T.B": "TBL"}
 
@@ -27,7 +28,7 @@ def normalize_row(
     value = validate_payload(
         raw,
         MoneyPuckRow,
-        source=f"MoneyPuck {kind}",
+        source=build_report_source(kind),
     )
     metrics = tuple(
         parse_number(raw.get(spec.source_field), spec.integer)

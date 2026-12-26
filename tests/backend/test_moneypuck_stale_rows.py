@@ -15,8 +15,14 @@ from app.ingestor.pipeline.domain import (
     StatRow,
     select_stat_layout,
 )
+from app.ingestor.pipeline.tests.fakes import MemorySourceClient
+from app.ingestor.sources.moneypuck.client import MoneyPuckService
 from app.ingestor.sources.moneypuck.persist import PostgresMoneyPuckRepository
-from app.ingestor.sources.moneypuck.rules import MoneyPuckSnapshot
+from app.ingestor.sources.moneypuck.rules import (
+    MoneyPuckOptions,
+    MoneyPuckSnapshot,
+    build_report_source,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -52,14 +58,14 @@ def stat(
 
 def skipped_report(kind: PlayerKind, player_id: str | None) -> DataQualityReport:
     skip = RowSkip(
-        source=f"MoneyPuck {kind} current",
+        source=f"{build_report_source(kind)} current",
         line=2,
         reason="bad",
         fields=("icetime",),
         player_id=player_id,
     )
     return DataQualityReport(
-        source=f"MoneyPuck {kind}",
+        source=build_report_source(kind),
         records_read=1,
         records_valid=0,
         duplicate_records=0,
@@ -417,6 +423,45 @@ class TestSkippedRows:
         )
 
         assert teams_stored(migrated_database, kind) == {("1", "BBB")}
+
+
+class TestSkippedRowInARun:
+    def test_the_players_stored_rows_are_kept(self, migrated_database, kind, tmp_path):
+        persist(stat("1", kind=kind, team="AAA"))
+        header = "playerId,season,name,team,position,situation,games_played,icetime\n"
+        files = {found: tmp_path / f"{found}.csv" for found in PlayerKind}
+        for found, path in files.items():
+            player = "1" if found == kind else "2"
+            path.write_text(f"{header}{player},2025,P,BBB,,all,10,1200\n")
+        options = MoneyPuckOptions(
+            skater_file=files[PlayerKind.SKATER],
+            goalie_file=files[PlayerKind.GOALIE],
+            expected_seasons=(),
+            minimum_rows_per_kind=0,
+            maximum_duplicate_ratio=1.0,
+            maximum_skipped_ratio=1.0,
+        )
+        current = {found: header for found in PlayerKind}
+        current[kind] += "1,2025,P,CCC,,all,unreadable,1200\n"
+        for found in PlayerKind:
+            if found != kind:
+                current[found] += "2,2025,P,BBB,,all,10,1200\n"
+        service = MoneyPuckService(
+            client=MemorySourceClient(
+                csv_files={
+                    options.current_url(found): current[found] for found in PlayerKind
+                }
+            ),
+            repository=PostgresMoneyPuckRepository(
+                transaction=ingestion.open_database_connection_transaction
+            ),
+            options=options,
+        )
+
+        summary = service.ingest()
+
+        assert teams_stored(migrated_database, kind) == {("1", "AAA"), ("1", "BBB")}
+        assert summary.stale_rows_removed == 0
 
 
 class TestNoKeys:

@@ -31,3 +31,8 @@ class MoneyPuckOptions:
 class MoneyPuckSnapshot:
     rows: tuple[StatRow, ...]
     quality: tuple[DataQualityReport, ...]
+
+
+def build_report_source(kind: PlayerKind) -> str:
+    """Return the label of one kind's quality report and of its skipped rows."""
+    return f"MoneyPuck {kind}"
