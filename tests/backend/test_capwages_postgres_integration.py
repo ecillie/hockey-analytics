@@ -930,6 +930,34 @@ class TestUpdateOverwritesEveryStoredValue:
         }
 
 
+# Contract term.
+
+
+class TestContractWithAGapInItsSeasons:
+    def test_term_counts_the_listed_seasons(self, database):
+        save(
+            snapshot(
+                (
+                    active_player("Ann Alpha", "ann-alpha"),
+                    contract(season(2009, 80000000), season(2011, 90000000)),
+                )
+            )
+        )
+
+        rows = read_table(
+            database,
+            "SELECT external_id,start_season,end_season,term_years FROM contracts",
+        )
+        assert rows == [
+            {
+                "external_id": "ann-alpha:2009:2011:0",
+                "start_season": 2009,
+                "end_season": 2011,
+                "term_years": 2,
+            }
+        ]
+
+
 # Which stored contract an incoming one updates.
 
 DECOY_SEASONS = tuple(
@@ -1663,6 +1691,8 @@ class TestSummaryCountsOnlyCapWagesRows:
             for player_id in (20001, 20002, 20003):
                 add_player(connection, player_id, "Player", str(player_id))
             add_link(connection, 20003, "three", source="capspace")
+            # A CapWages player with no CapWages contract still counts.
+            add_link(connection, 20003, "no-contract")
             for external_id, source in (("spaced", "capspace"), ("manual", None)):
                 contract_id = add_contract(
                     connection, 20003, external_id, source=source
@@ -1686,7 +1716,7 @@ class TestSummaryCountsOnlyCapWagesRows:
 
     def test_each_count_is_limited_to_the_source(self, capwages_rows):
         assert load_capwages_summary() == {
-            "players": 2,
+            "players": 3,
             "contracts": 4,
             "contract_seasons": 3,
             "cached": 1,
