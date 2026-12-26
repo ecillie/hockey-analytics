@@ -1541,6 +1541,7 @@ class TestOnlyPlayedRegularSeasonsAreWritten:
         with database.begin() as connection:
             add_player(connection, 8401, nhl_id="8400001")
             add_skater_season(connection, 8401, 2006)
+            add_skater_season(connection, 8401, 2007)
             add_goalie_season(connection, 8401, 2007)
             add_skater_season(connection, 8401, 2008)
             add_goalie_season(connection, 8401, 2009)
@@ -1550,6 +1551,7 @@ class TestOnlyPlayedRegularSeasonsAreWritten:
             add_goalie_season(connection, 8401, 2013, games=0)
             add_player(connection, 8402, nhl_id="8400002")
             add_skater_season(connection, 8402, 2017)
+            add_goalie_season(connection, 8402, 2017)
             add_goalie_season(connection, 8402, 2018)
         return FixtureSession(
             body=season_page("played", *range(2006, 2014))
