@@ -1,14 +1,31 @@
+from collections.abc import Generator, Mapping
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
+import json
 import pytest
 from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.pipeline.contracts.domain import (
+    Candidate,
+    ContractSeason,
+    HistoricalContractOptions,
+    ParsedContract,
+    ProfileSource,
+    build_parsed_profile,
+)
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
+from app.util.config import AppEnvironment, DatabaseSettings
 from app.ingestor.pipeline.contracts.errors import ProfileFailureRatioError
 from app.ingestor.pipeline.errors import MissingSourceSnapshotError
 from app.ingestor.pipeline.contracts import repository as persistence
 from sqlalchemy import text
 from app.ingestor.pipeline.contracts.tests.postgres import (
     FixtureSession,
+    HistoricalFixtureSession,
     ContractPreviewScenario,
     ContractConflictScenario,
+    open_contract_scenario,
     seed_player,
     count_contract_rows,
 )
@@ -347,3 +364,1007 @@ class TestCurrentContractsFailWhenTooManyProfilesFail:
             capspace_client.ingest_current_contracts(
                 scenario, season=2008, horizon_years=1, workers=1
             )
+
+
+# Row-level evidence: every column of every row the CapSpace paths write.
+
+SEEDED_AT = datetime(2000, 1, 1, tzinfo=UTC)
+NEW_ROW = {"created_at": "run", "updated_at": "run"}
+UPDATED_ROW = {"created_at": "seeded", "updated_at": "run"}
+
+RICH_PAGE = """<article class="contract" data-contract-id="rich-elc">
+<h3>Entry Level Contract</h3>
+<div>Total Value: $2,000,000.03 | Seasons: 4 | Signing Date: 2008-07-16 | Expiration Status: RFA | Signing Team: Anaheim Ducks | Season</div>
+<table>
+<tr><th>Season</th><th>Cap Hit</th><th>NHL Salary</th><th>Minors Salary</th><th>Signing Bonus</th><th>Perf. Bonuses</th><th>Clause</th><th>Team</th></tr>
+<tr><td>2008-2009</td><td>$900,000</td><td>$800,000</td><td>$70,000</td><td>$95,000</td><td>$250,000</td><td>NTC</td><td></td></tr>
+<tr><td>2009-2010</td><td>$910,000</td><td>--- Entry Level Slide ---</td><td>$71,000</td><td>$96,000</td><td></td><td></td><td></td></tr>
+<tr><td>2010-2011</td><td>$920,000</td><td>$825,000</td><td></td><td></td><td>$260,000</td><td>M-NTC</td><td>ANA</td></tr>
+<tr><td>2011-2012</td><td>$930,000</td><td>$830,000</td><td></td><td></td><td></td><td></td><td></td></tr>
+</table>
+</article>
+<article class="contract">
+<div>Total Value: - | Season</div>
+<table>
+<tr><th>Season</th><th>Cap Hit</th><th>NHL Salary</th><th>Minors Salary</th><th>Signing Bonus</th><th>Perf. Bonuses</th><th>Clause</th><th>Team</th></tr>
+<tr><td>2012-2013</td><td>$650,000</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</table>
+</article>
+"""
+
+
+def raw_season(season, cap_hit, salary, minors, signing, performance, clause, team):
+    return {
+        "season": season,
+        "caphit": cap_hit,
+        "nhlsalary": salary,
+        "minorssalary": minors,
+        "signingbonus": signing,
+        "perfbonuses": performance,
+        "clause": clause,
+        "team": team,
+    }
+
+
+RICH_ROWS = [
+    raw_season(
+        "2008-2009",
+        "$900,000",
+        "$800,000",
+        "$70,000",
+        "$95,000",
+        "$250,000",
+        "NTC",
+        "",
+    ),
+    raw_season(
+        "2009-2010",
+        "$910,000",
+        "--- Entry Level Slide ---",
+        "$71,000",
+        "$96,000",
+        "",
+        "",
+        "",
+    ),
+    raw_season("2010-2011", "$920,000", "$825,000", "", "", "$260,000", "M-NTC", "ANA"),
+    raw_season("2011-2012", "$930,000", "$830,000", "", "", "", "", ""),
+]
+MINIMAL_ROWS = [raw_season("2012-2013", "$650,000", "", "", "", "", "", "")]
+
+RICH_SOURCE_PAYLOAD = {
+    "text": "Entry Level Contract Total Value: $2,000,000.03 | Seasons: 4 | Signing Date: 2008-07-16 | Expiration Status: RFA | Signing Team: Anaheim Ducks | Season Season Cap Hit NHL Salary Minors Salary Signing Bonus Perf. Bonuses Clause Team 2008-2009 $900,000 $800,000 $70,000 $95,000 $250,000 NTC 2009-2010 $910,000 --- Entry Level Slide --- $71,000 $96,000 2010-2011 $920,000 $825,000 $260,000 M-NTC ANA 2011-2012 $930,000 $830,000",
+    "rows": RICH_ROWS,
+}
+MINIMAL_SOURCE_PAYLOAD = {
+    "text": "Total Value: - | Season Season Cap Hit NHL Salary Minors Salary Signing Bonus Perf. Bonuses Clause Team 2012-2013 $650,000",
+    "rows": MINIMAL_ROWS,
+}
+
+
+def parsed_season(
+    year,
+    cap_hit,
+    raw,
+    *,
+    base=None,
+    signing=None,
+    performance=None,
+    minors=None,
+    clause=None,
+    team=None,
+    slide=False,
+):
+    return {
+        "season_start_year": year,
+        "cap_hit_cents": cap_hit,
+        "base_salary_cents": base,
+        "signing_bonus_cents": signing,
+        "performance_bonus_cents": performance,
+        "minors_salary_cents": minors,
+        "clause": clause,
+        "owning_team": team,
+        "is_slide": slide,
+        "source_payload": raw,
+    }
+
+
+RICH_RECORD_PAYLOAD = {
+    "status": "succeeded",
+    "error": None,
+    "url": "https://cap-space.com/person/nhl:8467514",
+    "contracts": [
+        {
+            "contract_type": "Entry Level Contract",
+            "is_entry_level": True,
+            "total_value_cents": 200000003,
+            "term_years": 4,
+            "signed_on": "2008-07-16",
+            "signing_team": "Anaheim Ducks",
+            "expiry_status": "RFA",
+            "external_id": "rich-elc",
+            "source_payload": RICH_SOURCE_PAYLOAD,
+            "seasons": [
+                parsed_season(
+                    2008,
+                    90000000,
+                    RICH_ROWS[0],
+                    base=80000000,
+                    signing=9500000,
+                    performance=25000000,
+                    minors=7000000,
+                    clause="NTC",
+                ),
+                parsed_season(
+                    2009,
+                    91000000,
+                    RICH_ROWS[1],
+                    signing=9600000,
+                    minors=7100000,
+                    slide=True,
+                ),
+                parsed_season(
+                    2010,
+                    92000000,
+                    RICH_ROWS[2],
+                    base=82500000,
+                    performance=26000000,
+                    clause="M-NTC",
+                    team="ANA",
+                ),
+                parsed_season(2011, 93000000, RICH_ROWS[3], base=83000000),
+            ],
+        },
+        {
+            "contract_type": None,
+            "is_entry_level": False,
+            "total_value_cents": None,
+            "term_years": 1,
+            "signed_on": None,
+            "signing_team": None,
+            "expiry_status": None,
+            "external_id": None,
+            "source_payload": MINIMAL_SOURCE_PAYLOAD,
+            "seasons": [parsed_season(2012, 65000000, MINIMAL_ROWS[0])],
+        },
+    ],
+}
+RICH_RECORD_HASH = "3a5b94862668ef4cbad2f4b44884e30aceb23f41b307ca8e434c943955dbc28e"
+
+
+def status_record(source, external_key, payload_hash, payload):
+    return {
+        "ingestion_run_id": None,
+        "source": source,
+        "entity_type": f"{source}_player_profile",
+        "external_key": external_key,
+        "payload_hash": payload_hash,
+        "payload": payload,
+        "fetched_at": "run",
+    }
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class StoredRows:
+    """Contract tables keyed by their natural links instead of surrogate ids."""
+
+    contracts: dict[str, dict[str, object]]
+    seasons: dict[tuple[str, int], dict[str, object]]
+    records: dict[tuple[str, str], dict[str, object]]
+
+
+def read_clock(engine):
+    with engine.connect() as connection:
+        return connection.execute(text("SELECT clock_timestamp()")).scalar_one()
+
+
+def read_raw_rows(engine):
+    statements = (
+        "SELECT * FROM contracts ORDER BY id",
+        "SELECT * FROM contract_seasons ORDER BY id",
+        "SELECT * FROM source_records ORDER BY id",
+    )
+    with engine.connect() as connection:
+        return tuple(
+            [dict(row) for row in connection.execute(text(statement)).mappings()]
+            for statement in statements
+        )
+
+
+def label_timestamps(row, started, finished):
+    for column in ("created_at", "updated_at", "fetched_at"):
+        value = row.get(column)
+        if value == SEEDED_AT:
+            row[column] = "seeded"
+        elif value is not None and started <= value <= finished:
+            row[column] = "run"
+    return row
+
+
+def read_stored_rows(engine, started):
+    finished = read_clock(engine)
+    with engine.connect() as connection:
+        codes = dict(
+            connection.execute(text("SELECT id,code FROM data_sources")).tuples().all()
+        )
+    raw_contracts, raw_seasons, raw_records = read_raw_rows(engine)
+    contract_keys = {}
+    contracts = {}
+    for row in raw_contracts:
+        key = row["external_id"]
+        contract_keys[row.pop("id")] = key
+        row["source"] = codes[row.pop("source_id")]
+        contracts[key] = label_timestamps(row, started, finished)
+    seasons = {}
+    for row in raw_seasons:
+        row.pop("id")
+        key = (contract_keys[row.pop("contract_id")], row["season_start_year"])
+        seasons[key] = label_timestamps(row, started, finished)
+    records = {}
+    for row in raw_records:
+        row.pop("id")
+        row["source"] = codes[row.pop("source_id")]
+        key = (row["external_key"], row["payload_hash"])
+        records[key] = label_timestamps(row, started, finished)
+    assert len(contracts) == len(raw_contracts)
+    assert len(seasons) == len(raw_seasons)
+    assert len(records) == len(raw_records)
+    return StoredRows(contracts=contracts, seasons=seasons, records=records)
+
+
+@pytest.fixture
+def rich_player(database) -> Generator[int]:
+    """A player whose page covers every contract and season column.
+
+    2008 has one stint team, 2009 two, 2010 a stint team the page overrides,
+    and 2012 has no salary cap. 2011 is on the page but was not played.
+    """
+    seed_player(database, 8201)
+    with database.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO teams (id,abbreviation,name) VALUES (901,'ANA','Anaheim Ducks')"
+            )
+        )
+        connection.execute(
+            text(
+                """INSERT INTO skater_season_stats
+                       (player_id,season_start_year,team_id,stat_scope,
+                        game_type,source_id,games_played)
+                   SELECT 8201,year,NULL,'TOTAL',2,ds.id,50
+                     FROM data_sources ds CROSS JOIN (VALUES (2010),(2012)) y(year)
+                    WHERE ds.code='nhl'"""
+            )
+        )
+        connection.execute(
+            text(
+                """INSERT INTO player_team_stints (player_id,season_start_year,team_id)
+                   VALUES (8201,2008,900),(8201,2009,900),(8201,2009,901),
+                          (8201,2010,900)"""
+            )
+        )
+        salary_cap = connection.execute(
+            text("SELECT salary_cap_cents FROM seasons WHERE start_year=2012")
+        ).scalar_one()
+        connection.execute(
+            text("UPDATE seasons SET salary_cap_cents=NULL WHERE start_year=2012")
+        )
+    try:
+        yield 8201
+    finally:
+        with database.begin() as connection:
+            connection.execute(
+                text("UPDATE seasons SET salary_cap_cents=:cap WHERE start_year=2012"),
+                {"cap": salary_cap},
+            )
+
+
+def apply_page(body, *, force=False):
+    return capspace_client.run_contract_sync(
+        FixtureSession(body=body),
+        dry_run=False,
+        first_season=2008,
+        last_season=2012,
+        workers=1,
+        force=force,
+    )
+
+
+RICH_CONTRACT = {
+    "player_id": 8201,
+    "signing_team_id": 901,
+    "source": "capspace",
+    "external_id": "rich-elc",
+    "signed_on": date(2008, 7, 16),
+    "start_season": 2008,
+    "end_season": 2011,
+    "term_years": 4,
+    "contract_type": "Entry Level Contract",
+    "expiry_status": "RFA",
+    "total_value_cents": 200000003,
+    "average_value_cents": 50000000,
+    "is_entry_level": True,
+    "source_payload": RICH_SOURCE_PAYLOAD,
+}
+MINIMAL_CONTRACT = {
+    "player_id": 8201,
+    "signing_team_id": None,
+    "source": "capspace",
+    "external_id": "capspace:8467514:2012:2012:1",
+    "signed_on": None,
+    "start_season": 2012,
+    "end_season": 2012,
+    "term_years": 1,
+    "contract_type": None,
+    "expiry_status": None,
+    "total_value_cents": None,
+    "average_value_cents": None,
+    "is_entry_level": False,
+    "source_payload": MINIMAL_SOURCE_PAYLOAD,
+}
+RICH_SEASON_2008 = {
+    "season_start_year": 2008,
+    "owning_team_id": 900,
+    "base_salary_cents": 80000000,
+    "signing_bonus_cents": 9500000,
+    "performance_bonus_cents": 25000000,
+    "total_cash_cents": 89500000,
+    "cap_hit_cents": 90000000,
+    "cap_percentage": Decimal("0.01587302"),
+    "is_slide": False,
+    "clauses": {
+        "clause": "NTC",
+        "minors_salary_cents": 7000000,
+        "source": "capspace",
+    },
+}
+RICH_SEASON_2009 = {
+    "season_start_year": 2009,
+    "owning_team_id": None,
+    "base_salary_cents": None,
+    "signing_bonus_cents": 9600000,
+    "performance_bonus_cents": None,
+    "total_cash_cents": None,
+    "cap_hit_cents": 91000000,
+    "cap_percentage": Decimal("0.01602113"),
+    "is_slide": True,
+    "clauses": {"clause": None, "minors_salary_cents": 7100000, "source": "capspace"},
+}
+RICH_SEASON_2010 = {
+    "season_start_year": 2010,
+    "owning_team_id": 901,
+    "base_salary_cents": 82500000,
+    "signing_bonus_cents": None,
+    "performance_bonus_cents": 26000000,
+    "total_cash_cents": 82500000,
+    "cap_hit_cents": 92000000,
+    "cap_percentage": Decimal("0.01548822"),
+    "is_slide": False,
+    "clauses": {"clause": "M-NTC", "minors_salary_cents": None, "source": "capspace"},
+}
+MINIMAL_SEASON_2012 = {
+    "season_start_year": 2012,
+    "owning_team_id": None,
+    "base_salary_cents": None,
+    "signing_bonus_cents": None,
+    "performance_bonus_cents": None,
+    "total_cash_cents": None,
+    "cap_hit_cents": 65000000,
+    "cap_percentage": None,
+    "is_slide": False,
+    "clauses": {"clause": None, "minors_salary_cents": None, "source": "capspace"},
+}
+MINIMAL_ID = "capspace:8467514:2012:2012:1"
+
+
+@pytest.mark.integration
+class TestFreshApplyWritesEveryColumn:
+    def test_rows_match_the_page(self, rich_player, database):
+        started = read_clock(database)
+
+        apply_page(RICH_PAGE)
+
+        stored = read_stored_rows(database, started)
+        assert stored.contracts == {
+            "rich-elc": RICH_CONTRACT | NEW_ROW,
+            MINIMAL_ID: MINIMAL_CONTRACT | NEW_ROW,
+        }
+        assert stored.seasons == {
+            ("rich-elc", 2008): RICH_SEASON_2008 | NEW_ROW,
+            ("rich-elc", 2009): RICH_SEASON_2009 | NEW_ROW,
+            ("rich-elc", 2010): RICH_SEASON_2010 | NEW_ROW,
+            (MINIMAL_ID, 2012): MINIMAL_SEASON_2012 | NEW_ROW,
+        }
+        assert stored.records == {
+            ("8467514", RICH_RECORD_HASH): status_record(
+                "capspace", "8467514", RICH_RECORD_HASH, RICH_RECORD_PAYLOAD
+            )
+        }
+
+
+@pytest.mark.integration
+class TestForcedApplyFillsEveryEmptyColumn:
+    @pytest.fixture
+    def empty_rows(self, rich_player, database):
+        with database.begin() as connection:
+            contract_id = connection.execute(
+                text(
+                    """INSERT INTO contracts
+                           (player_id,source_id,external_id,start_season,end_season,
+                            term_years,created_at,updated_at)
+                       SELECT 8201,id,'rich-elc',2008,2011,4,:at,:at
+                         FROM data_sources WHERE code='capspace'
+                    RETURNING id"""
+                ),
+                {"at": SEEDED_AT},
+            ).scalar_one()
+            connection.execute(
+                text(
+                    """INSERT INTO contract_seasons
+                           (contract_id,season_start_year,cap_hit_cents,
+                            created_at,updated_at)
+                       VALUES (:c,2008,90000000,:at,:at),(:c,2009,91000000,:at,:at)"""
+                ),
+                {"c": contract_id, "at": SEEDED_AT},
+            )
+
+    def test_stored_nulls_take_the_page_values(self, empty_rows, database):
+        started = read_clock(database)
+
+        apply_page(RICH_PAGE, force=True)
+
+        stored = read_stored_rows(database, started)
+        # Today an existing contract keeps is_entry_level: the update skips it.
+        assert stored.contracts == {
+            "rich-elc": RICH_CONTRACT | UPDATED_ROW | {"is_entry_level": False},
+            MINIMAL_ID: MINIMAL_CONTRACT | NEW_ROW,
+        }
+        assert stored.seasons == {
+            ("rich-elc", 2008): RICH_SEASON_2008 | UPDATED_ROW,
+            ("rich-elc", 2009): RICH_SEASON_2009 | UPDATED_ROW,
+            ("rich-elc", 2010): RICH_SEASON_2010 | NEW_ROW,
+            (MINIMAL_ID, 2012): MINIMAL_SEASON_2012 | NEW_ROW,
+        }
+
+
+KEPT_CONTRACT = {
+    "player_id": 8201,
+    "signing_team_id": 901,
+    "source": "capwages",
+    "external_id": "trusted",
+    "signed_on": date(2007, 1, 2),
+    "start_season": 2008,
+    "end_season": 2011,
+    "term_years": 4,
+    "contract_type": "Trusted Type",
+    "expiry_status": "UFA",
+    "total_value_cents": 200000003,
+    "average_value_cents": 123,
+    "is_entry_level": False,
+    "source_payload": {"kept": True},
+}
+KEPT_MINIMAL_CONTRACT = {
+    "player_id": 8201,
+    "signing_team_id": 900,
+    "source": "capwages",
+    "external_id": "trusted-minimal",
+    "signed_on": date(2012, 3, 4),
+    "start_season": 2012,
+    "end_season": 2012,
+    "term_years": 1,
+    "contract_type": "Trusted Minimal",
+    "expiry_status": "UFA",
+    "total_value_cents": 777,
+    "average_value_cents": 111,
+    "is_entry_level": True,
+    "source_payload": {"kept": "minimal"},
+}
+
+
+def kept_season(year, cap_hit, *, slide):
+    return {
+        "season_start_year": year,
+        "owning_team_id": 901,
+        "base_salary_cents": 1,
+        "signing_bonus_cents": 2,
+        "performance_bonus_cents": 3,
+        "total_cash_cents": 4,
+        "cap_hit_cents": cap_hit,
+        "cap_percentage": Decimal("0.50000000"),
+        "is_slide": slide,
+        "clauses": {"kept": year},
+    }
+
+
+@pytest.mark.integration
+class TestForcedApplyKeepsEveryStoredValue:
+    @pytest.fixture
+    def trusted_rows(self, rich_player, database):
+        """Both contracts match by player and years, not by source identity."""
+        with database.begin() as connection:
+            for contract in (KEPT_CONTRACT, KEPT_MINIMAL_CONTRACT):
+                connection.execute(
+                    text(
+                        """INSERT INTO contracts
+                               (player_id,signing_team_id,source_id,external_id,
+                                signed_on,start_season,end_season,term_years,
+                                contract_type,expiry_status,total_value_cents,
+                                average_value_cents,is_entry_level,source_payload,
+                                created_at,updated_at)
+                           SELECT :player_id,:signing_team_id,id,:external_id,
+                                  :signed_on,:start_season,:end_season,:term_years,
+                                  :contract_type,:expiry_status,:total_value_cents,
+                                  :average_value_cents,:is_entry_level,
+                                  CAST(:payload AS jsonb),:at,:at
+                             FROM data_sources WHERE code=:source"""
+                    ),
+                    contract
+                    | {
+                        "payload": json.dumps(contract["source_payload"]),
+                        "at": SEEDED_AT,
+                    },
+                )
+            for external_id, season in (
+                ("trusted", kept_season(2008, 90000000, slide=True)),
+                ("trusted", kept_season(2009, 91000000, slide=False)),
+                ("trusted-minimal", kept_season(2012, 65000000, slide=False)),
+            ):
+                connection.execute(
+                    text(
+                        """INSERT INTO contract_seasons
+                               (contract_id,season_start_year,owning_team_id,
+                                base_salary_cents,signing_bonus_cents,
+                                performance_bonus_cents,total_cash_cents,
+                                cap_hit_cents,cap_percentage,is_slide,clauses,
+                                created_at,updated_at)
+                           SELECT id,:season_start_year,:owning_team_id,
+                                  :base_salary_cents,:signing_bonus_cents,
+                                  :performance_bonus_cents,:total_cash_cents,
+                                  :cap_hit_cents,:cap_percentage,:is_slide,
+                                  CAST(:stored_clauses AS jsonb),:at,:at
+                             FROM contracts WHERE external_id=:external_id"""
+                    ),
+                    season
+                    | {
+                        "stored_clauses": json.dumps(season["clauses"]),
+                        "external_id": external_id,
+                        "at": SEEDED_AT,
+                    },
+                )
+
+    def test_stored_values_survive_and_only_missing_rows_are_added(
+        self, trusted_rows, database
+    ):
+        started = read_clock(database)
+
+        apply_page(RICH_PAGE, force=True)
+
+        stored = read_stored_rows(database, started)
+        assert stored.contracts == {
+            "trusted": KEPT_CONTRACT | UPDATED_ROW,
+            "trusted-minimal": KEPT_MINIMAL_CONTRACT | UPDATED_ROW,
+        }
+        assert stored.seasons == {
+            ("trusted", 2008): kept_season(2008, 90000000, slide=True) | UPDATED_ROW,
+            ("trusted", 2009): kept_season(2009, 91000000, slide=True) | UPDATED_ROW,
+            ("trusted", 2010): RICH_SEASON_2010 | NEW_ROW,
+            ("trusted-minimal", 2012): kept_season(2012, 65000000, slide=False)
+            | UPDATED_ROW,
+        }
+
+
+def drop_update_times(rows):
+    return [
+        {column: value for column, value in row.items() if column != "updated_at"}
+        for row in rows
+    ]
+
+
+@pytest.mark.integration
+class TestRerunLeavesRowsUnchanged:
+    @pytest.fixture
+    def applied_rows(self, rich_player, database):
+        apply_page(RICH_PAGE)
+        return read_raw_rows(database)
+
+    def test_rerun_without_force_changes_nothing(self, applied_rows, database):
+        apply_page(RICH_PAGE)
+
+        assert read_raw_rows(database) == applied_rows
+
+    def test_forced_rerun_only_advances_update_times(self, applied_rows, database):
+        apply_page(RICH_PAGE, force=True)
+
+        contracts, seasons, records = read_raw_rows(database)
+        assert drop_update_times(contracts) == drop_update_times(applied_rows[0])
+        assert drop_update_times(seasons) == drop_update_times(applied_rows[1])
+        assert records == applied_rows[2]
+        assert all(
+            row["updated_at"] > before["updated_at"]
+            for row, before in zip(
+                contracts + seasons, applied_rows[0] + applied_rows[1], strict=True
+            )
+        )
+
+    def test_changed_page_adds_a_source_record_and_keeps_stored_values(
+        self, applied_rows, database
+    ):
+        apply_page(RICH_PAGE.replace("M-NTC", "NMC"), force=True)
+
+        contracts, seasons, records = read_raw_rows(database)
+        assert drop_update_times(contracts) == drop_update_times(applied_rows[0])
+        assert drop_update_times(seasons) == drop_update_times(applied_rows[1])
+        assert len(records) == 2
+        assert records[0] == applied_rows[2][0]
+        clauses = [
+            row["clause"] for row in records[1]["payload"]["contracts"][0]["seasons"]
+        ]
+        assert clauses == ["NTC", None, "NMC", None]
+
+
+def datsyuk_season(year, cents, percentage):
+    return {
+        "season_start_year": year,
+        "owning_team_id": None,
+        "base_salary_cents": cents,
+        "signing_bonus_cents": 0,
+        "performance_bonus_cents": 0,
+        "total_cash_cents": cents,
+        "cap_hit_cents": cents,
+        "cap_percentage": Decimal(percentage),
+        "is_slide": False,
+        "clauses": {
+            "clause": "NMC",
+            "minors_salary_cents": cents,
+            "source": "capspace",
+        },
+    } | NEW_ROW
+
+
+def datsyuk_source_payload(money):
+    seasons = f"{money} {money} {money} {money} $0 $0 NMC"
+    return {
+        "text": "Standard Contract Total Value: $46,900,000 | Seasons: 7 | Signing Date: 2007-04-06 | Expiration Status: UFA | Signing Team: Detroit Red Wings | Season Season Cap Hit AAV NHL Salary Minors Salary Signing Bonus Perf. Bonuses Clause "
+        f"2008-2009 {seasons} 2009-2010 {seasons}",
+        "rows": [
+            {
+                "season": season,
+                "caphit": money,
+                "aav": money,
+                "nhlsalary": money,
+                "minorssalary": money,
+                "signingbonus": "$0",
+                "perfbonuses": "$0",
+                "clause": "NMC",
+            }
+            for season in ("2008-2009", "2009-2010")
+        ],
+    }
+
+
+def datsyuk_contract(player_id, nhl_id, money):
+    return {
+        "player_id": player_id,
+        "signing_team_id": 900,
+        "source": "capspace",
+        "external_id": f"contract-{nhl_id}",
+        "signed_on": date(2007, 4, 6),
+        "start_season": 2008,
+        "end_season": 2009,
+        "term_years": 7,
+        "contract_type": "Standard Contract",
+        "expiry_status": "UFA",
+        "total_value_cents": 4_690_000_000,
+        "average_value_cents": 670_000_000,
+        "is_entry_level": False,
+        "source_payload": datsyuk_source_payload(money),
+    } | NEW_ROW
+
+
+def datsyuk_record(nhl_id, money, cents, payload_hash):
+    source_payload = datsyuk_source_payload(money)
+    payload = {
+        "status": "succeeded",
+        "error": None,
+        "url": f"https://cap-space.com/person/nhl:{nhl_id}",
+        "contracts": [
+            {
+                "contract_type": "Standard Contract",
+                "is_entry_level": False,
+                "total_value_cents": 4_690_000_000,
+                "term_years": 7,
+                "signed_on": "2007-04-06",
+                "signing_team": "Detroit Red Wings",
+                "expiry_status": "UFA",
+                "external_id": f"contract-{nhl_id}",
+                "source_payload": source_payload,
+                "seasons": [
+                    parsed_season(
+                        year,
+                        cents,
+                        raw,
+                        base=cents,
+                        signing=0,
+                        performance=0,
+                        minors=cents,
+                        clause="NMC",
+                    )
+                    for year, raw in zip(
+                        (2008, 2009), source_payload["rows"], strict=True
+                    )
+                ],
+            }
+        ],
+    }
+    return status_record("capspace", nhl_id, payload_hash, payload)
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class PageByPlayerSession:
+    pages: Mapping[str, SavedResponse]
+
+    def get(self, url: str, *, timeout: float) -> SavedResponse:
+        return self.pages[url.rsplit(":", 1)[-1]]
+
+
+def saved_page(nhl_id, body, *, status=200):
+    return SavedResponse(
+        status_code=status,
+        headers={},
+        text=body,
+        url=f"https://cap-space.com/person/nhl:{nhl_id}",
+    )
+
+
+@pytest.fixture
+def contract_batch(database, disposable_database_url) -> Generator[None]:
+    settings = DatabaseSettings(
+        environment=AppEnvironment.DEV, database_url=disposable_database_url
+    )
+    with open_contract_scenario(settings, HistoricalFixtureSession(body="")):
+        yield
+
+
+HISTORICAL_PLAYERS = (
+    (10001, "8100001", "$6,700,000", 670_000_000, ("0.11816578", "0.11795775")),
+    (10002, "8100002", "$6,800,000", 680_000_000, ("0.11992945", "0.11971831")),
+    (10003, "8100003", "$6,900,000", 690_000_000, ("0.12169312", "0.12147887")),
+)
+HISTORICAL_HASHES = {
+    "8100001": "4c4cf2d547997fdce5eb4fb547e39eb2694f158aab4cb640a934771732602c28",
+    "8100002": "19b5ab6e7109501ab5b98a1740c27e6de792d4f3c87146505560805dc5048607",
+    "8100003": "2ab643e597ef049b812141e7057ed559582e27b43684ef26671125a514eb9389",
+}
+
+
+@pytest.mark.integration
+class TestHistoricalRunWritesEveryColumnForEachPlayer:
+    @pytest.fixture
+    def session(self, contract_batch):
+        body = FIXTURE.read_text(encoding="utf-8")
+        return PageByPlayerSession(
+            pages={
+                nhl_id: saved_page(
+                    nhl_id,
+                    body.replace("8467514", nhl_id)
+                    .replace("datsyuk-2007", f"contract-{nhl_id}")
+                    .replace("$6,700,000", money),
+                )
+                for _, nhl_id, money, _, _ in HISTORICAL_PLAYERS
+            }
+        )
+
+    def test_each_players_rows_stay_linked_across_batches(self, session, database):
+        started = read_clock(database)
+
+        capspace_client.ingest_historical_contracts(
+            session,
+            first_season=2008,
+            last_season=2009,
+            limit=3,
+            batch_size=2,
+            workers=1,
+        )
+
+        stored = read_stored_rows(database, started)
+        assert stored.contracts == {
+            f"contract-{nhl_id}": datsyuk_contract(player_id, nhl_id, money)
+            for player_id, nhl_id, money, _, _ in HISTORICAL_PLAYERS
+        }
+        assert stored.seasons == {
+            (f"contract-{nhl_id}", year): datsyuk_season(year, cents, percentage)
+            for _, nhl_id, _, cents, percentages in HISTORICAL_PLAYERS
+            for year, percentage in zip((2008, 2009), percentages, strict=True)
+        }
+        assert stored.records == {
+            (nhl_id, HISTORICAL_HASHES[nhl_id]): datsyuk_record(
+                nhl_id, money, cents, HISTORICAL_HASHES[nhl_id]
+            )
+            for _, nhl_id, money, cents, _ in HISTORICAL_PLAYERS
+        }
+
+
+@pytest.mark.integration
+class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
+    @pytest.fixture
+    def session(self, contract_batch, database):
+        with database.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE player_external_ids SET external_id='' WHERE player_id=10001"
+                )
+            )
+        return PageByPlayerSession(
+            pages={
+                "8100002": saved_page("8100002", "missing", status=404),
+                "8100003": saved_page("8100003", "<html>not a profile</html>"),
+            }
+        )
+
+    def test_each_outcome_is_recorded_without_contract_rows(self, session, database):
+        started = read_clock(database)
+
+        capspace_client.ingest_historical_contracts(
+            session, first_season=2008, last_season=2009, limit=3, workers=1
+        )
+
+        stored = read_stored_rows(database, started)
+        assert stored.contracts == {}
+        assert stored.seasons == {}
+        assert stored.records == {
+            (
+                "10001",
+                "33c9551252d954c9af893ebd7729ab0343a662b0c1ce70ba3705d8ccc54fe7ea",
+            ): status_record(
+                "capspace",
+                "10001",
+                "33c9551252d954c9af893ebd7729ab0343a662b0c1ce70ba3705d8ccc54fe7ea",
+                {"status": "no_nhl_id"},
+            ),
+            (
+                "8100002",
+                "cc7f7ec192620bf40002f31320b70219e67099d3fe4356aa11a41c841f3a4417",
+            ): status_record(
+                "capspace",
+                "8100002",
+                "cc7f7ec192620bf40002f31320b70219e67099d3fe4356aa11a41c841f3a4417",
+                {
+                    "status": "not_found",
+                    "error": None,
+                    "url": "https://cap-space.com/person/nhl:8100002",
+                    "contracts": [],
+                },
+            ),
+            (
+                "8100003",
+                "d8c022f128f9a637043f81699cbe44f223000be7fbf9a7ef2dd6c0772bc5a2d9",
+            ): status_record(
+                "capspace",
+                "8100003",
+                "d8c022f128f9a637043f81699cbe44f223000be7fbf9a7ef2dd6c0772bc5a2d9",
+                {
+                    "status": "parse_failed",
+                    "error": "CapSpace contract source: unrecognized",
+                    "url": "https://cap-space.com/person/nhl:8100003",
+                    "contracts": [],
+                },
+            ),
+        }
+
+
+@pytest.mark.integration
+class TestRepositoryBatchWritesSourceAndEmptyPayload:
+    """A CapWages result without a source snapshot, through the repository port."""
+
+    @pytest.fixture
+    def batch(self, database):
+        seed_player(database, 8202)
+        candidate = Candidate(
+            player_id=8202,
+            first_name="Pavel",
+            last_name="Datsyuk",
+            nhl_id="8467514",
+            missing_seasons=(2008,),
+        )
+        contract = ParsedContract(
+            contract_type=None,
+            is_entry_level=False,
+            total_value_cents=501,
+            term_years=2,
+            signed_on=None,
+            signing_team="det",
+            expiry_status=None,
+            seasons=(ContractSeason(season_start_year=2008, cap_hit_cents=567),),
+        )
+        return candidate, build_parsed_profile(
+            candidate=candidate,
+            url="https://capwages.com/players/pavel-datsyuk",
+            contracts=(contract,),
+            source_code=ProfileSource.CAPWAGES,
+        )
+
+    def persist(self, batch):
+        candidate, result = batch
+        with persistence.open_contract_repository() as repository:
+            repository.persist_batch(
+                (candidate,),
+                (result,),
+                HistoricalContractOptions(first_season=2008, last_season=2008),
+                dry_run=False,
+            )
+
+    def test_rows_carry_the_source_and_an_empty_payload(self, batch, database):
+        started = read_clock(database)
+
+        self.persist(batch)
+        self.persist(batch)
+
+        stored = read_stored_rows(database, started)
+        key = "capwages:8467514:2008:2008:0"
+        assert stored.contracts == {
+            key: {
+                "player_id": 8202,
+                "signing_team_id": 900,
+                "source": "capwages",
+                "external_id": key,
+                "signed_on": None,
+                "start_season": 2008,
+                "end_season": 2008,
+                "term_years": 2,
+                "contract_type": None,
+                "expiry_status": None,
+                "total_value_cents": 501,
+                "average_value_cents": 250,
+                "is_entry_level": False,
+                "source_payload": {},
+            }
+            | NEW_ROW
+        }
+        assert stored.seasons == {
+            (key, 2008): {
+                "season_start_year": 2008,
+                "owning_team_id": None,
+                "base_salary_cents": None,
+                "signing_bonus_cents": None,
+                "performance_bonus_cents": None,
+                "total_cash_cents": None,
+                "cap_hit_cents": 567,
+                "cap_percentage": Decimal("0.00000010"),
+                "is_slide": False,
+                "clauses": {
+                    "clause": None,
+                    "minors_salary_cents": None,
+                    "source": "capwages",
+                },
+            }
+            | NEW_ROW
+        }
+        assert stored.records == {
+            (
+                "8467514",
+                "6ca7aa09055b55a824bdd9e2944022eb31c527d93727cb3310e75aaa58c6fb56",
+            ): status_record(
+                "capwages",
+                "8467514",
+                "6ca7aa09055b55a824bdd9e2944022eb31c527d93727cb3310e75aaa58c6fb56",
+                {
+                    "status": "succeeded",
+                    "error": None,
+                    "url": "https://capwages.com/players/pavel-datsyuk",
+                    "contracts": [
+                        {
+                            "contract_type": None,
+                            "is_entry_level": False,
+                            "total_value_cents": 501,
+                            "term_years": 2,
+                            "signed_on": None,
+                            "signing_team": "det",
+                            "expiry_status": None,
+                            "external_id": None,
+                            "source_payload": None,
+                            "seasons": [parsed_season(2008, 567, None)],
+                        }
+                    ],
+                },
+            )
+        }
