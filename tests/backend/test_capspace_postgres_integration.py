@@ -8,6 +8,7 @@ import pytest
 from app.ingestor.sources.capspace import client as capspace_client
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
+    CandidateSelection,
     ContractSeason,
     HistoricalContractOptions,
     ParsedContract,
@@ -826,6 +827,22 @@ class TestForcedApplyFillsEveryEmptyColumn:
             (MINIMAL_ID, 2012): MINIMAL_SEASON_2012 | NEW_ROW,
         }
 
+    def test_forced_dry_run_leaves_every_row_identical(self, empty_rows, database):
+        before = read_raw_rows(database)
+
+        preview = capspace_client.run_contract_sync(
+            FixtureSession(body=RICH_PAGE),
+            dry_run=True,
+            first_season=2008,
+            last_season=2012,
+            workers=1,
+            force=True,
+        )
+
+        assert preview["contracts_matched"] == 1
+        assert preview["contracts_created"] == 1
+        assert read_raw_rows(database) == before
+
 
 KEPT_CONTRACT = {
     "player_id": 8201,
@@ -1368,3 +1385,462 @@ class TestRepositoryBatchWritesSourceAndEmptyPayload:
                 },
             )
         }
+
+
+# Row selection: which rows the CapSpace paths write, and which they leave alone.
+
+
+def season_page(contract_id, *years):
+    rows = "".join(
+        f"<tr><td>{year}-{year + 1}</td><td>$900,000</td></tr>" for year in years
+    )
+    return (
+        f'<article class="contract" data-contract-id="{contract_id}">'
+        "<h3>Standard Contract</h3><div>Total Value: - | Season</div>"
+        f"<table><tr><th>Season</th><th>Cap Hit</th></tr>{rows}</table></article>"
+    )
+
+
+def add_player(connection, player_id, *, nhl_id=None, capwages_id=None):
+    connection.execute(
+        text("INSERT INTO players (id,first_name,last_name) VALUES (:p,'Other',:n)"),
+        {"p": player_id, "n": str(player_id)},
+    )
+    for code, external_id in (("nhl", nhl_id), ("capwages", capwages_id)):
+        if external_id is not None:
+            add_external_id(connection, player_id, code, external_id)
+
+
+def add_external_id(connection, player_id, code, external_id):
+    connection.execute(
+        text(
+            """INSERT INTO player_external_ids (player_id,source_id,external_id)
+               SELECT :p,id,:e FROM data_sources WHERE code=:code"""
+        ),
+        {"p": player_id, "e": external_id, "code": code},
+    )
+
+
+def add_skater_season(connection, player_id, year, *, game_type=2, games=10):
+    connection.execute(
+        text(
+            """INSERT INTO skater_season_stats
+                   (player_id,season_start_year,stat_scope,game_type,source_id,
+                    games_played)
+               SELECT :p,:y,'TOTAL',:t,id,:g FROM data_sources WHERE code='nhl'"""
+        ),
+        {"p": player_id, "y": year, "t": game_type, "g": games},
+    )
+
+
+def add_goalie_season(connection, player_id, year, *, game_type=2, games=10):
+    connection.execute(
+        text(
+            """INSERT INTO goalie_season_stats
+                   (player_id,season_start_year,stat_scope,game_type,source_id,
+                    games_played)
+               SELECT :p,:y,'TOTAL',:t,id,:g FROM data_sources WHERE code='nhl'"""
+        ),
+        {"p": player_id, "y": year, "t": game_type, "g": games},
+    )
+
+
+def add_contract(
+    connection,
+    player_id,
+    external_id,
+    *,
+    start=2008,
+    end=2011,
+    term=4,
+    source="capspace",
+    seasons=(),
+):
+    """Insert a stored contract with empty nullable columns and seeded times."""
+    contract_id = connection.execute(
+        text(
+            """INSERT INTO contracts
+                   (player_id,source_id,external_id,start_season,end_season,
+                    term_years,created_at,updated_at)
+               SELECT :p,id,:e,:start,:end,:term,:at,:at
+                 FROM data_sources WHERE code=:source
+            RETURNING id"""
+        ),
+        {
+            "p": player_id,
+            "e": external_id,
+            "start": start,
+            "end": end,
+            "term": term,
+            "source": source,
+            "at": SEEDED_AT,
+        },
+    ).scalar_one()
+    for year, cap_hit in seasons:
+        connection.execute(
+            text(
+                """INSERT INTO contract_seasons
+                       (contract_id,season_start_year,cap_hit_cents,
+                        created_at,updated_at)
+                   VALUES (:c,:y,:cap,:at,:at)"""
+            ),
+            {"c": contract_id, "y": year, "cap": cap_hit, "at": SEEDED_AT},
+        )
+    return contract_id
+
+
+def rows_of_contract(database, contract_id):
+    contracts, seasons, _ = read_raw_rows(database)
+    return (
+        [row for row in contracts if row["id"] == contract_id],
+        [row for row in seasons if row["contract_id"] == contract_id],
+    )
+
+
+@pytest.mark.integration
+class TestZeroSalaryCapAndAmbiguousStints:
+    @pytest.fixture
+    def zero_cap_and_noisy_stints(self, rich_player, database):
+        """A repeated stint for the player and another player's stints."""
+        with database.begin() as connection:
+            connection.execute(
+                text("UPDATE seasons SET salary_cap_cents=0 WHERE start_year=2012")
+            )
+            add_player(connection, 8300)
+            connection.execute(
+                text(
+                    """INSERT INTO player_team_stints
+                           (player_id,season_start_year,team_id,joined_on)
+                       VALUES (8201,2008,900,'2008-10-01'),
+                              (8300,2008,901,NULL),(8300,2012,901,NULL)"""
+                )
+            )
+
+    def test_owning_team_and_cap_percentage(self, zero_cap_and_noisy_stints, database):
+        started = read_clock(database)
+
+        apply_page(RICH_PAGE)
+
+        stored = read_stored_rows(database, started)
+        assert stored.seasons == {
+            ("rich-elc", 2008): RICH_SEASON_2008 | NEW_ROW,
+            ("rich-elc", 2009): RICH_SEASON_2009 | NEW_ROW,
+            ("rich-elc", 2010): RICH_SEASON_2010 | NEW_ROW,
+            (MINIMAL_ID, 2012): MINIMAL_SEASON_2012 | NEW_ROW,
+        }
+
+
+@pytest.mark.integration
+class TestOnlyPlayedRegularSeasonsAreWritten:
+    @pytest.fixture
+    def session(self, database):
+        """8401 has one skater and one goalie season that count.
+
+        8402 played only after the requested range.
+        """
+        with database.begin() as connection:
+            add_player(connection, 8401, nhl_id="8400001")
+            add_skater_season(connection, 8401, 2006)
+            add_goalie_season(connection, 8401, 2007)
+            add_skater_season(connection, 8401, 2008)
+            add_goalie_season(connection, 8401, 2009)
+            add_skater_season(connection, 8401, 2010, game_type=3)
+            add_goalie_season(connection, 8401, 2011, game_type=3)
+            add_skater_season(connection, 8401, 2012, games=0)
+            add_goalie_season(connection, 8401, 2013, games=0)
+            add_player(connection, 8402, nhl_id="8400002")
+            add_skater_season(connection, 8402, 2017)
+            add_goalie_season(connection, 8402, 2018)
+        return FixtureSession(
+            body=season_page("played", *range(2006, 2014))
+            + season_page("unplayed", 2014, 2015)
+        )
+
+    def test_contracts_and_seasons_follow_played_games(self, session, database):
+        capspace_client.run_contract_sync(
+            session, dry_run=False, first_season=2008, last_season=2016, workers=1
+        )
+
+        contracts, seasons, records = read_raw_rows(database)
+        assert [row["external_id"] for row in contracts] == ["played"]
+        assert sorted(row["season_start_year"] for row in seasons) == [2008, 2009]
+        assert session.requests == ["https://cap-space.com/person/nhl:8400001"]
+        assert [row["external_key"] for row in records] == ["8400001"]
+
+
+@pytest.mark.integration
+class TestContractMatchSkipsNearMisses:
+    @pytest.fixture
+    def decoys(self, rich_player, database):
+        """Each decoy differs from the page's first contract in one match field."""
+        with database.begin() as connection:
+            add_player(connection, 8300)
+            add_contract(connection, 8201, "other-term", term=5)
+            add_contract(connection, 8201, "other-start", start=2009)
+            add_contract(connection, 8201, "other-end", end=2010)
+            add_contract(connection, 8300, "other-player")
+            add_contract(
+                connection,
+                8201,
+                "rich-elc",
+                start=2005,
+                end=2005,
+                term=1,
+                source="capwages",
+            )
+        return read_raw_rows(database)[0]
+
+    def test_a_new_contract_is_created_beside_the_decoys(self, decoys, database):
+        apply_page(RICH_PAGE)
+
+        contracts, seasons, _ = read_raw_rows(database)
+        assert contracts[: len(decoys)] == decoys
+        created = {row["external_id"]: row for row in contracts[len(decoys) :]}
+        assert sorted(created) == sorted(["rich-elc", MINIMAL_ID])
+        assert sorted(
+            (row["contract_id"], row["season_start_year"]) for row in seasons
+        ) == sorted(
+            [(created["rich-elc"]["id"], year) for year in (2008, 2009, 2010)]
+            + [(created[MINIMAL_ID]["id"], 2012)]
+        )
+
+
+@pytest.mark.integration
+class TestOtherContractsAreNotTouched:
+    @pytest.fixture
+    def stored_contracts(self, rich_player, database):
+        """Another player's contract is stored first, with the same seasons."""
+        with database.begin() as connection:
+            add_player(connection, 8300)
+            other = add_contract(
+                connection,
+                8300,
+                "other",
+                term=9,
+                seasons=(
+                    (2008, 90000000),
+                    (2009, 91000000),
+                    (2010, 92000000),
+                    (2012, 65000000),
+                ),
+            )
+            own = add_contract(
+                connection, 8201, "rich-elc", seasons=((2009, 91000000),)
+            )
+        return other, own, rows_of_contract(database, other)
+
+    def test_forced_apply_updates_only_the_matched_contract(
+        self, stored_contracts, database
+    ):
+        other, own, before = stored_contracts
+
+        apply_page(RICH_PAGE, force=True)
+
+        assert rows_of_contract(database, other) == before
+        seasons = rows_of_contract(database, own)[1]
+        assert sorted(row["season_start_year"] for row in seasons) == [
+            2008,
+            2009,
+            2010,
+        ]
+
+    def test_gap_fill_counts_only_the_players_own_seasons(
+        self, stored_contracts, database
+    ):
+        other, own, before = stored_contracts
+        stored_season = rows_of_contract(database, own)[1]
+
+        apply_page(RICH_PAGE)
+
+        assert rows_of_contract(database, other) == before
+        seasons = {
+            row["season_start_year"]: row for row in rows_of_contract(database, own)[1]
+        }
+        assert sorted(seasons) == [2008, 2009, 2010]
+        assert [seasons[2009]] == stored_season
+        contracts = read_raw_rows(database)[0]
+        assert [row["external_id"] for row in contracts] == [
+            "other",
+            "rich-elc",
+            MINIMAL_ID,
+        ]
+
+
+@pytest.fixture
+def season_table(database) -> Generator[None]:
+    """Remove any season a run adds, so later tests see the migrated seasons."""
+    with database.connect() as connection:
+        last = connection.execute(
+            text("SELECT max(start_year) FROM seasons")
+        ).scalar_one()
+    try:
+        yield
+    finally:
+        with database.begin() as connection:
+            connection.execute(text("TRUNCATE contracts CASCADE"))
+            connection.execute(text("TRUNCATE player_team_stints"))
+            connection.execute(
+                text("DELETE FROM seasons WHERE start_year>:last"), {"last": last}
+            )
+
+
+@pytest.mark.integration
+class TestContractSeasonWindow:
+    """Seasons written reach ten years back and no further than the last season."""
+
+    @pytest.fixture
+    def player(self, season_table, database):
+        seed_player(database, 8501, season=2016)
+
+    @pytest.mark.parametrize(
+        ("years", "last_season", "start", "end"),
+        [
+            pytest.param((2005, 2006, 2016, 2017), 2016, 2006, 2016, id="range"),
+            pytest.param((2016, 2040), 2041, 2016, 2016, id="no-such-season"),
+        ],
+    )
+    def test_contract_spans_only_known_seasons_in_the_window(
+        self, player, database, years, last_season, start, end
+    ):
+        capspace_client.run_contract_sync(
+            FixtureSession(body=season_page("window", *years)),
+            dry_run=False,
+            first_season=2016,
+            last_season=last_season,
+            workers=1,
+        )
+
+        contracts, seasons, _ = read_raw_rows(database)
+        assert [(row["start_season"], row["end_season"]) for row in contracts] == [
+            (start, end)
+        ]
+        assert [row["season_start_year"] for row in seasons] == [2016]
+
+
+@pytest.mark.integration
+class TestRosterRunCreatesUpcomingSeasons:
+    @pytest.fixture
+    def newest_season(self, season_table, database):
+        seed_player(database, 8502)
+        with database.begin() as connection:
+            newest = connection.execute(
+                text("SELECT max(start_year) FROM seasons")
+            ).scalar_one()
+            connection.execute(
+                text(
+                    """INSERT INTO player_team_stints
+                           (player_id,season_start_year,team_id)
+                       VALUES (8502,:y,900)"""
+                ),
+                {"y": newest},
+            )
+        return newest
+
+    def test_rows_reach_a_season_the_table_did_not_have(self, newest_season, database):
+        page = season_page(
+            "upcoming", newest_season, newest_season + 1, newest_season + 2
+        )
+
+        capspace_client.ingest_current_contracts(
+            FixtureSession(body=page),
+            season=newest_season,
+            horizon_years=1,
+            workers=1,
+        )
+
+        seasons = read_raw_rows(database)[1]
+        assert sorted(row["season_start_year"] for row in seasons) == [
+            newest_season,
+            newest_season + 1,
+        ]
+
+
+@pytest.fixture
+def candidate_players(database):
+    """8201 has two external ids and two stints; 8300 has no external id.
+
+    8301 has an NHL id but no played season and no stint in 2008.
+    """
+    seed_player(database, 8201)
+    with database.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO teams (id,abbreviation,name) VALUES (901,'ANA','Anaheim Ducks')"
+            )
+        )
+        add_external_id(connection, 8201, "capwages", "pavel-datsyuk")
+        add_player(connection, 8300)
+        add_skater_season(connection, 8300, 2008)
+        add_player(connection, 8301, nhl_id="8500001")
+        connection.execute(
+            text(
+                """INSERT INTO player_team_stints (player_id,season_start_year,team_id)
+                   VALUES (8201,2008,900),(8201,2008,901),(8300,2008,900),
+                          (8301,2009,900)"""
+            )
+        )
+
+
+@pytest.mark.integration
+class TestCandidatesAreSelectedOncePerPlayer:
+    @pytest.mark.parametrize(
+        ("filters", "keys"),
+        [
+            pytest.param({}, ["8300", "8467514"], id="everyone"),
+            pytest.param({"player_id": 8201}, ["8467514"], id="player-id"),
+            pytest.param({"nhl_id": "8467514"}, ["8467514"], id="nhl-id"),
+            pytest.param({"limit": 1}, ["8467514"], id="limit"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "selection",
+        [
+            pytest.param(CandidateSelection.STAT_GAPS, id="historical"),
+            pytest.param(CandidateSelection.CURRENT_ROSTER, id="roster"),
+        ],
+    )
+    def test_one_row_set_per_selected_player(
+        self, candidate_players, database, selection, filters, keys
+    ):
+        session = FixtureSession(body=FIXTURE.read_text(encoding="utf-8"))
+
+        capspace_client.run_historical_contracts(
+            session,
+            options=HistoricalContractOptions(
+                first_season=2008,
+                last_season=2009,
+                workers=1,
+                selection=selection,
+                **filters,
+            ),
+            dry_run=False,
+        )
+
+        contracts, _, records = read_raw_rows(database)
+        assert session.requests == ["https://cap-space.com/person/nhl:8467514"]
+        assert sorted(row["external_key"] for row in records) == keys
+        assert [row["player_id"] for row in contracts] == [8201]
+
+
+@pytest.mark.integration
+class TestCapHitConflictLeavesTheContractAlone:
+    @pytest.fixture
+    def conflicting_contract(self, rich_player, database):
+        with database.begin() as connection:
+            contract_id = add_contract(
+                connection, 8201, "rich-elc", seasons=((2008, 90000000), (2009, 1))
+            )
+        return contract_id, rows_of_contract(database, contract_id)
+
+    def test_conflict_is_counted_and_nothing_is_written(
+        self, conflicting_contract, database
+    ):
+        contract_id, before = conflicting_contract
+
+        result = apply_page(RICH_PAGE, force=True)
+
+        assert result["reconciliation_conflicts"] == 1
+        assert rows_of_contract(database, contract_id) == before
+        contracts, seasons, _ = read_raw_rows(database)
+        assert [row["external_id"] for row in contracts] == ["rich-elc", MINIMAL_ID]
+        assert sorted(row["season_start_year"] for row in seasons) == [2008, 2009, 2012]
