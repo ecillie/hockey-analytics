@@ -104,6 +104,33 @@ def stored(database: Engine, kind: PlayerKind) -> set[tuple[str, int, str, str, 
         return {tuple(row) for row in connection.execute(text(query))}
 
 
+def link(database: Engine, external_id: str, *, source: str, player_of: str) -> None:
+    """Give the player of one MoneyPuck id another external id under a source."""
+    statement = """
+        INSERT INTO player_external_ids (player_id, source_id, external_id)
+        SELECT links.player_id,
+               (SELECT id FROM data_sources WHERE code = :source),
+               :external_id
+        FROM player_external_ids links
+        JOIN data_sources sources ON sources.id = links.source_id
+        WHERE sources.code = 'moneypuck' AND links.external_id = :player_of
+    """
+    values = {"source": source, "external_id": external_id, "player_of": player_of}
+    with database.begin() as connection:
+        connection.execute(text(statement), values)
+
+
+def count_identities(database: Engine) -> tuple[int, int]:
+    """Return how many players and external id links are stored."""
+    query = """
+        SELECT (SELECT count(*) FROM players),
+               (SELECT count(*) FROM player_external_ids)
+    """
+    with database.connect() as connection:
+        players, links = connection.execute(text(query)).one()
+    return players, links
+
+
 @pytest.fixture(params=list(PlayerKind))
 def kind(request) -> PlayerKind:
     return request.param
@@ -325,6 +352,55 @@ class TestSkippedRows:
             ("2", "BBB"),
         }
         assert summary.stale_rows_removed == 1
+
+    @pytest.fixture(params=["moneypuck", "nhl"])
+    def source(self, request) -> str:
+        return request.param
+
+    def test_a_skipped_second_id_protects_its_player(
+        self, migrated_database, kind, source
+    ):
+        persist(stat("1", kind=kind, team="AAA"))
+        link(migrated_database, "9", source=source, player_of="1")
+
+        summary = persist(
+            stat("1", kind=kind, team="BBB"),
+            quality=(skipped_report(kind, "9"),),
+        )
+
+        assert {team for _, team in teams_stored(migrated_database, kind)} == {
+            "AAA",
+            "BBB",
+        }
+        assert summary.stale_rows_removed == 0
+
+    def test_the_moneypuck_link_of_a_skipped_id_wins(self, migrated_database, kind):
+        rows = (stat("1", kind=kind, team="AAA"), stat("2", kind=kind, team="AAA"))
+        persist(*rows)
+        link(migrated_database, "9", source="moneypuck", player_of="1")
+        link(migrated_database, "9", source="nhl", player_of="2")
+
+        persist(
+            stat("1", kind=kind, team="BBB"),
+            stat("2", kind=kind, team="BBB"),
+            quality=(skipped_report(kind, "9"),),
+        )
+
+        assert {
+            row for row in teams_stored(migrated_database, kind) if row[0] != "9"
+        } == {("1", "AAA"), ("1", "BBB"), ("2", "BBB")}
+
+    def test_an_unknown_skipped_id_creates_nothing(self, migrated_database, kind):
+        persist(stat("1", kind=kind, team="AAA"))
+        identities = count_identities(migrated_database)
+
+        persist(
+            stat("1", kind=kind, team="BBB"),
+            quality=(skipped_report(kind, "9"),),
+        )
+
+        assert count_identities(migrated_database) == identities
+        assert teams_stored(migrated_database, kind) == {("1", "BBB")}
 
     @pytest.fixture
     def other_kind(self, kind) -> PlayerKind:

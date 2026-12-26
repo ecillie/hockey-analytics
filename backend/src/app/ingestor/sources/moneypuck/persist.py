@@ -42,6 +42,29 @@ STORED_SKIP_REASONS = 20
 REGULAR_SEASON = 2
 
 
+def load_moneypuck_links(
+    connection: Connection,
+    moneypuck_id: int,
+    nhl_id: int,
+    external_ids: tuple[str, ...],
+) -> dict[tuple[int, str], int]:
+    """Return the linked player of each (source id, external id)."""
+    links = connection.execute(
+        select(
+            PlayerExternalId.source_id,
+            PlayerExternalId.external_id,
+            PlayerExternalId.player_id,
+        ).where(
+            PlayerExternalId.source_id.in_((moneypuck_id, nhl_id)),
+            PlayerExternalId.external_id.in_(external_ids),
+        )
+    )
+    return {
+        (source_id, external_id): player_id
+        for source_id, external_id, player_id in links
+    }
+
+
 def resolve_moneypuck_players(
     connection: Connection,
     moneypuck_id: int,
@@ -55,20 +78,7 @@ def resolve_moneypuck_players(
     """
     if len(profiles) == 0:
         return {}
-    links = connection.execute(
-        select(
-            PlayerExternalId.source_id,
-            PlayerExternalId.external_id,
-            PlayerExternalId.player_id,
-        ).where(
-            PlayerExternalId.source_id.in_((moneypuck_id, nhl_id)),
-            PlayerExternalId.external_id.in_(tuple(profiles)),
-        )
-    )
-    players = {
-        (source_id, external_id): player_id
-        for source_id, external_id, player_id in links
-    }
+    players = load_moneypuck_links(connection, moneypuck_id, nhl_id, tuple(profiles))
     found = {
         external_id: players[moneypuck_id, external_id]
         for external_id in profiles
@@ -121,13 +131,19 @@ def resolve_moneypuck_players(
 
 
 def find_protected_players(
-    snapshot: MoneyPuckSnapshot, kind: PlayerKind, player_ids: Mapping[str, int]
+    connection: Connection,
+    moneypuck_id: int,
+    nhl_id: int,
+    snapshot: MoneyPuckSnapshot,
+    kind: PlayerKind,
+    player_ids: Mapping[str, int],
 ) -> frozenset[int] | None:
     """Return the players of one kind whose stored rows must all be kept.
 
     A skipped row may be the one that supplies a stored row, so nothing is
-    removed for its player. None means a skipped row names no player, and then
-    nothing of this kind may be removed.
+    removed for its player, even one known only by a stored link because this
+    snapshot has no good row under that id. None means a skipped row names no
+    player, and then nothing of this kind may be removed.
     """
     skipped = {
         skip.player_id
@@ -137,11 +153,19 @@ def find_protected_players(
     }
     if None in skipped:
         return None
-    return frozenset(
-        player_ids[found]
-        for found in skipped
-        if found is not None and found in player_ids
+    named = {found for found in skipped if found is not None}
+    links = load_moneypuck_links(
+        connection, moneypuck_id, nhl_id, tuple(named - player_ids.keys())
     )
+    # The MoneyPuck link wins over the NHL one, as when players are resolved.
+    linked = {
+        external_id: player_id
+        for source in (nhl_id, moneypuck_id)
+        for (source_id, external_id), player_id in links.items()
+        if source_id == source
+    }
+    known = {**linked, **player_ids}
+    return frozenset(known[found] for found in named if found in known)
 
 
 def delete_stale_rows(
@@ -236,7 +260,9 @@ class PostgresMoneyPuckRepository:
                 }
                 values = tuple(by_grain.values())
                 layout = select_stat_layout(kind, advanced=True)
-                protected = find_protected_players(snapshot, kind, player_ids)
+                protected = find_protected_players(
+                    connection, source_id, nhl_id, snapshot, kind, player_ids
+                )
                 # Before the write, which counts the source's rows around itself.
                 if protected is not None:
                     removed += delete_stale_rows(
