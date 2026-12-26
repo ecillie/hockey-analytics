@@ -15,6 +15,9 @@ from app.db.database import (
     open_database_connection_transaction,
     open_database_transaction,
 )
+from app.db.models.ingestion import DataSource, Season
+from app.db.models.players import PlayerTeamStint
+from app.db.models.teams import Team
 from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
@@ -46,6 +49,7 @@ from app.ingestor.pipeline.contracts.schemas.contracts import (
 from app.ingestor.pipeline.contracts.util import clean_text as _clean_text
 from psycopg2.extensions import cursor as PgCursor
 from psycopg2.extras import Json, execute_values
+from sqlalchemy import select
 from sqlalchemy.engine import Connection
 
 DEFAULT_FIRST_SEASON = HistoricalContractOptions().first_season
@@ -195,10 +199,10 @@ def select_current_roster_candidates(
     ]
 
 
-def load_team_lookup(cursor: PgCursor) -> dict[str, int]:
-    cursor.execute("SELECT id,abbreviation,name FROM teams")
+def load_team_lookup(connection: Connection) -> dict[str, int]:
+    rows = connection.execute(select(Team.id, Team.abbreviation, Team.name))
     lookup: dict[str, int] = {}
-    for team_id, abbreviation, name in cursor.fetchall():
+    for team_id, abbreviation, name in rows:
         for value in (abbreviation, name):
             key = _clean_text(value).casefold()
             if key != "":
@@ -213,35 +217,31 @@ class PersistenceContext:
 
 
 def load_persistence_context(
-    cursor: PgCursor,
+    connection: Connection,
     first_season: int,
     last_season: int,
 ) -> PersistenceContext:
-    cursor.execute(
-        """SELECT start_year,salary_cap_cents
-             FROM seasons
-            WHERE start_year BETWEEN %s AND %s""",
-        (first_season - 10, last_season),
+    rows = connection.execute(
+        select(Season.start_year, Season.salary_cap_cents).where(
+            Season.start_year.between(first_season - 10, last_season)
+        )
     )
     return PersistenceContext(
-        season_caps=MappingProxyType(
-            {int(year): cap for year, cap in cursor.fetchall()}
-        ),
-        team_lookup=MappingProxyType(load_team_lookup(cursor)),
+        season_caps=MappingProxyType({int(year): cap for year, cap in rows}),
+        team_lookup=MappingProxyType(load_team_lookup(connection)),
     )
 
 
 def load_player_stint_teams(
-    cursor: PgCursor, player_id: int
+    connection: Connection, player_id: int
 ) -> dict[int, tuple[int, ...]]:
-    cursor.execute(
-        """SELECT DISTINCT season_start_year,team_id
-             FROM player_team_stints
-            WHERE player_id=%s""",
-        (player_id,),
+    rows = connection.execute(
+        select(PlayerTeamStint.season_start_year, PlayerTeamStint.team_id)
+        .distinct()
+        .where(PlayerTeamStint.player_id == player_id)
     )
     teams_by_season: dict[int, list[int]] = {}
-    for season, team_id in cursor.fetchall():
+    for season, team_id in rows:
         teams_by_season.setdefault(int(season), []).append(int(team_id))
     return {season: tuple(team_ids) for season, team_ids in teams_by_season.items()}
 
@@ -532,6 +532,7 @@ def persist_season_write(
 
 
 def persist_contracts(
+    connection: Connection,
     cursor: PgCursor,
     result: ProfileResult,
     options: HistoricalContractOptions,
@@ -552,7 +553,7 @@ def persist_contracts(
     season_caps = persistence.season_caps
     available = set(season_caps)
     team_lookup = persistence.team_lookup
-    stint_teams = {} if preview else load_player_stint_teams(cursor, player_id)
+    stint_teams = {} if preview else load_player_stint_teams(connection, player_id)
     targets = frozenset(result.candidate.missing_seasons)
     pending_seasons: list[SeasonInsertValues] = []
     for contract in normalize_contracts(contracts, nhl_id, source_code):
@@ -664,12 +665,13 @@ def save_source_records_bulk(
     )
 
 
-def load_source_id(cursor: PgCursor, source_code: str = CAPSPACE_SOURCE) -> int:
-    cursor.execute("SELECT id FROM data_sources WHERE code=%s", (source_code,))
-    row = cursor.fetchone()
-    if row is None:
+def load_source_id(connection: Connection, source_code: str = CAPSPACE_SOURCE) -> int:
+    source_id = connection.execute(
+        select(DataSource.id).where(DataSource.code == source_code)
+    ).scalar_one_or_none()
+    if source_id is None:
         raise MissingContractSourceError(source_code=source_code)
-    return int(row[0])
+    return int(source_id)
 
 
 def count_contract_coverage(
@@ -823,7 +825,7 @@ class PostgresContractRepository:
     ) -> Mapping[str, int]:
         summary: Counter[str] = Counter()
         source_ids: dict[str, int] = {
-            code: load_source_id(self.cursor, code)
+            code: load_source_id(self.connection, code)
             for code in {result.source_code for result in results} | {CAPSPACE_SOURCE}
         }
         if not dry_run:
@@ -839,10 +841,11 @@ class PostgresContractRepository:
                 self.connection, range(options.first_season, options.last_season + 1)
             )
         context = load_persistence_context(
-            self.cursor, options.first_season, options.last_season
+            self.connection, options.first_season, options.last_season
         )
         for result in successful:
             persist_contracts(
+                self.connection,
                 self.cursor,
                 result,
                 options,
