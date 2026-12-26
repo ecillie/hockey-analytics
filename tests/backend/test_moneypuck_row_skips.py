@@ -461,7 +461,10 @@ class TestSkipsOnTheIngestionRun:
             )
             with migrated_database.connect() as connection:
                 stored = connection.execute(
-                    text("SELECT status, records_skipped, metadata FROM ingestion_runs")
+                    text(
+                        "SELECT status, records_skipped, metadata FROM ingestion_runs "
+                        "ORDER BY id DESC LIMIT 1"
+                    )
                 ).one()
             return summary, stored
 
@@ -490,3 +493,37 @@ class TestSkipsOnTheIngestionRun:
         assert (stored.status, stored.records_skipped) == ("succeeded", 0)
         assert "skip_reasons" not in summary
         assert "skip_reasons" not in stored.metadata
+
+    @pytest.mark.integration
+    def test_removed_stale_rows_are_counted_only_when_there_are_some(self, ingest):
+        first, _ = ingest(HEADER + rows(1, 1), HEADER + row("1", 2025))
+        traded = HEADER + row("1", 2025).replace(",AAA,", ",BBB,")
+
+        summary, stored = ingest(HEADER + rows(1, 1), traded)
+
+        assert "stale_rows_removed" not in first
+        assert summary["stale_rows_removed"] == 1
+        assert stored.metadata["stale_rows_removed"] == 1
+
+
+class TestSkippedPlayerId:
+    @pytest.mark.parametrize(
+        ("bad", "player_id"),
+        [
+            pytest.param(row("7.0", games="x"), "7", id="readable"),
+            pytest.param(row("", games="x"), None, id="blank"),
+            pytest.param(row("seven"), None, id="not-a-number"),
+            pytest.param(row("7").removesuffix("\n") + ",extra\n", None, id="long"),
+            pytest.param("7,2024,Player,AAA,C,all\n", None, id="short"),
+        ],
+    )
+    def test_it_is_kept_only_when_it_can_be_trusted(self, build_run, bad, player_id):
+        run = build_run(
+            Feed(historical=HEADER + row("1") + bad, current=HEADER + row("2", 2025))
+        )
+
+        summary = run.service.ingest()
+
+        (skip,) = run.repository.snapshots[0].quality[0].skipped
+        assert skip.player_id == player_id
+        assert summary.counts.records_skipped == 1

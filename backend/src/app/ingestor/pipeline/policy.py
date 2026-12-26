@@ -181,6 +181,15 @@ def find_rejected_fields(
     return tuple(name for name in schema.model_fields if name in failed)
 
 
+def find_skipped_player(row: Mapping[str, object]) -> str | None:
+    """Return the player id of a rejected row, if its columns can be trusted."""
+    # A row of the wrong width may have shifted another value into the id column.
+    if None in row or None in row.values():
+        return None
+    player_id = parse_strict_integer(row.get("playerId"))
+    return None if player_id is None else str(player_id)
+
+
 def validate_model_rows(
     files: Sequence[CsvFile], policy: RowPolicy, schema: type[BaseModel]
 ) -> tuple[tuple[dict[str, object], ...], DataQualityReport]:
@@ -231,6 +240,7 @@ def validate_model_rows(
                     line=lines[index],
                     reason=reason,
                     fields=fields,
+                    player_id=find_skipped_player(file.rows[index]),
                 )
                 for index, reason, fields in rejected
             )

@@ -100,6 +100,7 @@ class MoneyPuckSummary:
     goalie: int
     counts: WriteCounts
     skip_reasons: tuple[str, ...] = ()
+    stale_rows_removed: int = 0
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -128,6 +129,7 @@ class RowSkip:
     line: int
     reason: str
     fields: tuple[str, ...]
+    player_id: str | None
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

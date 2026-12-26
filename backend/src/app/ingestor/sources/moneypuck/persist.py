@@ -38,6 +38,8 @@ from app.ingestor.pipeline.repository import (
 
 # A broken download can skip thousands of rows; the run record keeps a sample.
 STORED_SKIP_REASONS = 20
+# MoneyPuck supplies regular-season figures only.
+REGULAR_SEASON = 2
 
 
 def resolve_moneypuck_players(
@@ -118,35 +120,78 @@ def resolve_moneypuck_players(
     return found | created
 
 
-def delete_stale_totals(
+def find_protected_players(
+    snapshot: MoneyPuckSnapshot, kind: PlayerKind, player_ids: Mapping[str, int]
+) -> frozenset[int] | None:
+    """Return the players of one kind whose stored rows must all be kept.
+
+    A skipped row may be the one that supplies a stored row, so nothing is
+    removed for its player. None means a skipped row names no player, and then
+    nothing of this kind may be removed.
+    """
+    skipped = {
+        skip.player_id
+        for report in snapshot.quality
+        if report.source == f"MoneyPuck {kind}"
+        for skip in report.skipped
+    }
+    if None in skipped:
+        return None
+    return frozenset(
+        player_ids[found]
+        for found in skipped
+        if found is not None and found in player_ids
+    )
+
+
+def delete_stale_rows(
     connection: Connection,
     layout: StatLayout,
     source_id: int,
     values: tuple[StatSqlRow, ...],
-) -> None:
-    """Delete the source's total rows that this write replaces with team rows.
+    protected: frozenset[int],
+) -> int:
+    """Delete the source's rows that this write's team rows leave out of date.
 
-    The API prefers a total row, so an old one would hide the new team figures.
-    A total that the same write also supplies is kept.
+    Where the write holds a team row for a player, season and situation, a stored
+    row for another team, or a total, that the write does not also hold is stale:
+    the API prefers a total, and advanced figures of several teams are summed.
     """
-    team_keys, total_keys = (
-        {
-            (value["player_id"], value["season_start_year"], value["situation"])
-            for value in values
-            if value["stat_scope"] == scope
-        }
-        for scope in ("TEAM", "TOTAL")
+    supplied: dict[tuple[object, ...], set[tuple[object, object]]] = {}
+    for value in values:
+        key = (value["player_id"], value["season_start_year"], value["situation"])
+        supplied.setdefault(key, set()).add((value["team_id"], value["stat_scope"]))
+    keys = tuple(
+        key
+        for key, rows in supplied.items()
+        if key[0] not in protected and any(scope == "TEAM" for _, scope in rows)
     )
     table = Base.metadata.tables[layout.table]
     grain = tuple_(table.c.player_id, table.c.season_start_year, table.c.situation)
-    for page in batched(team_keys - total_keys, STAT_PAGE_SIZE):
-        connection.execute(
-            delete(table).where(
+    stale: list[int] = []
+    for page in batched(keys, STAT_PAGE_SIZE):
+        stored = connection.execute(
+            select(
+                table.c.id,
+                table.c.player_id,
+                table.c.season_start_year,
+                table.c.situation,
+                table.c.team_id,
+                table.c.stat_scope,
+            ).where(
                 table.c.source_id == source_id,
-                table.c.stat_scope == "TOTAL",
+                table.c.game_type == REGULAR_SEASON,
                 grain.in_(page),
             )
         )
+        stale.extend(
+            row_id
+            for row_id, player_id, season, situation, team_id, scope in stored
+            if (team_id, scope) not in supplied[player_id, season, situation]
+        )
+    for page in batched(stale, STAT_PAGE_SIZE):
+        connection.execute(delete(table).where(table.c.id.in_(page)))
+    return len(stale)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -173,7 +218,7 @@ class PostgresMoneyPuckRepository:
                 connection, source_id, nhl_id, latest
             )
             counts: dict[PlayerKind, int] = {}
-            created = updated = 0
+            created = updated = removed = 0
             for kind in PlayerKind:
                 incoming = (
                     build_stat_values(
@@ -191,8 +236,12 @@ class PostgresMoneyPuckRepository:
                 }
                 values = tuple(by_grain.values())
                 layout = select_stat_layout(kind, advanced=True)
+                protected = find_protected_players(snapshot, kind, player_ids)
                 # Before the write, which counts the source's rows around itself.
-                delete_stale_totals(connection, layout, source_id, values)
+                if protected is not None:
+                    removed += delete_stale_rows(
+                        connection, layout, source_id, values, protected
+                    )
                 new, changed = write_stats(connection, layout, source_id, values)
                 created += new
                 updated += changed
@@ -213,4 +262,5 @@ class PostgresMoneyPuckRepository:
                 f"{skip.source} line {skip.line}: {skip.reason}"
                 for skip in skipped[:STORED_SKIP_REASONS]
             ),
+            stale_rows_removed=removed,
         )

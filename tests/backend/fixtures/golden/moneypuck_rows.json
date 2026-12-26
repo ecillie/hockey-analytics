@@ -737,7 +737,7 @@
   }
  },
  "changed": {
-  "summary": {"goalie": 7, "players": 9, "reconciliation_policy": "retain_missing", "records_created": 2, "records_read": 19, "records_skipped": 1, "records_updated": 16, "skater": 11},
+  "summary": {"goalie": 7, "players": 9, "reconciliation_policy": "retain_missing", "records_created": 2, "records_read": 19, "records_skipped": 1, "records_updated": 16, "skater": 11, "stale_rows_removed": 1},
   "rows": {
    "teams": [
     {"abbreviation": "AAA", "active": false, "city": "Kept Name City", "created_at": "seed", "id": "seed", "name": "Kept Name", "nhl_franchise_id": 110, "nhl_team_id": 10, "updated_at": "changed"},
@@ -1474,7 +1474,7 @@
      "records_updated": 16,
      "records_skipped": 1,
      "error_message": null,
-     "metadata": {"goalie": 7, "players": 9, "reconciliation_policy": "retain_missing", "records_created": 2, "records_read": 19, "records_skipped": 1, "records_updated": 16, "skater": 11}
+     "metadata": {"goalie": 7, "players": 9, "reconciliation_policy": "retain_missing", "records_created": 2, "records_read": 19, "records_skipped": 1, "records_updated": 16, "skater": 11, "stale_rows_removed": 1}
     },
     {
      "id": "first",

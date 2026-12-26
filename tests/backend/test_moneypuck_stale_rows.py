@@ -1,4 +1,4 @@
-"""A MoneyPuck team row removes the total row an earlier run left for its key."""
+"""A MoneyPuck team row removes the rows an earlier run left stale for its key."""
 
 from collections.abc import Generator
 
@@ -8,8 +8,10 @@ from sqlalchemy.engine import Engine
 
 from app.ingestor import ingestion
 from app.ingestor.pipeline.domain import (
+    DataQualityReport,
     MoneyPuckSummary,
     PlayerKind,
+    RowSkip,
     StatRow,
     select_stat_layout,
 )
@@ -48,11 +50,43 @@ def stat(
     )
 
 
-def persist(*rows: StatRow) -> MoneyPuckSummary:
+def skipped_report(kind: PlayerKind, player_id: str | None) -> DataQualityReport:
+    skip = RowSkip(
+        source=f"MoneyPuck {kind} current",
+        line=2,
+        reason="bad",
+        fields=("icetime",),
+        player_id=player_id,
+    )
+    return DataQualityReport(
+        source=f"MoneyPuck {kind}",
+        records_read=1,
+        records_valid=0,
+        duplicate_records=0,
+        seasons=(),
+        skipped=(skip,),
+    )
+
+
+def persist(
+    *rows: StatRow, quality: tuple[DataQualityReport, ...] = ()
+) -> MoneyPuckSummary:
     repository = PostgresMoneyPuckRepository(
         transaction=ingestion.open_database_connection_transaction
     )
-    return repository.persist(MoneyPuckSnapshot(rows=rows, quality=()))
+    return repository.persist(MoneyPuckSnapshot(rows=rows, quality=quality))
+
+
+def teams_stored(database: Engine, kind: PlayerKind) -> set[tuple[str, str | None]]:
+    """Each row as (MoneyPuck id, team abbreviation)."""
+    query = f"""
+        SELECT links.external_id, teams.abbreviation
+        FROM {TABLES[kind]} stats
+        JOIN player_external_ids links ON links.player_id = stats.player_id
+        LEFT JOIN teams ON teams.id = stats.team_id
+    """
+    with database.connect() as connection:
+        return {tuple(row) for row in connection.execute(text(query))}
 
 
 def stored(database: Engine, kind: PlayerKind) -> set[tuple[str, int, str, str, str]]:
@@ -88,6 +122,7 @@ class TestStaleTotal:
             1,
             0,
         )
+        assert summary.stale_rows_removed == 1
 
     def test_counts_are_right_when_other_rows_are_updated(
         self, migrated_database, kind
@@ -170,6 +205,144 @@ class TestKeptTotals:
         }
 
 
+class TestTradedPlayer:
+    def test_the_old_team_row_is_removed_and_counted(self, migrated_database, kind):
+        persist(stat("1", kind=kind, team="AAA"))
+
+        summary = persist(stat("1", kind=kind, team="BBB"))
+
+        assert teams_stored(migrated_database, kind) == {("1", "BBB")}
+        assert summary.stale_rows_removed == 1
+        assert (summary.counts.records_created, summary.counts.records_updated) == (
+            1,
+            0,
+        )
+
+    def test_both_rows_the_run_supplies_are_kept(self, migrated_database, kind):
+        rows = (stat("1", kind=kind, team="AAA"), stat("1", kind=kind, team="BBB"))
+        persist(*rows)
+
+        summary = persist(*rows)
+
+        assert teams_stored(migrated_database, kind) == {("1", "AAA"), ("1", "BBB")}
+        assert summary.stale_rows_removed == 0
+
+    def test_a_run_of_only_a_total_keeps_the_team_row(self, migrated_database, kind):
+        persist(stat("1", kind=kind, team="AAA"))
+
+        persist(stat("1", kind=kind))
+
+        assert teams_stored(migrated_database, kind) == {("1", "AAA"), ("1", None)}
+
+    @pytest.fixture(
+        params=[
+            pytest.param({"external_id": "2"}, id="other-player"),
+            pytest.param(
+                {"external_id": "1", "situation": "5on5"}, id="other-situation"
+            ),
+            pytest.param({"external_id": "1", "season": 2024}, id="other-season"),
+        ]
+    )
+    def other(self, request, kind):
+        return stat(kind=kind, team="CCC", **request.param)
+
+    def test_a_team_row_under_another_key_is_kept(self, migrated_database, kind, other):
+        persist(stat("1", kind=kind, team="AAA"), other)
+
+        persist(stat("1", kind=kind, team="BBB"))
+
+        assert teams_stored(migrated_database, kind) == {
+            ("1", "BBB"),
+            (other.external_id, "CCC"),
+        }
+
+    def test_a_team_row_from_another_source_is_kept(self, migrated_database, kind):
+        persist(stat("1", kind=kind, team="AAA"))
+        copy_to_nhl = f"""
+            INSERT INTO {TABLES[kind]}
+                (player_id, team_id, season_start_year, stat_scope, situation,
+                 source_id)
+            SELECT player_id, team_id, season_start_year, stat_scope, situation,
+                   (SELECT id FROM data_sources WHERE code = 'nhl')
+            FROM {TABLES[kind]}
+        """
+        with migrated_database.begin() as connection:
+            connection.execute(text(copy_to_nhl))
+
+        persist(stat("1", kind=kind, team="BBB"))
+
+        assert {(row[3], row[4]) for row in stored(migrated_database, kind)} == {
+            ("TEAM", "nhl"),
+            ("TEAM", "moneypuck"),
+        }
+        assert teams_stored(migrated_database, kind) == {("1", "AAA"), ("1", "BBB")}
+
+    def test_a_playoff_row_is_kept(self, migrated_database, kind):
+        persist(stat("1", kind=kind, team="AAA"))
+        with migrated_database.begin() as connection:
+            connection.execute(text(f"UPDATE {TABLES[kind]} SET game_type = 3"))
+
+        persist(stat("1", kind=kind, team="BBB"))
+
+        assert teams_stored(migrated_database, kind) == {("1", "AAA"), ("1", "BBB")}
+
+    def test_a_skater_team_row_keeps_the_goalie_team_row(self, migrated_database):
+        persist(stat("1", kind=PlayerKind.GOALIE, team="AAA"))
+
+        persist(stat("1", team="BBB"))
+
+        assert teams_stored(migrated_database, PlayerKind.GOALIE) == {("1", "AAA")}
+
+
+class TestSkippedRows:
+    @pytest.fixture(params=["1", None], ids=["its-player", "unreadable-id"])
+    def skipped_id(self, request) -> str | None:
+        return request.param
+
+    def test_nothing_is_removed(self, migrated_database, kind, skipped_id):
+        persist(stat("1", kind=kind, team="AAA"))
+
+        summary = persist(
+            stat("1", kind=kind, team="BBB"),
+            quality=(skipped_report(kind, skipped_id),),
+        )
+
+        assert teams_stored(migrated_database, kind) == {("1", "AAA"), ("1", "BBB")}
+        assert summary.stale_rows_removed == 0
+
+    def test_another_players_stale_row_is_still_removed(self, migrated_database, kind):
+        persist(stat("1", kind=kind, team="AAA"), stat("2", kind=kind, team="AAA"))
+
+        summary = persist(
+            stat("1", kind=kind, team="BBB"),
+            stat("2", kind=kind, team="BBB"),
+            quality=(skipped_report(kind, "2"),),
+        )
+
+        assert teams_stored(migrated_database, kind) == {
+            ("1", "BBB"),
+            ("2", "AAA"),
+            ("2", "BBB"),
+        }
+        assert summary.stale_rows_removed == 1
+
+    @pytest.fixture
+    def other_kind(self, kind) -> PlayerKind:
+        return next(found for found in PlayerKind if found != kind)
+
+    def test_a_skip_of_the_other_kind_does_not_protect(
+        self, migrated_database, kind, other_kind
+    ):
+        persist(stat("1", kind=kind, team="AAA"))
+
+        persist(
+            stat("1", kind=kind, team="BBB"),
+            quality=(skipped_report(other_kind, None),),
+        )
+
+        assert teams_stored(migrated_database, kind) == {("1", "BBB")}
+
+
 class TestNoKeys:
     @pytest.fixture
     def statements(self) -> Generator[list[str]]:
@@ -186,4 +359,13 @@ class TestNoKeys:
         persist(stat("1"), stat("2", kind=PlayerKind.GOALIE))
 
         assert any("INSERT INTO" in statement for statement in statements)
+        assert not any("DELETE" in statement for statement in statements)
+
+    def test_a_run_with_nothing_stale_issues_no_delete(
+        self, migrated_database, statements
+    ):
+        persist(stat("1", team="AAA"))
+
+        persist(stat("1", team="AAA"))
+
         assert not any("DELETE" in statement for statement in statements)

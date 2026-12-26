@@ -157,6 +157,8 @@ def serialize_summary(
         dimensions["players"] = summary.players
         if len(summary.skip_reasons) > 0:
             reasons["skip_reasons"] = list(summary.skip_reasons)
+        if summary.stale_rows_removed > 0:
+            dimensions["stale_rows_removed"] = summary.stale_rows_removed
     if isinstance(summary, NhlStatsSummary):
         dimensions["team_stints"] = summary.team_stints
     return {
