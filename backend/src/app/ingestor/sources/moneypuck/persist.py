@@ -3,7 +3,16 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import batched
-from sqlalchemy import delete, select, tuple_
+from sqlalchemy import (
+    Text,
+    column,
+    delete,
+    func,
+    select,
+    tuple_,
+    update,
+    values as sql_values,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
@@ -65,6 +74,28 @@ def load_moneypuck_links(
     }
 
 
+def refresh_link_names(
+    connection: Connection, moneypuck_id: int, names: tuple[tuple[str, str], ...]
+) -> None:
+    """Store the new source name on each (external id, name) link that differs."""
+    for page in batched(names, STAT_PAGE_SIZE):
+        incoming = sql_values(
+            column("external_id", Text), column("source_name", Text), name="incoming"
+        ).data(list(page))
+        connection.execute(
+            update(PlayerExternalId)
+            .where(
+                PlayerExternalId.source_id == moneypuck_id,
+                PlayerExternalId.external_id == incoming.c.external_id,
+                PlayerExternalId.source_name.is_distinct_from(incoming.c.source_name),
+            )
+            .values(
+                source_name=incoming.c.source_name,
+                updated_at=func.current_timestamp(),
+            )
+        )
+
+
 def resolve_moneypuck_players(
     connection: Connection,
     moneypuck_id: int,
@@ -84,6 +115,11 @@ def resolve_moneypuck_players(
         for external_id in profiles
         if (moneypuck_id, external_id) in players
     }
+    refresh_link_names(
+        connection,
+        moneypuck_id,
+        tuple((external_id, profiles[external_id].name) for external_id in found),
+    )
     # A player already known only by its NHL id gets the MoneyPuck id too.
     nhl_only = [
         {
