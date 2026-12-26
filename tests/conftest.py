@@ -22,6 +22,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="rewrite the golden NHL ingestion rows from the current code",
     )
+    parser.addoption(
+        "--record-moneypuck-golden",
+        action="store_true",
+        help="rewrite the golden MoneyPuck ingestion rows from the current code",
+    )
 
 
 def pytest_report_header() -> str:

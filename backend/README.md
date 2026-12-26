@@ -166,7 +166,7 @@ Event owners (each event is emitted once, by its owner):
 | Commands | `command.started/finished`: shared command boundary; `command.failed`: exception-to-exit translation, once; `command.cancelled`; `command.verification_failed` | INFO; ERROR; DEBUG; ERROR |
 | Ingestion | `ingestion.started/finished/validated/roster_completed`: run tracker and orchestration | INFO |
 | Ingestion | `ingestion.rows_read`, `page_read`, `profiles_fetched`, `feed_received`, `worker_*`, `request_started`, `retry_scheduled`, `fallback_started/finished`, `batch_started`: source, worker and HTTP boundaries | DEBUG |
-| Ingestion | `ingestion.row_skipped` (a stats row whose own totals disagree; the run fails if every row, or over 1% with at least one allowed, in a season and game type is skipped), `request_recovered`, `fallback_summary`, `snapshot_retained`, `source_unavailable` | WARNING |
+| Ingestion | `ingestion.row_skipped` (NHL: a stats row whose own totals disagree; the run fails if every row, or over 1% with at least one allowed, in a season and game type is skipped. MoneyPuck: a rejected CSV row, see [MoneyPuck rows](#moneypuck-rows)), `ingestion.rows_skipped` (MoneyPuck: a file's total once it skips more than 20 rows), `request_recovered`, `fallback_summary`, `snapshot_retained`, `source_unavailable` | WARNING |
 | Ingestion | `ingestion.batch_committed`, `batch_previewed`: historical service | INFO |
 | Transactions | `transaction.started`; `committed`/`rolled_back` (INFO, cancellation DEBUG); `rollback_failed` (WARNING): DB-API owner | DEBUG (started) |
 | ML | `ml.dataset_ready`, `dataset_validated`, `training_*`, `split_evaluated`, `evaluation_finished`, `metadata_validated`, `metric_gate_passed`, `artifact_*`: orchestration and artifact adapter | INFO; `ml.split_ready` DEBUG |
@@ -224,13 +224,46 @@ Command options and exit codes are in each script's `--help` and
 
 Stages track their state in `ingestion_runs` and use advisory locks to prevent
 concurrent copies. Validation precedes writes; upserts retain rows absent from
-later snapshots. An incomplete roster feed rolls back its update. Historical
+later snapshots (the one exception is
+[stale MoneyPuck rows](#stale-moneypuck-rows)). An incomplete roster feed rolls back its update. Historical
 contract batches retain earlier commits if a later batch fails.
 
 The default source checks expect MoneyPuck seasons 2008–2025, at least 30 NHL
 teams, 500 active NHL players, 100 regular-season schedule games, and a 98%
 CapSpace profile success rate for current contracts. Tests lower volume requirements for small fixtures.
 Review local contract coverage and dry-run results before a production load.
+
+### MoneyPuck rows
+
+Each row of the four CSV files (historical and current season, skaters and
+goalies) is validated on its own, before duplicates are removed. A rejected row,
+including one with more values than the header, is skipped and the rest of the
+file is written:
+
+- `ingestion.row_skipped` names the file (such as `skater.current`), the line and
+  the rejected fields, never the values. Each file logs its first 20; a file with
+  more also logs `ingestion.rows_skipped` with its total.
+- The run fails, writing nothing, when more than 1 percent of any one file's rows
+  are skipped. Season coverage, minimum rows and the duplicate ratio are judged
+  on the good rows.
+- A succeeded run counts skipped rows with duplicates in `records_skipped`, and
+  its metadata holds the first 20 reasons in `skip_reasons`.
+
+A problem with a whole file still fails the run: no rows, a missing or duplicate
+column, malformed quoting, or a name or value that spans lines.
+
+### Stale MoneyPuck rows
+
+When a run supplies a team row for a player, season and situation, stored
+MoneyPuck regular-season rows for the same three that the run does not supply (a
+former team, or a total) are deleted in the same transaction. Rows from other
+sources are never removed. Nothing is removed for a player with a skipped row of
+that kind (skater or goalie) in the run. If a skipped row has no readable player
+id, including any row of the wrong width, nothing of that kind is removed. The
+run metadata records the number deleted as `stale_rows_removed`.
+
+`skip_reasons` and `stale_rows_removed` appear only when there is something to
+report.
 
 Historical CSVs live in `backend/data/`; `TRADEVALUE_DATA_DIR` overrides that
 location. Protect hosted data with real PostgreSQL

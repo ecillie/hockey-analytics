@@ -250,7 +250,7 @@ def ingest_moneypuck(
     options: MoneyPuckOptions | None = None,
     repository: MoneyPuckRepository | None = None,
     context: IngestionContext | None = None,
-) -> dict[str, int | str]:
+) -> dict[str, int | str | list[str]]:
     options = (
         build_moneypuck_options(
             expected_seasons=expected_seasons,
@@ -288,7 +288,7 @@ def ingest_nhl_rosters(
     season_start_year: int | None = None,
     repository: NhlRosterRepository | None = None,
     context: IngestionContext | None = None,
-) -> dict[str, int | str]:
+) -> dict[str, int | str | list[str]]:
     repository = (
         PostgresNhlRosterRepository(
             transaction=DatabaseConnectionTransactionFactory(
@@ -334,7 +334,7 @@ def ingest_nhl_stats(
     repository: NhlStatsRepository | None = None,
     options: NhlStatsOptions | None = None,
     context: IngestionContext | None = None,
-) -> dict[str, int | str]:
+) -> dict[str, int | str | list[str]]:
     options = (
         NhlStatsOptions(first_season=first_season, last_season=last_season)
         if options is None
@@ -385,7 +385,7 @@ def ingest_schedule(
     minimum_games: int = 100,
     repository: ScheduleRepository | None = None,
     context: IngestionContext | None = None,
-) -> dict[str, int | str]:
+) -> dict[str, int | str | list[str]]:
     repository = (
         PostgresScheduleRepository(
             transaction=DatabaseConnectionTransactionFactory(

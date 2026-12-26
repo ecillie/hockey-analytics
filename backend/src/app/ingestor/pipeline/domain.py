@@ -99,6 +99,8 @@ class MoneyPuckSummary:
     skater: int
     goalie: int
     counts: WriteCounts
+    skip_reasons: tuple[str, ...] = ()
+    stale_rows_removed: int = 0
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -122,23 +124,32 @@ class ScheduleSummary:
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
+class RowSkip:
+    source: str
+    line: int
+    reason: str
+    fields: tuple[str, ...]
+    player_id: str | None
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
 class DataQualityReport:
     source: str
     records_read: int
     records_valid: int
     duplicate_records: int
     seasons: tuple[int, ...]
+    skipped: tuple[RowSkip, ...] = ()
 
     @property
     def duplicate_ratio(self) -> float:
-        return (
-            self.duplicate_records / self.records_read if self.records_read > 0 else 0.0
-        )
+        good = self.records_read - len(self.skipped)
+        return self.duplicate_records / good if good > 0 else 0.0
 
 
 def serialize_summary(
     summary: MoneyPuckSummary | NhlStatsSummary | RosterSummary | ScheduleSummary,
-) -> dict[str, int | str]:
+) -> dict[str, int | str | list[str]]:
     from app.ingestor.pipeline.util import (
         serialize_summary as serialize_report,
     )

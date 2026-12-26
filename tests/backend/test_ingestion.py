@@ -129,14 +129,14 @@ def test_season_and_ordered_team_helpers():
     assert source_utils.order_team_abbreviations(" TOT, bad value,NYR ") == ("NYR",)
 
 
-def test_csv_parser_rejects_duplicate_columns_and_extra_values():
+def test_csv_parser_rejects_duplicate_columns_and_keeps_extra_values():
     with pytest.raises(
         ingestion.IngestionValidationError, match="duplicate CSV columns"
     ):
         source_utils.parse_csv("playerId,playerId\n1,2\n", source="fixture")
 
-    with pytest.raises(ingestion.IngestionValidationError, match="too many values"):
-        source_utils.parse_csv("playerId,season\n1,2025,extra\n", source="fixture")
+    rows = source_utils.parse_csv("playerId,season\n1,2025,extra\n", source="fixture")
+    assert rows == [{"playerId": "1", "season": "2025", None: ["extra"]}]
 
 
 class TestRequiredFieldsAndSeasonTypeValidation:

@@ -26,6 +26,8 @@ class MemoryMoneyPuckRepository:
                 records_read=sum(r.records_read for r in snapshot.quality),
                 records_created=len(snapshot.rows),
                 records_updated=0,
-                records_skipped=sum(r.duplicate_records for r in snapshot.quality),
+                records_skipped=sum(
+                    r.duplicate_records + len(r.skipped) for r in snapshot.quality
+                ),
             ),
         )
