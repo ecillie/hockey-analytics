@@ -79,7 +79,11 @@ Rules the pipeline keeps:
 - Services finish all quality checks before handing immutable snapshots to
   persistence. Each repository owns one stage transaction, and a failed batch
   rolls back that stage.
-- Upserts keep records absent from a later snapshot; absence is never deletion.
+- Upserts keep records absent from a later snapshot; absence is not deletion,
+  with one exception. Where a MoneyPuck run supplies a team row for a player,
+  season and situation, stored MoneyPuck rows for that key that the run does not
+  supply (another team, or a total) are removed, except for players with a
+  skipped row; the count is recorded as `stale_rows_removed`.
   Existing external-ID links and season-ending team assignments are preserved.
 - Importing or constructing an adapter reads no environment and makes no
   requests. The command boundary reads `AHL_FEED_KEY`, `AHL_SEASON_ID` and

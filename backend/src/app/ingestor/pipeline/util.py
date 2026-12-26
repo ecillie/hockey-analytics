@@ -112,26 +112,39 @@ def hash_source_row(row: dict[str, object]) -> str:
 
 
 def parse_csv(text: str, *, source: str) -> list[dict[str, object]]:
-    reader = csv.DictReader(io.StringIO(text))
-    fieldnames = reader.fieldnames
-    if fieldnames is None:
-        fieldnames = []
-    duplicates = sorted({name for name in fieldnames if fieldnames.count(name) > 1})
-    if len(duplicates) > 0:
+    # Strict, so a stray quote cannot silently swallow the rows that follow it.
+    reader = csv.DictReader(io.StringIO(text), strict=True)
+    try:
+        fieldnames = reader.fieldnames
+        if fieldnames is None:
+            fieldnames = []
+        duplicates = sorted({name for name in fieldnames if fieldnames.count(name) > 1})
+        if len(duplicates) > 0:
+            raise PayloadViolation(
+                source=source, reason=f"duplicate CSV columns: {', '.join(duplicates)}"
+            )
+        rows = list(reader)
+    except csv.Error as error:
         raise PayloadViolation(
-            source=source, reason=f"duplicate CSV columns: {', '.join(duplicates)}"
-        )
-    rows = list(reader)
-    if any(None in row for row in rows):
+            source=source, reason=f"malformed CSV: {error}"
+        ) from error
+    # Two stray quotes that pair up pass the strict reader and merge the rows
+    # between them into one value, so no name or value may span lines.
+    # An over-long row holds its extra values in a list under the None key.
+    cells = [*fieldnames]
+    for row in rows:
+        for value in row.values():
+            cells.extend(value if isinstance(value, list) else [value])
+    if any("\n" in str(cell) or "\r" in str(cell) for cell in cells):
         raise PayloadViolation(
-            source=source, reason="malformed CSV row has too many values"
+            source=source, reason="malformed CSV value contains a line break"
         )
     return rows
 
 
 def serialize_summary(
     summary: MoneyPuckSummary | NhlStatsSummary | RosterSummary | ScheduleSummary,
-) -> dict[str, int | str]:
+) -> dict[str, int | str | list[str]]:
     if isinstance(summary, RosterSummary):
         return {"teams": summary.teams, "active_players": summary.active_players}
     dimensions = (
@@ -139,8 +152,13 @@ def serialize_summary(
         if isinstance(summary, ScheduleSummary)
         else {"skater": summary.skater, "goalie": summary.goalie}
     )
+    reasons: dict[str, list[str]] = {}
     if isinstance(summary, MoneyPuckSummary):
         dimensions["players"] = summary.players
+        if len(summary.skip_reasons) > 0:
+            reasons["skip_reasons"] = list(summary.skip_reasons)
+        if summary.stale_rows_removed > 0:
+            dimensions["stale_rows_removed"] = summary.stale_rows_removed
     if isinstance(summary, NhlStatsSummary):
         dimensions["team_stints"] = summary.team_stints
     return {
@@ -150,4 +168,5 @@ def serialize_summary(
         "records_updated": summary.counts.records_updated,
         "records_skipped": summary.counts.records_skipped,
         "reconciliation_policy": "retain_missing",
+        **reasons,
     }

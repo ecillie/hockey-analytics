@@ -49,6 +49,14 @@ class DuplicateRatioViolation(IngestionValidationError):
         )
 
 
+class SkippedRatioViolation(IngestionValidationError):
+    def __init__(self, *, source: str, actual: float, maximum: float) -> None:
+        self.source = source
+        self.actual = actual
+        self.maximum = maximum
+        super().__init__(f"{source}: skipped ratio {actual:.2%} exceeds {maximum:.2%}")
+
+
 class RowValueViolation(IngestionValidationError):
     def __init__(self, *, source: str, row: int, field: str, reason: str) -> None:
         self.source = source

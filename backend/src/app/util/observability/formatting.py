@@ -120,6 +120,8 @@ def sanitize_context(
         "player_kind",
         "player_id",
         "revision",
+        "file",
+        "fields",
     )
     numbers = (
         "run_id",
@@ -234,6 +236,8 @@ def render_bounded_diagnostic(
             "revision",
             "game_type",
             "failed",
+            "file",
+            "fields",
             "line",
             "rows",
             "mae",

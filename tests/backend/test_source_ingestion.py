@@ -140,8 +140,6 @@ class TestMoneyPuckBoundary:
             pytest.param("missing-season", id="historical-coverage"),
             pytest.param("duplicate-ratio", id="duplicate-ratio"),
             pytest.param("required-column", id="required-column"),
-            pytest.param("negative-time", id="negative-ice-time"),
-            pytest.param("fractional-games", id="fractional-games"),
         ]
     )
     def invalid_stage(self, request, source_puck_options, source_puck_csv):
@@ -152,14 +150,6 @@ class TestMoneyPuckBoundary:
             options = replace(options, maximum_duplicate_ratio=0.01)
         if request.param == "required-column":
             options.skater_file.write_text("bad_column\ninvalid\n")
-        if request.param == "negative-time":
-            source_puck_csv[options.skater_url] = source_puck_csv[
-                options.skater_url
-            ].replace("1500", "-1500")
-        if request.param == "fractional-games":
-            source_puck_csv[options.skater_url] = source_puck_csv[
-                options.skater_url
-            ].replace(",15,", ",15.5,")
         repository = MemoryMoneyPuckRepository()
         return RepositoryStage(
             service=MoneyPuckService(
@@ -175,6 +165,38 @@ class TestMoneyPuckBoundary:
         with pytest.raises(IngestionValidationError):
             service.ingest()
         assert repository.snapshots == []
+
+    @pytest.fixture(
+        params=[
+            pytest.param(("1500", "-1500"), id="negative-ice-time"),
+            pytest.param((",15,", ",15.5,"), id="fractional-games"),
+        ]
+    )
+    def bad_row_stage(self, request, source_puck_options, source_puck_csv):
+        options = replace(source_puck_options, maximum_skipped_ratio=0.5)
+        url = options.skater_url
+        source_puck_csv[url] = source_puck_csv[url].replace(*request.param)
+        repository = MemoryMoneyPuckRepository()
+        return RepositoryStage(
+            service=MoneyPuckService(
+                client=MemorySourceClient(csv_files=source_puck_csv),
+                repository=repository,
+                options=options,
+            ),
+            repository=repository,
+        )
+
+    def test_a_bad_row_is_skipped_and_the_earlier_duplicate_is_kept(
+        self, bad_row_stage
+    ):
+        service, repository = bad_row_stage.service, bad_row_stage.repository
+        service.ingest()
+        current = next(
+            row
+            for row in repository.snapshots[0].rows
+            if row.kind == PlayerKind.SKATER and row.season == 2025
+        )
+        assert current.metrics[:2] == (12, 1300)
 
 
 class TestStatsPagination:
@@ -660,14 +682,19 @@ class TestSessionLifetimeCleanup:
 class TestInvalidQualityOptions:
     @pytest.fixture(
         params=[
-            pytest.param(float("nan"), id="nan-ratio"),
-            pytest.param(float("inf"), id="infinite-ratio"),
-            pytest.param(-1.0, id="negative-ratio"),
-            pytest.param(1.5, id="ratio-above-one"),
+            pytest.param({"maximum_duplicate_ratio": float("nan")}, id="nan-ratio"),
+            pytest.param(
+                {"maximum_duplicate_ratio": float("inf")}, id="infinite-ratio"
+            ),
+            pytest.param({"maximum_duplicate_ratio": -1.0}, id="negative-ratio"),
+            pytest.param({"maximum_duplicate_ratio": 1.5}, id="ratio-above-one"),
+            pytest.param({"maximum_skipped_ratio": float("nan")}, id="nan-skipped"),
+            pytest.param({"maximum_skipped_ratio": -0.1}, id="negative-skipped"),
+            pytest.param({"maximum_skipped_ratio": 1.5}, id="skipped-above-one"),
         ]
     )
     def stage(self, request, source_puck_options, source_puck_csv):
-        options = replace(source_puck_options, maximum_duplicate_ratio=request.param)
+        options = replace(source_puck_options, **request.param)
         client = MemorySourceClient(csv_files=source_puck_csv)
         repository = MemoryMoneyPuckRepository()
         return ClientStage(
