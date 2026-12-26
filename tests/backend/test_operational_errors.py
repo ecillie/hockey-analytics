@@ -4,18 +4,22 @@ import asyncio
 
 import pytest
 
-from app.config import ConfigurationError, get_api_settings, get_database_settings
-from app.shared.environment import resolve_database_url
-from app.shared.smoke import ContainerReadinessError, SmokeResponseError
-from app.shared.tests.fakes import StageOutcome
-from app.shared.tests.resources import (
+from app.util.config import ConfigurationError
+from app.util.environment import (
+    load_api_settings,
+    load_database_settings,
+    resolve_database_url,
+)
+from app.util.smoke import ContainerReadinessError, SmokeResponseError
+from app.util.tests.fakes import StageOutcome
+from app.util.tests.resources import (
     ResourceProbe,
     RepairFailureScenario,
     TeamStintQueryScenario,
     TeamStintQueryProbe,
 )
-from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
-from backend.database import backfill_team_stints, container_smoke, migration_smoke
+from app.ingestor.derived.team_stints.repository import TeamStintQuery
+from app.db.tooling import backfill_team_stints, container_smoke, migration_smoke
 
 
 class TestInjectedTeamStintQuery:
@@ -100,7 +104,7 @@ class TestOperationalEnvironment:
 class TestIntentionalEmptySettings:
     @pytest.fixture
     def settings(self):
-        return get_database_settings(
+        return load_database_settings(
             {
                 "ENV": "dev",
                 "DEV_DATABASE_URL": " ",
@@ -115,12 +119,15 @@ class TestIntentionalEmptySettings:
         )
 
     def test_empty_settings_keep_component_and_default_fallbacks(self, settings):
-        assert settings.database_url == "postgresql://user@localhost:5432/db"
+        assert (
+            settings.database_url.get_secret_value()
+            == "postgresql://user@localhost:5432/db"
+        )
         assert settings.pool_size == 2
 
     @pytest.fixture
     def api_settings(self):
-        return get_api_settings(
+        return load_api_settings(
             {"CORS_ORIGINS": " https://example.test, ,", "CORS_ORIGIN_REGEX": " "}
         )
 

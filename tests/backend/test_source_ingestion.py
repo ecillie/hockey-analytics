@@ -3,16 +3,16 @@
 from dataclasses import replace
 import asyncio
 import requests
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 from copy import deepcopy
 from pydantic import TypeAdapter, ValidationError
-from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (
+from app.ingestor.pipeline.schemas import (
     Integer,
     SchedulePage,
     StatsPage,
     TeamAbbreviation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     RepositoryStage,
     ClientStage,
     BorrowedTransport,
@@ -29,58 +29,68 @@ from threading import Barrier, Lock
 import json
 from math import isfinite
 from hypothesis import given
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.strategies import (
+from app.ingestor.pipeline.tests.strategies import (
     generate_optional_numbers,
 )
 import pytest
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     PlayerKind,
     serialize_summary,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     IngestionValidationError,
     IntegerValueViolation,
     TeamAbbreviationViolation,
     OptionsViolation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion import util as source_utils
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline import util as source_utils
+from app.ingestor.pipeline.repository import (
     http as source_http,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.contracts.repository import http as profile_http
+from app.ingestor.pipeline.repository.http import (
     SourceHttpOptions,
     SessionSourceClient,
     SynchronizedSourceClient,
 )
-from app.ScriptingFiles.FullDataScript.ingestion import BorrowedSourceClientFactory
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.ingestion import BorrowedSourceClientFactory
+from app.ingestor.sources.moneypuck.client import (
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
     StatsJob,
-    NhlRosterOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.stats.client import (
     NhlStatsService,
-    NhlRosterService,
     fetch_stats_pages,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.rosters.rules import (
+    NhlRosterOptions,
+)
+from app.ingestor.sources.nhl.rosters.client import (
+    NhlRosterService,
+)
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.services import (
+from app.ingestor.sources.nhl.schedule.client import (
     ScheduleService,
+)
+from app.ingestor.sources.nhl.schedule.parse import (
     parse_schedule_page,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     OwnedClientFactory,
     ManagedResponse,
     ManagedSession,
     ManagedSessionFactory,
+)
+from app.ingestor.sources.moneypuck.tests.fakes import (
     MemoryMoneyPuckRepository,
+)
+from app.ingestor.sources.nhl.tests.fakes import (
     MemoryNhlStatsRepository,
     MemoryRosterRepository,
     MemoryScheduleRepository,
@@ -130,8 +140,6 @@ class TestMoneyPuckBoundary:
             pytest.param("missing-season", id="historical-coverage"),
             pytest.param("duplicate-ratio", id="duplicate-ratio"),
             pytest.param("required-column", id="required-column"),
-            pytest.param("negative-time", id="negative-ice-time"),
-            pytest.param("fractional-games", id="fractional-games"),
         ]
     )
     def invalid_stage(self, request, source_puck_options, source_puck_csv):
@@ -142,14 +150,6 @@ class TestMoneyPuckBoundary:
             options = replace(options, maximum_duplicate_ratio=0.01)
         if request.param == "required-column":
             options.skater_file.write_text("bad_column\ninvalid\n")
-        if request.param == "negative-time":
-            source_puck_csv[options.skater_url] = source_puck_csv[
-                options.skater_url
-            ].replace("1500", "-1500")
-        if request.param == "fractional-games":
-            source_puck_csv[options.skater_url] = source_puck_csv[
-                options.skater_url
-            ].replace(",15,", ",15.5,")
         repository = MemoryMoneyPuckRepository()
         return RepositoryStage(
             service=MoneyPuckService(
@@ -165,6 +165,38 @@ class TestMoneyPuckBoundary:
         with pytest.raises(IngestionValidationError):
             service.ingest()
         assert repository.snapshots == []
+
+    @pytest.fixture(
+        params=[
+            pytest.param(("1500", "-1500"), id="negative-ice-time"),
+            pytest.param((",15,", ",15.5,"), id="fractional-games"),
+        ]
+    )
+    def bad_row_stage(self, request, source_puck_options, source_puck_csv):
+        options = replace(source_puck_options, maximum_skipped_ratio=0.5)
+        url = options.skater_url
+        source_puck_csv[url] = source_puck_csv[url].replace(*request.param)
+        repository = MemoryMoneyPuckRepository()
+        return RepositoryStage(
+            service=MoneyPuckService(
+                client=MemorySourceClient(csv_files=source_puck_csv),
+                repository=repository,
+                options=options,
+            ),
+            repository=repository,
+        )
+
+    def test_a_bad_row_is_skipped_and_the_earlier_duplicate_is_kept(
+        self, bad_row_stage
+    ):
+        service, repository = bad_row_stage.service, bad_row_stage.repository
+        service.ingest()
+        current = next(
+            row
+            for row in repository.snapshots[0].rows
+            if row.kind == PlayerKind.SKATER and row.season == 2025
+        )
+        assert current.metrics[:2] == (12, 1300)
 
 
 class TestStatsPagination:
@@ -650,14 +682,19 @@ class TestSessionLifetimeCleanup:
 class TestInvalidQualityOptions:
     @pytest.fixture(
         params=[
-            pytest.param(float("nan"), id="nan-ratio"),
-            pytest.param(float("inf"), id="infinite-ratio"),
-            pytest.param(-1.0, id="negative-ratio"),
-            pytest.param(1.5, id="ratio-above-one"),
+            pytest.param({"maximum_duplicate_ratio": float("nan")}, id="nan-ratio"),
+            pytest.param(
+                {"maximum_duplicate_ratio": float("inf")}, id="infinite-ratio"
+            ),
+            pytest.param({"maximum_duplicate_ratio": -1.0}, id="negative-ratio"),
+            pytest.param({"maximum_duplicate_ratio": 1.5}, id="ratio-above-one"),
+            pytest.param({"maximum_skipped_ratio": float("nan")}, id="nan-skipped"),
+            pytest.param({"maximum_skipped_ratio": -0.1}, id="negative-skipped"),
+            pytest.param({"maximum_skipped_ratio": 1.5}, id="skipped-above-one"),
         ]
     )
     def stage(self, request, source_puck_options, source_puck_csv):
-        options = replace(source_puck_options, maximum_duplicate_ratio=request.param)
+        options = replace(source_puck_options, **request.param)
         client = MemorySourceClient(csv_files=source_puck_csv)
         repository = MemoryMoneyPuckRepository()
         return ClientStage(

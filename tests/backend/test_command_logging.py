@@ -5,18 +5,51 @@ import os
 import subprocess
 import sys
 import textwrap
+from concurrent.futures import Future, ThreadPoolExecutor
 
 import pytest
 
-from app.shared.observability.domain import LogFormat, LogLevel
-from app.shared.tests.fakes import ProcessFieldObservation, ProcessOutputObservation
+from app.util.observability.domain import LogFormat, LogLevel
+from app.util.tests.fakes import ProcessFieldObservation, ProcessOutputObservation
+
+
+class ProcessRunner:
+    """Start fresh-process runs ahead of the tests that read their results.
+
+    Each case still gets its own process; only the wall time overlaps.
+    """
+
+    def __init__(self) -> None:
+        self.pool = ThreadPoolExecutor(max_workers=os.cpu_count() or 4)
+        self.futures: dict[tuple, Future] = {}
+
+    def submit(self, key, arguments, environment) -> Future:
+        if key not in self.futures:
+            self.futures[key] = self.pool.submit(
+                subprocess.run,
+                arguments,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        return self.futures[key]
+
+
+@pytest.fixture(scope="module")
+def runner():
+    process_runner = ProcessRunner()
+    yield process_runner
+    process_runner.pool.shutdown(wait=True, cancel_futures=True)
 
 
 class TestOpenApiLogging:
     script = textwrap.dedent("""
         import sys
         from backend import export_openapi
-        from app.shared.tests.fakes import FailingAction
+        from unittest.mock import Mock
+        from app.util.tests.fakes import FailingAction
 
         def main() -> int:
             mode, output = sys.argv[1:]
@@ -143,88 +176,80 @@ class TestOperationalFailureLogging:
     script = textwrap.dedent("""
         import importlib
         import sys
-        from app.shared.tests.fakes import FailingAction
+        from unittest.mock import Mock
+        from app.util.tests.fakes import FailingAction
 
         def main() -> int:
             module_name, action = sys.argv[1:]
             command = importlib.import_module(module_name)
             setattr(command, action, FailingAction())
+            if module_name == 'app.db.tooling.migration_smoke':
+                command.load_database_settings = Mock()
             return command.main([])
         if __name__ == '__main__':
             raise SystemExit(main())
     """)
 
-    @pytest.fixture(
-        params=[
-            pytest.param(
-                ("backend.database.container_smoke", "execute_command"), id="container"
-            ),
-            pytest.param(
-                ("backend.database.schema_snapshot", "execute_command"), id="snapshot"
-            ),
-            pytest.param(
-                ("backend.database.verify_migrations", "execute_command"), id="history"
-            ),
-            pytest.param(
-                ("backend.database.verify_python_rules", "inspect_repository"),
-                id="rules",
-            ),
-            pytest.param(
-                ("backend.database.migration_preflight", "execute_command"),
-                id="preflight",
-            ),
-            pytest.param(
-                ("backend.database.migration_smoke", "execute_command"), id="smoke"
-            ),
-            pytest.param(
-                ("backend.database.backfill_team_stints", "repair_team_stints"),
-                id="repair",
-            ),
-            pytest.param(
-                ("app.ScriptingFiles.FullDataScript.run_all", "run_all"), id="ingestion"
-            ),
-            pytest.param(
-                ("app.ScriptingFiles.FullDataScript.populate_roster_status", "init_db"),
-                id="roster",
-            ),
-            pytest.param(
-                ("app.ScriptingFiles.FullDataScript.capspace", "init_db"),
-                id="contracts",
-            ),
-            pytest.param(
-                ("ml.pipelines.load_salary_cap", "load_salary_cap"), id="ml-caps"
-            ),
-            pytest.param(
-                ("ml.pipelines.load_player_stats", "load_player_stats"), id="ml-players"
-            ),
-            pytest.param(
-                ("ml.pipelines.build_model_dataset", "build_model_dataset"),
-                id="ml-dataset",
-            ),
-            pytest.param(
-                ("ml.pipelines.run_pipeline", "run_pipeline"), id="ml-pipeline"
-            ),
-            pytest.param(
-                ("ml.features.build_features", "build_features"), id="ml-features"
-            ),
-            pytest.param(
-                ("ml.features.replacement_level", "calculate_replacement_level"),
-                id="ml-replacement",
-            ),
-            pytest.param(
-                ("ml.training.train_skater_value", "train_skater_model"),
-                id="ml-training",
-            ),
-            pytest.param(
-                ("ml.evaluation.evaluate_skater_model", "evaluate_model"),
-                id="ml-evaluation",
-            ),
-            pytest.param(
-                ("ml.evaluation.gate", "validate_committed_model_metadata"),
-                id="ml-gate",
-            ),
-        ]
+    commands = (
+        pytest.param(
+            ("app.db.tooling.container_smoke", "execute_command"), id="container"
+        ),
+        pytest.param(
+            ("app.db.tooling.verify_migrations", "execute_command"), id="history"
+        ),
+        pytest.param(
+            ("app.db.tooling.verify_python_rules", "inspect_repository"),
+            id="rules",
+        ),
+        pytest.param(
+            ("app.db.tooling.migration_preflight", "execute_command"),
+            id="preflight",
+        ),
+        pytest.param(("app.db.tooling.migration_smoke", "execute_command"), id="smoke"),
+        pytest.param(
+            ("app.db.tooling.backfill_team_stints", "repair_team_stints"),
+            id="repair",
+        ),
+        pytest.param(("app.ingestor.run_all", "run_all"), id="ingestion"),
+        pytest.param(
+            ("app.ingestor.derived.roster_status.populate_roster_status", "init_db"),
+            id="roster",
+        ),
+        pytest.param(
+            ("app.ingestor.sources.capspace.capspace", "init_db"),
+            id="contracts",
+        ),
+        pytest.param(("ml.pipelines.load_salary_cap", "load_salary_cap"), id="ml-caps"),
+        pytest.param(
+            ("ml.pipelines.load_player_stats", "load_player_stats"), id="ml-players"
+        ),
+        pytest.param(
+            ("ml.pipelines.build_model_dataset", "build_model_dataset"),
+            id="ml-dataset",
+        ),
+        pytest.param(("ml.pipelines.run_pipeline", "run_pipeline"), id="ml-pipeline"),
+        pytest.param(
+            ("ml.features.build_features", "build_features"), id="ml-features"
+        ),
+        pytest.param(
+            ("ml.features.replacement_level", "calculate_replacement_level"),
+            id="ml-replacement",
+        ),
+        pytest.param(
+            ("ml.training.train_skater_value", "train_skater_model"),
+            id="ml-training",
+        ),
+        pytest.param(
+            ("ml.evaluation.evaluate_skater_model", "evaluate_model"),
+            id="ml-evaluation",
+        ),
+        pytest.param(
+            ("ml.evaluation.gate", "validate_committed_model_metadata"),
+            id="ml-gate",
+        ),
     )
+
+    @pytest.fixture(params=commands)
     def command(self, request):
         return request.param
 
@@ -243,23 +268,49 @@ class TestOperationalFailureLogging:
     def level(self, request):
         return request.param
 
-    @pytest.fixture
-    def completed(self, command, format, level):
-        return subprocess.run(
-            [sys.executable, "-c", self.script, *command],
-            env={
-                **os.environ,
-                "LOG_LEVEL": level.name,
-                "LOG_FORMAT": format.value,
-                "ENV": "",
-                "TRADEVALUE_ENV_FILE": os.devnull,
-                "PYTHONWARNINGS": "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
-            },
-            capture_output=True,
-            text=True,
-            timeout=20,
-            check=False,
+    invalid_fields = ("LOG_LEVEL", "LOG_FORMAT")
+
+    @classmethod
+    def environment(cls, **overrides):
+        return {
+            **os.environ,
+            "LOG_LEVEL": "INFO",
+            "LOG_FORMAT": "json",
+            "ENV": "",
+            "TRADEVALUE_ENV_FILE": os.devnull,
+            "PYTHONWARNINGS": "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
+            **overrides,
+        }
+
+    @classmethod
+    def start(cls, runner, command, **overrides):
+        return runner.submit(
+            (command, tuple(sorted(overrides.items()))),
+            [sys.executable, "-c", cls.script, *command],
+            cls.environment(**overrides),
         )
+
+    @pytest.fixture
+    def started(self, runner):
+        commands = [case.values[0] for case in self.commands]
+        for level in (LogLevel.INFO, LogLevel.DEBUG, LogLevel.CRITICAL):
+            for command in commands:
+                for format in LogFormat:
+                    self.start(
+                        runner,
+                        command,
+                        LOG_LEVEL=level.name,
+                        LOG_FORMAT=format.value,
+                    )
+        for field in self.invalid_fields:
+            for command in commands:
+                self.start(runner, command, **{field: "invalid_secret"})
+
+    @pytest.fixture
+    def completed(self, started, runner, command, format, level):
+        return self.start(
+            runner, command, LOG_LEVEL=level.name, LOG_FORMAT=format.value
+        ).result()
 
     def test_boundary_owns_one_safe_error_with_stable_exit(self, completed, level):
         assert completed.returncode == 1
@@ -289,25 +340,9 @@ class TestOperationalFailureLogging:
             pytest.param("LOG_FORMAT", id="invalid-format"),
         ]
     )
-    def invalid_completed(self, command, request):
-        environment = {
-            **os.environ,
-            "LOG_LEVEL": "INFO",
-            "LOG_FORMAT": "json",
-            "ENV": "",
-            "TRADEVALUE_ENV_FILE": os.devnull,
-            "PYTHONWARNINGS": "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
-        }
-        environment[request.param] = "invalid_secret"
-        process = subprocess.run(
-            [sys.executable, "-c", self.script, *command],
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=20,
-            check=False,
-        )
-        return ProcessFieldObservation(process=process, field=request.param)
+    def invalid_completed(self, started, runner, command, request):
+        process = self.start(runner, command, **{request.param: "invalid_secret"})
+        return ProcessFieldObservation(process=process.result(), field=request.param)
 
     def test_invalid_settings_fail_before_the_work_boundary(self, invalid_completed):
         completed = invalid_completed.process
@@ -317,3 +352,63 @@ class TestOperationalFailureLogging:
         assert "invalid_secret" not in completed.stderr
         assert "source unavailable" not in completed.stderr
         assert "Traceback" not in completed.stderr
+
+
+class TestCatalogDiffFailureLogging(TestOperationalFailureLogging):
+    script = textwrap.dedent("""
+        import importlib
+        import sys
+        from app.util.tests.fakes import FailingAction
+
+        def main() -> int:
+            module_name, action, *arguments = sys.argv[1:]
+            command = importlib.import_module(module_name)
+            setattr(command, action, FailingAction())
+            return command.main(arguments)
+        if __name__ == '__main__':
+            raise SystemExit(main())
+    """)
+
+    commands = (
+        pytest.param(
+            (
+                "app.db.tooling.catalog_diff",
+                "build_scratch_catalog",
+                "--target-url",
+                "postgresql://u:p@localhost/target",
+                "--scratch-url",
+                "postgresql://u:p@localhost/tradevalue_test_scratch",
+            ),
+            id="catalog-diff",
+        ),
+    )
+
+
+class TestStampBaselineFailureLogging(TestOperationalFailureLogging):
+    script = textwrap.dedent("""
+        import importlib
+        import sys
+        from app.util.tests.fakes import FailingAction
+
+        def main() -> int:
+            module_name, action, *arguments = sys.argv[1:]
+            command = importlib.import_module(module_name)
+            setattr(command, action, FailingAction())
+            return command.main(arguments)
+        if __name__ == '__main__':
+            raise SystemExit(main())
+    """)
+
+    commands = (
+        pytest.param(
+            (
+                "app.db.tooling.stamp_baseline",
+                "build_scratch_catalog",
+                "--target-url",
+                "postgresql://u:p@localhost/target",
+                "--scratch-url",
+                "postgresql://u:p@localhost/tradevalue_test_scratch",
+            ),
+            id="stamp-baseline",
+        ),
+    )

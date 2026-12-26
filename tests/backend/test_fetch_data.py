@@ -8,7 +8,7 @@ from typing import BinaryIO
 
 import pytest
 
-from app.ScriptingFiles.FullDataScript.fetch_data import (
+from app.ingestor.fetch_data import (
     BlobNameError,
     EmptyBlobContainerError,
     fetch_data,
@@ -16,8 +16,8 @@ from app.ScriptingFiles.FullDataScript.fetch_data import (
     read_blob_url,
     resolve_blob_path,
 )
-from app.shared.cli import ExitCode
-from app.config import ConfigurationError
+from app.util.cli import ExitCode
+from app.util.config import ConfigurationError
 
 
 CONTAINER_URL = "https://hockeyanalyticsnpst.blob.core.windows.net/ingestion-data"
@@ -126,11 +126,13 @@ class TestCommand:
         code = main(["--destination", str(tmp_path)], open_source=opener)
         assert code == ExitCode.FAILURE
 
-    def test_missing_url_exits_two_before_opening_storage(self, monkeypatch, tmp_path):
+    def test_missing_url_exits_two_before_opening_storage(
+        self, monkeypatch, tmp_path, capsys
+    ):
         monkeypatch.setenv("TRADEVALUE_ENV_FILE", str(tmp_path / "missing.env"))
         monkeypatch.delenv("TRADEVALUE_DATA_BLOB_URL", raising=False)
         opener = FakeSourceOpener(source=FakeBlobSource(blobs={}))
-        with pytest.raises(SystemExit) as raised:
-            main(["--destination", str(tmp_path)], open_source=opener)
-        assert raised.value.code == 2
+        code = main(["--destination", str(tmp_path)], open_source=opener)
+        assert code == 2
+        assert "TRADEVALUE_DATA_BLOB_URL" in capsys.readouterr().err
         assert opener.opened == []

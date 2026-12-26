@@ -7,15 +7,15 @@ import logging
 
 import pytest
 
-from app import database
-from app.shared.observability.domain import (
+from app.db import database
+from app.util.observability.domain import (
     InvocationContext,
     LogFormat,
     LogLevel,
     LoggingSettings,
 )
-from app.shared.observability.sinks import build_diagnostic_handler
-from app.shared.tests.resources import ResourceProbe
+from app.util.observability.sinks import build_diagnostic_handler
+from app.util.tests.resources import ResourceProbe
 
 
 class TestTransactionLogging:
@@ -53,7 +53,7 @@ class TestTransactionLogging:
         handler = build_diagnostic_handler(
             LoggingSettings(format=format, level=level), output
         )
-        target = logging.getLogger("app.shared.observability")
+        target = logging.getLogger("app.util.observability")
         monkeypatch.setattr(target, "handlers", [handler])
         monkeypatch.setattr(target, "level", logging.DEBUG)
         monkeypatch.setattr(target, "propagate", False)

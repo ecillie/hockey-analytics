@@ -1,26 +1,41 @@
 """Committed batches, failed run accounting, and lock ownership in PostgreSQL."""
 
+from collections import defaultdict
 from collections.abc import Generator
 from pathlib import Path
 import logging
 
 import pytest
-from app.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_cursor
-from app.ScriptingFiles.FullDataScript import capspace
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.shared.observability.domain import InvocationContext
-from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
+from sqlalchemy.engine import Connection
+from app.util.config import AppEnvironment, DatabaseSettings
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_cursor,
+    open_driver_cursor,
+)
+from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.sources.capwages.persist import (
+    resolve_active_player,
+    save_active_snapshot,
+)
+from app.ingestor.pipeline.contracts.domain import (
+    ActiveContractProfile,
+    ActiveContractSnapshot,
+    ActivePlayer,
+)
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.util.observability.domain import InvocationContext
+from app.ingestor.pipeline.contracts.tests.postgres import (
     ContractDatabaseScenario,
     HistoricalFixtureSession,
     open_contract_scenario,
 )
-from app.ScriptingFiles.FullDataScript.tracking.errors import (
+from app.ingestor.pipeline.tracking.errors import (
     ConcurrentIngestionError,
     IngestionBatchError,
     UnknownIngestionSourceError,
 )
-from app.ScriptingFiles.FullDataScript.tracking.repository import (
+from app.ingestor.pipeline.tracking.repository import (
     build_advisory_lock_key,
     open_ingestion_run,
     PostgresIngestionRun,
@@ -68,7 +83,7 @@ class TestCommittedContractBatches:
         with pytest.raises(
             IngestionBatchError, match="late contract batch failed"
         ) as raised:
-            capspace.ingest_historical_contracts(
+            capspace_client.ingest_historical_contracts(
                 failing_batch.session,
                 first_season=2008,
                 last_season=2009,
@@ -101,7 +116,7 @@ class TestCommittedContractBatches:
         caplog.clear()
         failing_batch.remove_batch_failure()
 
-        result = capspace.ingest_historical_contracts(
+        result = capspace_client.ingest_historical_contracts(
             failing_batch.session,
             first_season=2008,
             last_season=2009,
@@ -124,7 +139,7 @@ class TestCommittedContractBatches:
     def test_preview_mutates_neither_contracts_snapshots_nor_tracking(
         self, scenario, logging_context, caplog
     ):
-        summary = capspace.preview_historical_contracts(
+        summary = capspace_client.preview_historical_contracts(
             scenario.session,
             first_season=2008,
             last_season=2009,
@@ -213,7 +228,7 @@ class TestContractSourceOwnership:
             yield scenario
 
     def test_same_source_id_for_another_player_is_a_conflict(self, scenario):
-        result = capspace.ingest_historical_contracts(
+        result = capspace_client.ingest_historical_contracts(
             scenario.session, first_season=2008, last_season=2009, player_id=10001
         )
 
@@ -236,7 +251,7 @@ class TestContractSourceOwnership:
     def test_empty_legacy_nhl_id_stays_an_unfetched_missing_identity(
         self, missing_nhl_id
     ):
-        result = capspace.ingest_historical_contracts(
+        result = capspace_client.ingest_historical_contracts(
             missing_nhl_id.session, first_season=2008, last_season=2009, player_id=10001
         )
 
@@ -247,3 +262,160 @@ class TestContractSourceOwnership:
         with open_database_cursor(missing_nhl_id.connection) as cursor:
             cursor.execute("SELECT external_key,payload->>'status' FROM source_records")
             assert cursor.fetchone() == ("10001", "no_nhl_id")
+
+
+@pytest.mark.integration
+class TestActivePlayerIdentity:
+    @pytest.fixture
+    def scenario(self, disposable_database_url) -> Generator[ContractDatabaseScenario]:
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+        with open_contract_scenario(
+            settings, HistoricalFixtureSession(body="")
+        ) as scenario:
+            yield scenario
+
+    @pytest.fixture
+    def connection(self, scenario, disposable_database_url) -> Generator[Connection]:
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+        with open_database_connection_transaction(settings) as connection:
+            yield connection
+            connection.rollback()
+
+    @pytest.fixture
+    def cursor(self, connection):
+        with open_driver_cursor(connection) as cursor:
+            yield cursor
+
+    @pytest.fixture
+    def capwages_id(self, cursor):
+        cursor.execute("SELECT id FROM data_sources WHERE code='capwages'")
+        return cursor.fetchone()[0]
+
+    def test_mapped_slug_keeps_its_player_over_a_name_match(
+        self, connection, cursor, capwages_id
+    ):
+        cursor.execute("""INSERT INTO players(id,first_name,last_name,birth_date)
+            VALUES (20001,'Renamed','Person',NULL),(20002,'Pat','Doe','1990-01-01')""")
+        cursor.execute(
+            """INSERT INTO player_external_ids(player_id,source_id,external_id)
+               VALUES (20001,%s,'pat-doe')""",
+            (capwages_id,),
+        )
+        item = ActivePlayer(
+            name="Pat Doe",
+            slug="pat-doe",
+            team="DET",
+            position="C",
+            nationality=None,
+            birth_date="1990-01-01",
+        )
+
+        player_id = resolve_active_player(
+            connection,
+            cursor,
+            item,
+            capwages_id,
+            defaultdict(list, {("pat", "doe"): [20002]}),
+        )
+
+        assert player_id == 20001
+
+    @pytest.mark.parametrize(
+        ("stored", "profile", "links"),
+        [
+            pytest.param("1990-01-01", "2000-02-02", False, id="different"),
+            pytest.param("1990-01-01", "1990-01-01", True, id="matching"),
+            pytest.param(None, "1990-01-01", True, id="stored-missing"),
+            pytest.param("1990-01-01", None, True, id="profile-missing"),
+        ],
+    )
+    def test_unmapped_name_match_requires_compatible_birth_date(
+        self, connection, cursor, capwages_id, stored, profile, links
+    ):
+        cursor.execute(
+            """INSERT INTO players(id,first_name,last_name,birth_date)
+               VALUES (20002,'Pat','Doe',%s)""",
+            (stored,),
+        )
+        item = ActivePlayer(
+            name="Pat Doe",
+            slug="pat-doe",
+            team="DET",
+            position="C",
+            nationality=None,
+            birth_date=profile,
+        )
+
+        player_id = resolve_active_player(
+            connection,
+            cursor,
+            item,
+            capwages_id,
+            defaultdict(list, {("pat", "doe"): [20002]}),
+        )
+
+        assert (player_id == 20002) is links
+        cursor.execute(
+            """SELECT player_id FROM player_external_ids
+               WHERE source_id=%s AND external_id='pat-doe'""",
+            (capwages_id,),
+        )
+        assert cursor.fetchall() == [(player_id,)]
+
+    @pytest.fixture
+    def original_and_namesake(self, cursor):
+        cursor.execute("""INSERT INTO players(id,first_name,last_name,birth_date)
+            VALUES (20002,'Pat','Doe','1990-01-01')""")
+        return tuple(
+            ActiveContractProfile(
+                player=ActivePlayer(
+                    name="Pat Doe",
+                    slug=slug,
+                    team="DET",
+                    position="C",
+                    nationality=None,
+                    birth_date=birth_date,
+                ),
+                contracts=(),
+            )
+            for slug, birth_date in (
+                ("pat-doe", "1990-01-01"),
+                ("pat-doe-2", "2000-02-02"),
+            )
+        )
+
+    @pytest.mark.parametrize(
+        "runs",
+        [
+            pytest.param([[0, 1]], id="original-first"),
+            pytest.param([[1, 0]], id="namesake-first"),
+            pytest.param([[1], [1, 0]], id="namesake-from-earlier-run"),
+        ],
+    )
+    def test_namesake_born_on_another_date_does_not_duplicate_the_original(
+        self, connection, cursor, capwages_id, original_and_namesake, runs
+    ):
+        for order in runs:
+            save_active_snapshot(
+                connection,
+                cursor,
+                ActiveContractSnapshot(
+                    profiles=tuple(original_and_namesake[index] for index in order),
+                    failed_slugs=(),
+                ),
+            )
+
+        cursor.execute(
+            """SELECT external_id, player_id = 20002 FROM player_external_ids
+               WHERE source_id=%s ORDER BY external_id""",
+            (capwages_id,),
+        )
+        assert cursor.fetchall() == [("pat-doe", True), ("pat-doe-2", False)]
+        cursor.execute(
+            "SELECT count(*) FROM players WHERE first_name='Pat' AND last_name='Doe'"
+        )
+        assert cursor.fetchone() == (2,)

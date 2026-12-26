@@ -8,8 +8,8 @@ import textwrap
 
 import pytest
 
-from app.shared.observability.domain import LogFormat
-from app.shared.tests.fakes import ProcessFieldObservation
+from app.util.observability.domain import LogFormat
+from app.util.tests.fakes import ProcessFieldObservation
 
 
 @pytest.fixture(
@@ -92,15 +92,12 @@ class TestAlembicCommandLogging:
         )
         if mode == "offline":
             assert "CREATE TABLE players" in completed.stdout
-            assert "20260910_0001" in completed.stdout
+            assert "20261220_0001" in completed.stdout
             rendered = [
                 item for item in events if item["event"] == "migration.step_rendered"
             ]
-            assert len(rendered) == (2 if level == "DEBUG" else 0)
-            assert {item["revision"] for item in rendered} <= {
-                "20260910_0001",
-                "20260920_0002",
-            }
+            assert len(rendered) == (1 if level == "DEBUG" else 0)
+            assert {item["revision"] for item in rendered} <= {"20261220_0001"}
         if level == "INFO":
             assert not any(item["severity"] == "DEBUG" for item in events)
 
@@ -157,10 +154,10 @@ class TestAlembicProgrammaticOwnership:
         from alembic import command
         from alembic.config import Config
         from alembic.util import CommandError
-        from backend.database.migrations import services
-        from app.shared.tests.fakes import StageOutcome
+        from app.db.tooling.migrations import services
+        from app.util.tests.fakes import StageOutcome
         from contextlib import ExitStack, closing
-        from app.shared.cli import ExitCode
+        from app.util.cli import ExitCode
 
         def main() -> int:
             with ExitStack() as resources:

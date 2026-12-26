@@ -1,0 +1,1 @@
+"""Ingestor application package."""

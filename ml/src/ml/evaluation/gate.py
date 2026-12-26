@@ -15,17 +15,16 @@ from ml.evaluation.repository import (
 import argparse
 import logging
 from collections.abc import Sequence
+from functools import partial
 from importlib.resources import as_file, files
 
-from app.shared.cli import ExitCode
-import os
-from app.shared.observability.domain import (
+from app.util.environment import load_logging_settings
+from app.util.cli import ExitCode, run_command
+from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
-    read_logging_settings,
 )
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,
@@ -46,13 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description=__doc__)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = read_logging_settings(os.environ)
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("ml.metric_gate")
     configure_command_exceptions(context)
@@ -66,6 +62,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return ExitCode.FAILURE
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 def execute_command(*, context: InvocationContext | None = None) -> None:

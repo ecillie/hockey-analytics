@@ -9,18 +9,18 @@ from ml.evaluation.services import (
 import argparse
 import logging
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
-from app.shared.cli import ExitCode
-from app.config import load_environment
-from app.shared.observability.domain import (
+from app.util.config import MlPathSettings
+from app.util.environment import load_logging_settings, load_ml_path_settings
+from app.util.cli import ExitCode, run_command
+from app.util.observability.domain import (
     CommandOutcome,
     InvocationContext,
-    read_logging_settings,
 )
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,
@@ -82,18 +82,16 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description=__doc__)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+    settings = load_logging_settings()
+    path_settings = load_ml_path_settings()
     configure_logging(settings)
     context = start_command("ml.evaluate_skater_model")
     configure_command_exceptions(context)
     try:
-        execute_command(context=context)
+        execute_command(path_settings, context=context)
     except Exception:
         logger.exception(
             "Command failed", extra=context.fields | {"event": "command.failed"}
@@ -104,10 +102,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     return ExitCode.SUCCESS
 
 
-def execute_command(*, context: InvocationContext | None = None) -> None:
-    directory = resolve_artifact_directory("TRADEVALUE_MODEL_DIR", Path("models"))
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
+
+
+def execute_command(
+    path_settings: MlPathSettings, *, context: InvocationContext | None = None
+) -> None:
+    directory = resolve_artifact_directory(path_settings.model_dir, Path("models"))
     output = resolve_artifact_directory(
-        "TRADEVALUE_EVALUATION_DIR", Path("evaluation/outputs")
+        path_settings.evaluation_dir, Path("evaluation/outputs")
     )
     paths = ArtifactPaths(
         model=directory.joinpath("skater_value_model.joblib"),

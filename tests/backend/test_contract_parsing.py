@@ -7,8 +7,8 @@ from pathlib import Path
 from types import MappingProxyType
 
 import pytest
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.contracts.domain import (
+from app.ingestor.pipeline.contracts.repository import http as profile_http
+from app.ingestor.pipeline.contracts.domain import (
     AbsenceReason,
     Candidate,
     ContractsAbsent,
@@ -16,7 +16,7 @@ from app.ScriptingFiles.FullDataScript.contracts.domain import (
     ProfileFailure,
     ProfileStatus,
 )
-from app.ScriptingFiles.FullDataScript.contracts.errors import (
+from app.ingestor.pipeline.contracts.errors import (
     ActiveContractError,
     CapSpaceParseError,
     ContractDocumentError,
@@ -24,25 +24,25 @@ from app.ScriptingFiles.FullDataScript.contracts.errors import (
     ProfileSlugError,
     SigningDateParseError,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.active import (
+from app.ingestor.sources.capwages.parse import (
     parse_active_index,
     parse_active_profile,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_capspace_page,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import (
+from app.ingestor.pipeline.contracts.tests.fixtures import (
     SavedResponse,
     SavedSession,
     read_contract_fixture,
 )
-from app.ScriptingFiles.FullDataScript.contracts.util import (
+from app.ingestor.pipeline.contracts.util import (
     parse_money_cents,
     parse_season_start_year,
     parse_signing_date,
 )
 from hypothesis import given
-from app.ScriptingFiles.FullDataScript.contracts.tests.strategies import (
+from app.ingestor.pipeline.contracts.tests.strategies import (
     currency_amounts,
     currency_examples,
     season_examples,

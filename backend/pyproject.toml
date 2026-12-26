@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic==1.19.2", "SQLAlchemy==2.0.23", "psycopg2-binary==2.9.9",
-  "python-dotenv==1.0.0", "fastapi==0.141.1", "uvicorn==0.49.0", "pydantic==2.13.4",
+  "python-dotenv==1.0.0", "fastapi==0.141.1", "uvicorn==0.49.0", "pydantic==2.13.4", "pydantic-settings==2.15.0",
   "opentelemetry-sdk==1.45.2", "azure-monitor-opentelemetry-exporter==1.0.0b59",
 ]
 
@@ -14,8 +14,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/app"]
-exclude = ["src/app/ScriptingFiles/**", "**/__pycache__/**", "src/app/**/tests/**"]
+exclude = ["src/app/ingestor/**", "src/app/db/migrations/**", "src/app/db/tooling/**", "**/__pycache__/**", "src/app/**/tests/**"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/app", "pyproject.toml"]
-exclude = ["src/app/ScriptingFiles/**", "**/__pycache__/**", "src/app/**/tests/**"]
+exclude = ["src/app/ingestor/**", "src/app/db/migrations/**", "src/app/db/tooling/**", "**/__pycache__/**", "src/app/**/tests/**"]

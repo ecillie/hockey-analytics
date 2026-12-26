@@ -1,8 +1,9 @@
 import logging
+import os
 from datetime import date
 from pathlib import Path
-from app.shared.tests.fakes import StageOutcome
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.util.tests.fakes import StageOutcome
+from app.ingestor.pipeline.tests.responses import (
     SavedJsonSession,
     MoneyPuckSession,
     CapWagesSession,
@@ -13,52 +14,52 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
 )
 import pytest
 import requests
-from app.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_cursor, open_database_transaction
+from app.util.config import AppEnvironment, DatabaseSettings
+from app.db.database import open_database_cursor, open_database_transaction
 from psycopg2.errors import lookup
-from app.ScriptingFiles.FullDataScript import ingestion_tracking
-from app.ScriptingFiles.FullDataScript.tracking.repository import count_summary_records
-from app.ScriptingFiles.FullDataScript import (
-    capspace,
-    ingestion,
-    populate_roster_status,
-    team_stints,
-)
-from app.ScriptingFiles.FullDataScript.contracts.domain import ActivePlayer
-from app.ScriptingFiles.FullDataScript.contracts.errors import MoneyParseError
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.tracking import ingestion_tracking
+from app.ingestor.pipeline.tracking.repository import count_summary_records
+from app.ingestor import ingestion
+from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.derived.roster_status import populate_roster_status
+from app.ingestor.derived import team_stints
+from app.ingestor.pipeline.contracts.domain import ActivePlayer
+from app.ingestor.pipeline.contracts.errors import MoneyParseError
+from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
     PlayerKindViolation,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.active import (
+from app.ingestor.sources.capwages.parse import (
     parse_capwages_birth_date,
     parse_active_players,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     ExternalRosterPlayer,
     FetchResult,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import FixedRosterFeed
-from app.ScriptingFiles.FullDataScript.source_ingestion import util as source_utils
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import PlayerKind
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.derived.roster_status.tests.fakes import (
+    FixedRosterFeed,
+    RosterFeedScenario,
+)
+from app.ingestor.pipeline import util as source_utils
+from app.ingestor.pipeline.domain import PlayerKind
+from app.ingestor.pipeline.policy import (
     find_stat_violation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.persist import (
     PostgresMoneyPuckRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.sources.moneypuck.client import (
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
 )
 from sqlalchemy import text
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.ingestor.pipeline.tests.responses import (
     FixtureStatsFactory,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
-    RosterFeedScenario,
+from app.ingestor.sources.tests.scenarios import (
     MoneyPuckFixtureOptions,
     RetainedStageScenario,
     RetainedMoneyPuckScenario,
@@ -128,14 +129,14 @@ def test_season_and_ordered_team_helpers():
     assert source_utils.order_team_abbreviations(" TOT, bad value,NYR ") == ("NYR",)
 
 
-def test_csv_parser_rejects_duplicate_columns_and_extra_values():
+def test_csv_parser_rejects_duplicate_columns_and_keeps_extra_values():
     with pytest.raises(
         ingestion.IngestionValidationError, match="duplicate CSV columns"
     ):
         source_utils.parse_csv("playerId,playerId\n1,2\n", source="fixture")
 
-    with pytest.raises(ingestion.IngestionValidationError, match="too many values"):
-        source_utils.parse_csv("playerId,season\n1,2025,extra\n", source="fixture")
+    rows = source_utils.parse_csv("playerId,season\n1,2025,extra\n", source="fixture")
+    assert rows == [{"playerId": "1", "season": "2025", None: ["extra"]}]
 
 
 class TestRequiredFieldsAndSeasonTypeValidation:
@@ -369,6 +370,29 @@ def test_goalie_totals_allow_goals_without_a_recorded_shot(goals_against, accept
     assert (violation is None) is accepted
 
 
+class TestMoneyPuckDefaultDataDirectory:
+    @pytest.fixture
+    def unconfigured_data_dir(self, monkeypatch):
+        monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+        monkeypatch.delenv("TRADEVALUE_DATA_DIR", raising=False)
+
+    @pytest.fixture
+    def repository_data_dir(self):
+        return Path(__file__).resolve().parents[2] / "backend" / "data"
+
+    @pytest.mark.usefixtures("unconfigured_data_dir")
+    def test_default_files_live_under_the_repository_backend_data_directory(
+        self, repository_data_dir
+    ):
+        options = ingestion.build_moneypuck_options()
+        assert options.skater_file == (
+            repository_data_dir / "skater advanced" / "skaters_2008_to_2024.csv"
+        )
+        assert options.goalie_file == (
+            repository_data_dir / "goalie_advanced" / "goalies_2008_to_2024.csv"
+        )
+
+
 class TestNhlApiParserRejectsSchemaDrift:
     @pytest.fixture
     def malformed_page(self):
@@ -449,7 +473,7 @@ class TestRetainedSnapshots:
                 StageOutcome(result={}, name="stats", events=events),
             ),
             (
-                capspace,
+                capspace_client,
                 "ingest_current_contracts",
                 StageOutcome(
                     result={},
@@ -461,14 +485,14 @@ class TestRetainedSnapshots:
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "load_current_contract_summary",
                 StageOutcome(
                     result=dict(self.expected), name="active-cache", events=events
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "ingest_historical_contracts",
                 StageOutcome(
                     result=dict(self.historical),
@@ -480,7 +504,7 @@ class TestRetainedSnapshots:
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "load_historical_contract_summary",
                 StageOutcome(
                     result=dict(self.historical), name="historical-cache", events=events
@@ -528,7 +552,7 @@ class TestUnavailableSourceWithoutSnapshot:
         ):
             monkeypatch.setattr(ingestion, name, stage)
         monkeypatch.setattr(
-            capspace,
+            capspace_client,
             "ingest_current_contracts",
             StageOutcome(
                 result={},
@@ -536,7 +560,7 @@ class TestUnavailableSourceWithoutSnapshot:
             ),
         )
         monkeypatch.setattr(
-            capspace,
+            capspace_client,
             "load_current_contract_summary",
             StageOutcome(
                 result={}, failure=MissingSourceSnapshotError(source="CapSpace")
@@ -1324,7 +1348,7 @@ class TestRetainedMoneyPuckRows:
     @pytest.fixture
     def results(self, migrated_database, source_puck_options, source_puck_csv):
         repository = PostgresMoneyPuckRepository(
-            transaction=ingestion.open_database_transaction
+            transaction=ingestion.open_database_connection_transaction
         )
         initial_csv = dict(source_puck_csv)
         initial_csv[source_puck_options.skater_url] += (

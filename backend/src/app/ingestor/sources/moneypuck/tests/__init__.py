@@ -1,0 +1,1 @@
+"""MoneyPuck source test support."""

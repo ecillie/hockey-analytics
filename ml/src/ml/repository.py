@@ -11,7 +11,7 @@ from sklearn.pipeline import Pipeline
 from ml.evaluation.util import serialize_metadata_json, validate_metadata
 from ml.schemas import ModelMetadata
 from ml.errors import ModelArtifactError
-from app.shared.observability.domain import InvocationContext
+from app.util.observability.domain import InvocationContext
 from ml.observability.services import report_ml_progress
 
 

@@ -4,8 +4,9 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from app.ScriptingFiles.FullDataScript import capspace
-from app.ScriptingFiles.FullDataScript.contracts.options import (
+from app.ingestor.sources.capspace import capspace
+from app.ingestor.sources.capspace import rules as capspace_rules
+from app.ingestor.pipeline.contracts.options import (
     HistoricalContractLimits,
     HistoricalContractOptions,
     ProfileHttpOptions,
@@ -41,12 +42,12 @@ class TestHistoricalDefaults:
             == (2008, 2025, 4, 100)
         )
         assert (
-            capspace.DEFAULT_FIRST_SEASON,
-            capspace.DEFAULT_LAST_SEASON,
-            capspace.DEFAULT_BATCH_SIZE,
+            capspace_rules.DEFAULT_FIRST_SEASON,
+            capspace_rules.DEFAULT_LAST_SEASON,
+            capspace_rules.DEFAULT_BATCH_SIZE,
         ) == (defaults.first_season, defaults.last_season, defaults.batch_size)
         assert (
-            (capspace.MAX_WORKERS, capspace.MAX_BATCH_SIZE)
+            (capspace_rules.MAX_WORKERS, capspace_rules.MAX_BATCH_SIZE)
             == (defaults.limits.maximum_workers, defaults.limits.maximum_batch_size)
             == (8, 1000)
         )
@@ -60,12 +61,14 @@ class TestHistoricalDefaults:
     def test_profile_compatibility_exports_are_derived_from_http_options(
         self, http_options
     ):
-        assert capspace.CAPSPACE_BASE_URL == http_options.capspace_base_url
-        assert capspace.CAPWAGES_BASE_URL == http_options.capwages_base_url
-        assert capspace.RETRYABLE_HTTP_STATUSES == frozenset(
+        assert capspace_rules.CAPSPACE_BASE_URL == http_options.capspace_base_url
+        assert capspace_rules.CAPWAGES_BASE_URL == http_options.capwages_base_url
+        assert capspace_rules.RETRYABLE_HTTP_STATUSES == frozenset(
             http_options.retryable_statuses
         )
-        assert capspace.CAPWAGES_SLUG_SUFFIXES == http_options.capwages_slug_suffixes
+        assert (
+            capspace_rules.CAPWAGES_SLUG_SUFFIXES == http_options.capwages_slug_suffixes
+        )
 
     @pytest.fixture
     def overridden_arguments(self):

@@ -1,56 +1,63 @@
 """Contract option validation and bounded profile session ownership."""
 
 import json
-from dataclasses import replace
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock
 import asyncio
 import pytest
-from app.config import AppEnvironment, DatabaseSettings
-from app.shared.tests.fakes import StageOutcome
-from app.shared.tests.resources import ResourceFailureScenario, ResourceProbe
-from app.ScriptingFiles.FullDataScript.contracts.tests import (
+from app.util.config import AppEnvironment, DatabaseSettings
+from app.util.tests.fakes import StageOutcome
+from app.util.tests.resources import ResourceFailureScenario, ResourceProbe
+from app.ingestor.pipeline.contracts.tests import (
     postgres as contract_postgres,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.postgres import (
+from app.ingestor.pipeline.contracts.tests.postgres import (
     ContractDatabaseScenario,
     HistoricalFixtureSession,
     open_contract_scenario,
 )
-from app.ScriptingFiles.FullDataScript import capspace, ingestion, ingestion_tracking
-from app.ScriptingFiles.FullDataScript.contracts import repository as persistence
-from app.ScriptingFiles.FullDataScript.contracts import services as contract_services
-from app.ScriptingFiles.FullDataScript.contracts.repository.active import (
+from app.ingestor import ingestion
+from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.pipeline.tracking import ingestion_tracking
+from app.ingestor.pipeline.contracts import repository as persistence
+from app.ingestor.pipeline.contracts import services as contract_services
+from app.ingestor.sources.capwages.persist import (
     open_active_repository,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services.active import (
+from app.ingestor.sources.capwages.client import (
     ActiveContractService,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import Candidate, StoredContract
-from app.ScriptingFiles.FullDataScript.contracts.errors import ReconciliationFailure
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.contracts.domain import Candidate, StoredContract
+from app.ingestor.pipeline.contracts.errors import (
+    ContractDocumentError,
+    ReconciliationFailure,
+)
+from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
     SynchronizedProfileSession,
     calculate_retry_delay,
 )
-from app.ScriptingFiles.FullDataScript.contracts.options import (
+from app.ingestor.pipeline.contracts.options import (
     ActiveContractOptions,
     ContractOptionError,
     HistoricalContractOptions,
     HistoricalContractLimits,
     ProfileHttpOptions,
 )
-from app.ScriptingFiles.FullDataScript.contracts.policy import (
+from app.ingestor.pipeline.contracts.policy import (
     ContractReconciliationPolicy,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.contracts import (
+from app.ingestor.pipeline.contracts.schemas.contracts import (
     parse_capspace_page,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services import (
+from app.ingestor.pipeline.contracts.services import (
     HistoricalContractService,
     ProfileFetcher,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
+from app.ingestor.pipeline.contracts.tests.fakes import (
     ActiveSessionProbe,
     FailedControlConnection,
     FailedTrackingScenario,
@@ -60,12 +67,12 @@ from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
     ProfileSessionProbe,
     reject_resource_access,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import SavedResponse
-from app.ScriptingFiles.FullDataScript.tracking.repository import (
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
+from app.ingestor.pipeline.tracking.repository import (
     close_run_resources,
     open_ingestion_run,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.fakes import (
+from app.ingestor.pipeline.contracts.tests.fakes import (
     ProfileOptionScenario,
     ReconciliationScenario,
 )
@@ -92,21 +99,23 @@ class TestContractOptionValidation:
     )
     def invalid_options(self, request, monkeypatch):
         monkeypatch.setattr(
-            capspace, "track_historical_contracts", reject_resource_access
+            capspace_client, "track_historical_contracts", reject_resource_access
         )
         monkeypatch.setattr(
             persistence, "open_contract_repository", reject_resource_access
         )
-        monkeypatch.setattr(capspace, "open_profile_session", reject_resource_access)
+        monkeypatch.setattr(
+            capspace_client, "open_profile_session", reject_resource_access
+        )
         return dict(request.param)
 
     def test_apply_rejects_before_tracking(self, invalid_options):
         with pytest.raises(ContractOptionError):
-            capspace.ingest_historical_contracts(**invalid_options)
+            capspace_client.ingest_historical_contracts(**invalid_options)
 
     def test_preview_rejects_before_reading(self, invalid_options):
         with pytest.raises(ContractOptionError):
-            capspace.preview_historical_contracts(**invalid_options)
+            capspace_client.preview_historical_contracts(**invalid_options)
 
     @pytest.fixture
     def invalid_service_options(self, invalid_options):
@@ -114,7 +123,7 @@ class TestContractOptionValidation:
 
     def test_service_rejects_before_reading(self, invalid_service_options):
         with pytest.raises(ContractOptionError):
-            capspace.run_historical_contracts(
+            capspace_client.run_historical_contracts(
                 None,
                 options=invalid_service_options,
                 dry_run=False,
@@ -188,7 +197,7 @@ class TestProfileSessionOwnership:
             ),
             barrier=Barrier(4),
         )
-        monkeypatch.setattr(capspace, "open_profile_session", probe.open_session)
+        monkeypatch.setattr(capspace_client, "open_profile_session", probe.open_session)
         return probe
 
     @pytest.fixture
@@ -622,3 +631,49 @@ class TestContractFixtureOwnership:
             assert observed.tradevalue_cleanup is next(
                 value for key, value in scenario.probe.failures.items() if key != "seed"
             )
+
+
+class TestActiveProfileFailure:
+    @pytest.fixture
+    def site(self):
+        rows = [
+            [f"Player {index}", f"player-{index}", "AAA", "C"] + [None] * 27
+            for index in range(5)
+        ]
+        return FailingProfileSite(
+            index_html='<script id="__NEXT_DATA__" type="application/json">'
+            + json.dumps({"props": {"pageProps": {"playersArray": rows}}})
+            + "</script>"
+        )
+
+    def test_parse_failure_cancels_queued_fetches(self, site):
+        service = ActiveContractService(
+            session_factory=site.open_session,
+            repository_factory=open_active_repository,
+        )
+
+        with pytest.raises(ContractDocumentError):
+            service.fetch_snapshot(ActiveContractOptions(minimum_players=5, workers=1))
+
+        # The worker may already hold the second profile when the first fails.
+        assert len(site.profile_requests) <= 2
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class FailingProfileSite:
+    index_html: str
+    profile_requests: list[str] = field(default_factory=list)
+
+    @contextmanager
+    def open_session(self) -> Generator["FailingProfileSite"]:
+        yield self
+
+    def get(self, url: str, *, timeout: float) -> SavedResponse:
+        text = self.index_html
+        if not url.endswith("/active"):
+            self.profile_requests.append(url)
+            # Holds later fetches long enough for the queue to be cancelled.
+            if len(self.profile_requests) > 1:
+                Event().wait(0.5)
+            text = ""
+        return SavedResponse(status_code=200, headers={}, text=text, url=url)

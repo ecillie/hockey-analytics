@@ -9,6 +9,7 @@ dependencies = [
     "scikit-learn==1.8.0",
     "joblib==1.5.1",
     "pydantic==2.13.4",
+    "pydantic-settings==2.15.0",
 ]
 
 [build-system]

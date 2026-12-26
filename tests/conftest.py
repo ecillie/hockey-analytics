@@ -8,7 +8,25 @@ import pytest
 import sklearn
 from sqlalchemy.engine import make_url
 
-from app.shared.tests.fakes import reject_network_access
+from app.util.tests.fakes import reject_network_access
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--record-golden",
+        action="store_true",
+        help="rewrite the golden API responses from the current code",
+    )
+    parser.addoption(
+        "--record-nhl-golden",
+        action="store_true",
+        help="rewrite the golden NHL ingestion rows from the current code",
+    )
+    parser.addoption(
+        "--record-moneypuck-golden",
+        action="store_true",
+        help="rewrite the golden MoneyPuck ingestion rows from the current code",
+    )
 
 
 def pytest_report_header() -> str:
