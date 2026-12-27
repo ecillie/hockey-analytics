@@ -1939,7 +1939,7 @@ class TestContractReportFigures:
                 "capwages": {"succeeded": 1, None: 1},
             },
         }
-        assert list(report["missing_by_season"]) == [2008, 2009, 2010]
+        assert str(report["missing_by_season"]) == "{2008: 2, 2009: 3, 2010: 2}"
 
     def test_current_contract_summary(self, seeded_reports):
         assert persistence.load_current_contract_summary(season=2009) == {

@@ -77,6 +77,9 @@ class EngineProbe(ResourceProbe):
     def begin(self) -> None:
         self.record_operation("begin")
 
+    def execute(self, statement: object) -> None:
+        self.record_operation("execute")
+
     @property
     def connection(self) -> Self:
         return self
@@ -411,8 +414,6 @@ class TestAdapterCursorFailures:
         "roster-ltir",
         "roster-statuses",
         "roster-identities",
-        "contract-report",
-        "contract-context",
         "active-context",
     )
 
@@ -465,11 +466,6 @@ class TestAdapterCursorFailures:
                 roster.bulk_update_statuses({7: RosterStatus.ACTIVE})
             if operation == "roster-identities":
                 roster.save_ahl_external_ids(((7, "7", "Fixture Player"),))
-            if operation == "contract-report":
-                contracts.load_coverage_report()
-            if operation == "contract-context":
-                with contracts.open_contract_repository():
-                    raise scenario.primary
             if operation == "active-context":
                 with active_contracts.open_active_repository():
                     raise scenario.primary
@@ -486,6 +482,71 @@ class TestAdapterCursorFailures:
         assert scenario.connection.events.count("close") == (
             0 if operation.startswith("roster-") else 1
         )
+        if scenario.cleanup is not None:
+            assert observed.tradevalue_cleanup is scenario.cleanup
+
+
+class TestContractConnectionFailures:
+    @pytest.fixture(params=["contract-report", "contract-context"])
+    def operation(self, request):
+        return request.param
+
+    @pytest.fixture(
+        params=[
+            pytest.param(kind, id=kind.__name__)
+            for kind in (RuntimeError, asyncio.CancelledError, KeyboardInterrupt)
+        ]
+    )
+    def primary(self, request):
+        failure = request.param("query_secret")
+        failure.__cause__ = ValueError("cause_secret")
+        return failure
+
+    @pytest.fixture(
+        params=[pytest.param(False, id="closed"), pytest.param(True, id="close-failed")]
+    )
+    def scenario(self, request, operation, primary, monkeypatch):
+        cleanup = OSError("close_secret") if request.param else None
+        failures: dict[str, BaseException] = {}
+        if operation == "contract-report":
+            failures["execute"] = primary
+        if cleanup is not None:
+            failures["close"] = cleanup
+        connection = EngineProbe(failures=failures)
+        monkeypatch.setattr(database, "connect_database", connection.create_resource)
+        monkeypatch.setattr(database, "create_engine", connection.create_resource)
+        monkeypatch.setattr(database, "event", connection)
+        return CursorFailureScenario(
+            connection=connection,
+            primary=primary,
+            cleanup=cleanup,
+            cause=primary.__cause__,
+        )
+
+    @pytest.fixture
+    def observed(self, operation, scenario):
+        observed = None
+        try:
+            if operation == "contract-report":
+                contracts.load_coverage_report()
+            if operation == "contract-context":
+                with contracts.open_contract_repository():
+                    raise scenario.primary
+        except BaseException as failure:
+            observed = failure
+        return observed
+
+    def test_primary_survives_and_the_connection_is_closed(
+        self, observed, operation, scenario
+    ):
+        assert observed is scenario.primary
+        assert observed.__cause__ is scenario.cause
+        events = scenario.connection.events
+        assert events.count("execute") == (1 if operation == "contract-report" else 0)
+        assert events.count("rollback") == 1
+        assert events.count("commit") == 0
+        assert events.count("close") == 1
+        assert events.count("dispose") == 1
         if scenario.cleanup is not None:
             assert observed.tradevalue_cleanup is scenario.cleanup
 

@@ -861,6 +861,9 @@ class TestCandidateQueryUsesBothStatTablesAndGapFilter:
         assert "skater_season_stats" in sql
         assert "goalie_season_stats" in sql
         assert "NOT (EXISTS" in sql
+        assert "LIMIT" not in sql
+        assert "players.id = %(" not in sql
+        assert "player_external_ids.external_id = " not in sql
         assert candidates[0].nhl_id == "8467514"
         assert [
             value

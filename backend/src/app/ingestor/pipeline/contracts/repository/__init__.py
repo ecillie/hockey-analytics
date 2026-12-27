@@ -6,15 +6,11 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from app.db.database import open_database_cursor, open_driver_cursor
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 
-from app.db.database import (
-    open_database_connection_transaction,
-    open_database_transaction,
-)
+from app.db.database import open_database_connection_transaction
 from app.db.models.contracts import Contract as ContractRecord
 from app.db.models.contracts import ContractSeason as ContractSeasonRecord
 from app.db.models.ingestion import DataSource, Season, SourceRecord
@@ -50,7 +46,6 @@ from app.ingestor.pipeline.contracts.schemas.contracts import (
     normalize_contracts,
 )
 from app.ingestor.pipeline.contracts.util import clean_text as _clean_text
-from psycopg2.extensions import cursor as PgCursor
 from sqlalchemy import (
     CTE,
     Boolean,
@@ -76,28 +71,6 @@ CAPSPACE_SOURCE = ProfileSource.CAPSPACE
 # Rows per statement for contract season and source record writes.
 INSERT_PAGE_SIZE = 500
 
-STAT_SEASONS_CTE = """stat_seasons AS (
-    SELECT DISTINCT player_id,season_start_year
-      FROM skater_season_stats
-     WHERE game_type=2
-       AND COALESCE(games_played,0)>0
-       AND season_start_year BETWEEN %s AND %s
-    UNION
-    SELECT DISTINCT player_id,season_start_year
-      FROM goalie_season_stats
-     WHERE game_type=2
-       AND COALESCE(games_played,0)>0
-       AND season_start_year BETWEEN %s AND %s
-)"""
-MISSING_CONTRACT_PREDICATE = """NOT EXISTS (
-    SELECT 1
-      FROM contracts c
-      JOIN contract_seasons cs ON cs.contract_id=c.id
-     WHERE c.player_id=s.player_id
-       AND cs.season_start_year=s.season_start_year
-)"""
-
-
 type ExistingContractSeason = tuple[int, int]
 
 
@@ -118,7 +91,7 @@ def build_played_seasons(
 
 
 def build_stat_seasons(first_season: int, last_season: int) -> CTE:
-    """Core form of ``STAT_SEASONS_CTE``."""
+    """Player seasons with a played regular-season game in either stats table."""
     return union(
         build_played_seasons(SkaterSeasonStat, first_season, last_season),
         build_played_seasons(GoalieSeasonStat, first_season, last_season),
@@ -126,7 +99,7 @@ def build_stat_seasons(first_season: int, last_season: int) -> CTE:
 
 
 def build_missing_contract_predicate(stat_seasons: CTE) -> ColumnElement[bool]:
-    """Core form of ``MISSING_CONTRACT_PREDICATE``."""
+    """True for a stat season that no stored contract season covers."""
     return ~exists(
         select(literal(1))
         .select_from(ContractRecord)
@@ -757,16 +730,15 @@ def load_source_id(connection: Connection, source_code: str = CAPSPACE_SOURCE) -
 
 
 def count_contract_coverage(
-    cursor: PgCursor, first_season: int, last_season: int
+    connection: Connection, first_season: int, last_season: int
 ) -> dict[str, object]:
-    cursor.execute(
-        f"""WITH {STAT_SEASONS_CTE}
-            SELECT count(*),
-                   count(*) FILTER (WHERE NOT ({MISSING_CONTRACT_PREDICATE}))
-              FROM stat_seasons s""",
-        (first_season, last_season, first_season, last_season),
-    )
-    total, covered = cursor.fetchone()
+    stat_seasons = build_stat_seasons(first_season, last_season)
+    covered_season = ~build_missing_contract_predicate(stat_seasons)
+    total, covered = connection.execute(
+        select(func.count(), func.count().filter(covered_season)).select_from(
+            stat_seasons
+        )
+    ).one()
     return {
         "total_player_seasons": total,
         "covered_player_seasons": covered,
@@ -777,24 +749,83 @@ def count_contract_coverage(
 
 def load_current_contract_summary(*, season: int) -> dict[str, int]:
     """Stored contract seasons from ``season`` on, the last-good current snapshot."""
-    with (
-        open_database_transaction() as connection,
-        open_database_cursor(connection) as cursor,
-    ):
-        cursor.execute(
-            """SELECT count(DISTINCT c.player_id), count(DISTINCT c.id), count(*)
-                 FROM contracts c
-                 JOIN contract_seasons cs ON cs.contract_id=c.id
-                WHERE cs.season_start_year >= %s""",
-            (season,),
+    statement = (
+        select(
+            func.count(ContractRecord.player_id.distinct()),
+            func.count(ContractRecord.id.distinct()),
+            func.count(),
         )
-        players, contracts, contract_seasons = cursor.fetchone()
+        .select_from(ContractRecord)
+        .join(
+            ContractSeasonRecord,
+            ContractSeasonRecord.contract_id == ContractRecord.id,
+        )
+        .where(ContractSeasonRecord.season_start_year >= season)
+    )
+    with open_database_connection_transaction() as connection:
+        players, contracts, contract_seasons = connection.execute(statement).one()
     return {
         "players": players,
         "contracts": contracts,
         "contract_seasons": contract_seasons,
         "cached": 1,
     }
+
+
+def count_missing_by_season(
+    connection: Connection, first_season: int, last_season: int
+) -> dict[int, int]:
+    stat_seasons = build_stat_seasons(first_season, last_season)
+    season = stat_seasons.c.season_start_year
+    rows = connection.execute(
+        select(season, func.count())
+        .where(build_missing_contract_predicate(stat_seasons))
+        .group_by(season)
+        .order_by(season)
+    )
+    return {year: count for year, count in rows}
+
+
+def count_missing_by_player(
+    connection: Connection, first_season: int, last_season: int
+) -> list[dict[str, object]]:
+    stat_seasons = build_stat_seasons(first_season, last_season)
+    rows = connection.execute(
+        select(Player.id, Player.first_name + " " + Player.last_name, func.count())
+        .select_from(stat_seasons)
+        .join(Player, Player.id == stat_seasons.c.player_id)
+        .where(build_missing_contract_predicate(stat_seasons))
+        .group_by(Player.id, Player.first_name, Player.last_name)
+        .order_by(func.count().desc(), Player.id)
+    )
+    return [
+        {"player_id": player_id, "player": player, "count": count}
+        for player_id, player, count in rows
+    ]
+
+
+def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
+    # One labelled expression: a second "status" key would be a second bound
+    # parameter, and PostgreSQL would reject the grouping.
+    status = SourceRecord.payload["status"].astext.label("status")
+    rows = connection.execute(
+        select(DataSource.code, status, func.count())
+        .select_from(SourceRecord)
+        .join(DataSource, DataSource.id == SourceRecord.source_id)
+        .where(
+            or_(
+                (DataSource.code == ProfileSource.CAPSPACE)
+                & (SourceRecord.entity_type == "capspace_player_profile"),
+                (DataSource.code == ProfileSource.CAPWAGES)
+                & (SourceRecord.entity_type == "capwages_player_profile"),
+            )
+        )
+        .group_by(DataSource.code, status)
+    )
+    outcomes: dict[str, dict[str, int]] = {}
+    for source_code, outcome, count in rows:
+        outcomes.setdefault(source_code, {})[outcome] = count
+    return outcomes
 
 
 def load_coverage_report(
@@ -804,45 +835,15 @@ def load_coverage_report(
         HistoricalContractOptions(first_season=first_season, last_season=last_season)
     ):
         raise violation
-    with (
-        open_database_transaction() as connection,
-        open_database_cursor(connection) as cursor,
-    ):
-        report = count_contract_coverage(cursor, first_season, last_season)
-        range_params = (first_season, last_season, first_season, last_season)
-        cursor.execute(
-            f"""WITH {STAT_SEASONS_CTE}
-                SELECT season_start_year,count(*)
-                  FROM stat_seasons s
-                 WHERE {MISSING_CONTRACT_PREDICATE}
-                 GROUP BY season_start_year
-                 ORDER BY season_start_year""",
-            range_params,
+    with open_database_connection_transaction() as connection:
+        report = count_contract_coverage(connection, first_season, last_season)
+        report["missing_by_season"] = count_missing_by_season(
+            connection, first_season, last_season
         )
-        report["missing_by_season"] = {row[0]: row[1] for row in cursor.fetchall()}
-        cursor.execute(
-            f"""WITH {STAT_SEASONS_CTE}
-                SELECT p.id,p.first_name || ' ' || p.last_name,count(*)
-                  FROM stat_seasons s
-                  JOIN players p ON p.id=s.player_id
-                 WHERE {MISSING_CONTRACT_PREDICATE}
-                 GROUP BY p.id,p.first_name,p.last_name
-                 ORDER BY count(*) DESC,p.id""",
-            range_params,
+        report["missing_by_player"] = count_missing_by_player(
+            connection, first_season, last_season
         )
-        report["missing_by_player"] = [
-            {"player_id": row[0], "player": row[1], "count": row[2]}
-            for row in cursor.fetchall()
-        ]
-        cursor.execute("""SELECT ds.code,payload->>'status',count(*)
-            FROM source_records sr JOIN data_sources ds ON ds.id=sr.source_id
-            WHERE (ds.code='capspace' AND sr.entity_type='capspace_player_profile')
-               OR (ds.code='capwages' AND sr.entity_type='capwages_player_profile')
-            GROUP BY ds.code,payload->>'status'""")
-        source_outcomes: dict[str, dict[str, int]] = {}
-        for source_code, status, count in cursor.fetchall():
-            source_outcomes.setdefault(source_code, {})[status] = count
-        report["source_outcomes"] = source_outcomes
+        report["source_outcomes"] = count_source_outcomes(connection)
     return report
 
 
@@ -869,7 +870,6 @@ class ContractRepository(Protocol):
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresContractRepository:
     connection: Connection
-    cursor: PgCursor
 
     def select_candidates(
         self, options: HistoricalContractOptions
@@ -943,7 +943,7 @@ class PostgresContractRepository:
         self, options: HistoricalContractOptions
     ) -> Mapping[str, object]:
         return count_contract_coverage(
-            self.cursor, options.first_season, options.last_season
+            self.connection, options.first_season, options.last_season
         )
 
 
@@ -956,11 +956,8 @@ type ContractRepositoryFactory = Callable[
 def open_contract_repository(
     *, context: DiagnosticContext | None = None
 ) -> Generator[ContractRepository]:
-    with (
-        open_database_connection_transaction(context=context) as connection,
-        open_driver_cursor(connection) as cursor,
-    ):
-        yield PostgresContractRepository(connection=connection, cursor=cursor)
+    with open_database_connection_transaction(context=context) as connection:
+        yield PostgresContractRepository(connection=connection)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
