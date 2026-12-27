@@ -1,5 +1,6 @@
 """Contract boundary regressions and generated amount/season inputs."""
 
+from dataclasses import astuple
 from datetime import date
 import json
 from decimal import Decimal
@@ -10,6 +11,7 @@ import pytest
 from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.contracts.domain import (
     AbsenceReason,
+    ActivePlayer,
     Candidate,
     ContractsAbsent,
     ContractsFound,
@@ -24,8 +26,11 @@ from app.ingestor.pipeline.contracts.errors import (
     ProfileSlugError,
     SigningDateParseError,
 )
+from app.ingestor.pipeline.errors import RowCountViolation
 from app.ingestor.sources.capwages.parse import (
     parse_active_index,
+    parse_active_player,
+    parse_active_players,
     parse_active_profile,
 )
 from app.ingestor.pipeline.contracts.schemas.contracts import (
@@ -391,3 +396,230 @@ class TestLiveCapSpaceMarkup:
         assert entry.contract_type == "Entry Level Contract"
         assert entry.is_entry_level is True
         assert entry.term_years == 3
+
+
+def build_index_row(
+    name: object = "Jane Doe",
+    slug: object = "jane-doe",
+    team: object = "AAA",
+    position: object = "C",
+    *,
+    length: int = 4,
+    nationality: object = None,
+    birth_date: object = None,
+) -> list[object]:
+    cells: list[object] = [name, slug, team, position] + [None] * 36
+    cells[7] = nationality
+    cells[30] = birth_date
+    return cells[:length]
+
+
+def build_expected_player(
+    name: str = "Jane Doe",
+    slug: str = "jane-doe",
+    team: str = "AAA",
+    position: str = "C",
+    nationality: str | None = None,
+    birth_date: str | None = None,
+) -> ActivePlayer:
+    return ActivePlayer(
+        name=name,
+        slug=slug,
+        team=team,
+        position=position,
+        nationality=nationality,
+        birth_date=birth_date,
+    )
+
+
+def assert_parses_to(row: list[object], expected: ActivePlayer) -> None:
+    player = parse_active_player(row)
+    assert player == expected
+    assert [type(value) for value in astuple(player)] == [
+        type(value) for value in astuple(expected)
+    ]
+
+
+class TestActiveIndexRows:
+    """What the CapWages index parser does today with odd parsed-JSON cells."""
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            pytest.param([], id="length-0"),
+            pytest.param(build_index_row(length=1), id="length-1"),
+            pytest.param(build_index_row(length=2), id="length-2"),
+            pytest.param(build_index_row(length=3), id="length-3"),
+            pytest.param(build_index_row(name=None), id="name-none"),
+            pytest.param(build_index_row(name=""), id="name-empty"),
+            pytest.param(
+                build_index_row(name=" \t\xa0\u2003\u3000\n "), id="name-whitespace"
+            ),
+            pytest.param(
+                build_index_row(name="\u738b \u4f1f", slug=None),
+                id="two-word-non-ascii-name-without-slug",
+            ),
+            pytest.param(
+                build_index_row(name=",", slug=" "), id="comma-name-blank-slug"
+            ),
+        ],
+    )
+    def test_row_is_skipped(self, row: list[object]) -> None:
+        assert parse_active_player(row) is None
+
+    @pytest.mark.parametrize(
+        ("name", "text", "slug"),
+        [
+            pytest.param(
+                "  Jane \xa0\t Doe\u3000\n", "Jane Doe", "jane-doe", id="odd-space"
+            ),
+            pytest.param("Doe, Jane", "Doe, Jane", "jane-doe", id="last-comma-first"),
+            pytest.param("Pele", "Pele", "pele-unknown", id="single-word"),
+            pytest.param("\u674e", "\u674e", "unknown", id="single-word-non-ascii"),
+            pytest.param("\u200b", "\u200b", "unknown", id="zero-width-space"),
+            pytest.param(0, "0", "0-unknown", id="int-zero"),
+            pytest.param(12.0, "12.0", "12-0-unknown", id="float"),
+            pytest.param(False, "False", "false-unknown", id="bool-false"),
+            pytest.param([], "[]", "unknown", id="empty-list"),
+            pytest.param(["A", "B"], "['A', 'B']", "b-a", id="list"),
+            pytest.param(
+                {"first": "A"}, "{'first': 'A'}", "first-a", id="dict-stringified"
+            ),
+        ],
+    )
+    def test_name_cell_is_stringified_and_slugged(
+        self, name: object, text: str, slug: str
+    ) -> None:
+        assert_parses_to(
+            build_index_row(name=name, slug=None),
+            build_expected_player(name=text, slug=slug),
+        )
+
+    @pytest.mark.parametrize(
+        ("cell", "slug"),
+        [
+            pytest.param(None, "jane-doe", id="none-falls-back"),
+            pytest.param("", "jane-doe", id="empty-falls-back"),
+            pytest.param(" \t\xa0 ", "jane-doe", id="whitespace-falls-back"),
+            pytest.param("  Some\xa0 Slug ", "Some Slug", id="collapsed-not-slugified"),
+            pytest.param(0, "0", id="int-zero"),
+            pytest.param(12.0, "12.0", id="float"),
+            pytest.param(False, "False", id="bool-false"),
+            pytest.param([], "[]", id="empty-list"),
+            pytest.param({}, "{}", id="empty-dict"),
+        ],
+    )
+    def test_slug_cell_is_used_or_replaced(self, cell: object, slug: str) -> None:
+        assert_parses_to(
+            build_index_row(name="Jane Doe", slug=cell),
+            build_expected_player(slug=slug),
+        )
+
+    def test_supplied_slug_keeps_a_name_that_cannot_be_slugged(self) -> None:
+        assert_parses_to(
+            build_index_row(name="\u738b \u4f1f", slug="wang-wei"),
+            build_expected_player(name="\u738b \u4f1f", slug="wang-wei"),
+        )
+
+    @pytest.mark.parametrize(
+        ("cell", "text"),
+        [
+            pytest.param(None, "", id="none"),
+            pytest.param(" \t\xa0 ", "", id="whitespace"),
+            pytest.param("  new\xa0 york ", "new york", id="padded-case-kept"),
+            pytest.param(0, "0", id="int-zero"),
+            pytest.param(12.0, "12.0", id="float"),
+            pytest.param(False, "False", id="bool-false"),
+            pytest.param(["AAA"], "['AAA']", id="list"),
+            pytest.param({"abbr": "AAA"}, "{'abbr': 'AAA'}", id="dict"),
+        ],
+    )
+    def test_team_and_position_cells_are_stringified(
+        self, cell: object, text: str
+    ) -> None:
+        assert_parses_to(build_index_row(team=cell), build_expected_player(team=text))
+        assert_parses_to(
+            build_index_row(position=cell), build_expected_player(position=text)
+        )
+
+    @pytest.mark.parametrize(
+        ("length", "cell", "nationality"),
+        [
+            pytest.param(7, "CAN", None, id="length-7-has-no-cell"),
+            pytest.param(8, "CAN", "CAN", id="length-8-reads-index-7"),
+            pytest.param(8, "  can\xa0ada ", "can ada", id="padded-case-kept"),
+            pytest.param(8, None, None, id="none"),
+            pytest.param(8, "", None, id="empty"),
+            pytest.param(8, " \t\xa0 ", None, id="whitespace"),
+            pytest.param(8, 0, "0", id="int-zero"),
+            pytest.param(8, 1.5, "1.5", id="float"),
+            pytest.param(8, False, "False", id="bool-false"),
+            pytest.param(8, ["CAN"], "['CAN']", id="list"),
+            pytest.param(8, {}, "{}", id="empty-dict"),
+        ],
+    )
+    def test_nationality_cell(
+        self, length: int, cell: object, nationality: str | None
+    ) -> None:
+        assert_parses_to(
+            build_index_row(length=length, nationality=cell),
+            build_expected_player(nationality=nationality),
+        )
+
+    @pytest.mark.parametrize(
+        ("length", "cell", "birth_date"),
+        [
+            pytest.param(30, "97-1-13", None, id="length-30-has-no-cell"),
+            pytest.param(31, "97-1-13", "1997-01-13", id="length-31-reads-index-30"),
+            pytest.param(40, "97-1-13", "1997-01-13", id="extra-cells-ignored"),
+            pytest.param(31, "30-1-1", "1930-01-01", id="pivot-30-is-1930"),
+            pytest.param(31, "29-12-31", "2029-12-31", id="pivot-29-is-2029"),
+            pytest.param(31, "00-2-29", "2000-02-29", id="leap-day-2000"),
+            pytest.param(31, "\xa097-01-13\n", "1997-01-13", id="padded"),
+            pytest.param(
+                31,
+                "\u0669\u0667-\u0661-\u0661\u0663",
+                "1997-01-13",
+                id="non-ascii-digits",
+            ),
+            pytest.param(31, "29-2-29", None, id="not-a-leap-year"),
+            pytest.param(31, "97-13-1", None, id="month-13"),
+            pytest.param(31, "97-1-0", None, id="day-0"),
+            pytest.param(31, "1997-01-13", None, id="four-digit-year"),
+            pytest.param(31, "7-1-13", None, id="one-digit-year"),
+            pytest.param(31, "97-001-1", None, id="three-digit-month"),
+            pytest.param(31, "97/1/13", None, id="slashes"),
+            pytest.param(31, "97-1-13T00:00", None, id="time-suffix"),
+            pytest.param(31, None, None, id="none"),
+            pytest.param(31, "", None, id="empty"),
+            pytest.param(31, 970113, None, id="int"),
+            pytest.param(31, 97.1, None, id="float"),
+            pytest.param(31, True, None, id="bool"),
+            pytest.param(31, ["97-1-13"], None, id="list"),
+            pytest.param(31, {"date": "97-1-13"}, None, id="dict"),
+        ],
+    )
+    def test_birth_date_cell(
+        self, length: int, cell: object, birth_date: str | None
+    ) -> None:
+        assert_parses_to(
+            build_index_row(length=length, birth_date=cell),
+            build_expected_player(birth_date=birth_date),
+        )
+
+    def test_minimum_rows_counts_only_parsed_rows_and_keeps_duplicates(self) -> None:
+        rows = [
+            build_index_row(name="Zed Last", slug="zed-last"),
+            build_index_row(length=3),
+            build_index_row(name=None),
+            build_index_row(),
+            build_index_row(),
+        ]
+        assert parse_active_players(iter(rows), minimum_rows=3) == (
+            build_expected_player(name="Zed Last", slug="zed-last"),
+            build_expected_player(),
+            build_expected_player(),
+        )
+        with pytest.raises(RowCountViolation) as failure:
+            parse_active_players(iter(rows), minimum_rows=4)
+        assert (failure.value.actual, failure.value.minimum) == (3, 4)
