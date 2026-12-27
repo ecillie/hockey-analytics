@@ -34,6 +34,7 @@ from app.ingestor.pipeline.contracts.util import (
 )
 from app.ingestor.pipeline.errors import RowCountViolation
 from app.ingestor.pipeline.util import build_player_slug
+from pydantic import BaseModel, field_validator
 
 
 def parse_capwages_birth_date(value: object) -> str | None:
@@ -46,6 +47,46 @@ def parse_capwages_birth_date(value: object) -> str | None:
         return date(year, month, day).isoformat()
     except ValueError:
         return None
+
+
+class ActiveIndexRow(BaseModel, frozen=True):
+    """One positional row of the CapWages active-player index."""
+
+    name: str
+    slug: str | None
+    team: str
+    position: str
+    nationality: str | None = None
+    birth_date: str | None = None
+
+    @field_validator("name", "team", "position", mode="before")
+    @classmethod
+    def clean_cell(cls, value: object) -> str:
+        return clean_text(value)
+
+    @field_validator("slug", "nationality", mode="before")
+    @classmethod
+    def clean_optional_cell(cls, value: object) -> str | None:
+        return parse_optional_text(value)
+
+    @field_validator("birth_date", mode="before")
+    @classmethod
+    def parse_birth_date_cell(cls, value: object) -> str | None:
+        return parse_capwages_birth_date(value)
+
+    @classmethod
+    def from_cells(cls, cells: list[object]) -> "ActiveIndexRow":
+        values = {
+            "name": cells[0],
+            "slug": cells[1],
+            "team": cells[2],
+            "position": cells[3],
+        }
+        if len(cells) > 7:
+            values["nationality"] = cells[7]
+        if len(cells) > 30:
+            values["birth_date"] = cells[30]
+        return cls.model_validate(values)
 
 
 def parse_active_index(html: str, *, minimum_rows: int = 500) -> list[list[object]]:
@@ -69,18 +110,19 @@ def parse_active_index(html: str, *, minimum_rows: int = 500) -> list[list[objec
 def parse_active_player(row: list[object]) -> ActivePlayer | None:
     if len(row) < 4 or clean_text(row[0]) == "":
         return None
-    slug = parse_optional_text(row[1])
+    cells = ActiveIndexRow.from_cells(row)
+    slug = cells.slug
     if slug is None:
-        slug = build_player_slug(clean_text(row[0]))
+        slug = build_player_slug(cells.name)
     if slug == "":
         return None
     return ActivePlayer(
-        name=clean_text(row[0]),
+        name=cells.name,
         slug=slug,
-        team=clean_text(row[2]),
-        position=clean_text(row[3]),
-        nationality=parse_optional_text(row[7]) if len(row) > 7 else None,
-        birth_date=parse_capwages_birth_date(row[30]) if len(row) > 30 else None,
+        team=cells.team,
+        position=cells.position,
+        nationality=cells.nationality,
+        birth_date=cells.birth_date,
     )
 
 
