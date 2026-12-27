@@ -462,6 +462,14 @@ class TestActiveIndexRows:
             pytest.param(
                 build_index_row(name=",", slug=" "), id="comma-name-blank-slug"
             ),
+            pytest.param(
+                build_index_row(name="\u674e", slug=None),
+                id="single-word-non-ascii-name-without-slug",
+            ),
+            pytest.param(
+                build_index_row(name="\u200b", slug=None),
+                id="zero-width-space-name-without-slug",
+            ),
         ],
     )
     def test_row_is_skipped(self, row: list[object]) -> None:
@@ -475,20 +483,10 @@ class TestActiveIndexRows:
             ),
             pytest.param("Doe, Jane", "Doe, Jane", "jane-doe", id="last-comma-first"),
             pytest.param("Pele", "Pele", "pele-unknown", id="single-word"),
-            pytest.param("\u674e", "\u674e", "unknown", id="single-word-non-ascii"),
-            pytest.param("\u200b", "\u200b", "unknown", id="zero-width-space"),
-            pytest.param(0, "0", "0-unknown", id="int-zero"),
-            pytest.param(12.0, "12.0", "12-0-unknown", id="float"),
-            pytest.param(False, "False", "false-unknown", id="bool-false"),
-            pytest.param([], "[]", "unknown", id="empty-list"),
-            pytest.param(["A", "B"], "['A', 'B']", "b-a", id="list"),
-            pytest.param(
-                {"first": "A"}, "{'first': 'A'}", "first-a", id="dict-stringified"
-            ),
         ],
     )
-    def test_name_cell_is_stringified_and_slugged(
-        self, name: object, text: str, slug: str
+    def test_name_cell_is_cleaned_and_slugged(
+        self, name: str, text: str, slug: str
     ) -> None:
         assert_parses_to(
             build_index_row(name=name, slug=None),
@@ -502,18 +500,32 @@ class TestActiveIndexRows:
             pytest.param("", "jane-doe", id="empty-falls-back"),
             pytest.param(" \t\xa0 ", "jane-doe", id="whitespace-falls-back"),
             pytest.param("  Some\xa0 Slug ", "Some Slug", id="collapsed-not-slugified"),
-            pytest.param(0, "0", id="int-zero"),
-            pytest.param(12.0, "12.0", id="float"),
-            pytest.param(False, "False", id="bool-false"),
-            pytest.param([], "[]", id="empty-list"),
-            pytest.param({}, "{}", id="empty-dict"),
         ],
     )
-    def test_slug_cell_is_used_or_replaced(self, cell: object, slug: str) -> None:
+    def test_slug_cell_is_used_or_replaced(self, cell: str | None, slug: str) -> None:
         assert_parses_to(
             build_index_row(name="Jane Doe", slug=cell),
             build_expected_player(slug=slug),
         )
+
+    @pytest.mark.parametrize(
+        "column", ["name", "slug", "team", "position", "nationality", "birth_date"]
+    )
+    @pytest.mark.parametrize(
+        "cell",
+        [
+            pytest.param(0, id="int-zero"),
+            pytest.param(12.0, id="float"),
+            pytest.param(False, id="bool-false"),
+            pytest.param([], id="empty-list"),
+            pytest.param(["AAA"], id="list"),
+            pytest.param({}, id="empty-dict"),
+            pytest.param({"abbr": "AAA"}, id="dict"),
+        ],
+    )
+    def test_non_text_cell_skips_the_row(self, column: str, cell: object) -> None:
+        row = build_index_row(length=31, **{column: cell})
+        assert parse_active_player(row) is None
 
     def test_supplied_slug_keeps_a_name_that_cannot_be_slugged(self) -> None:
         assert_parses_to(
@@ -527,15 +539,10 @@ class TestActiveIndexRows:
             pytest.param(None, "", id="none"),
             pytest.param(" \t\xa0 ", "", id="whitespace"),
             pytest.param("  new\xa0 york ", "new york", id="padded-case-kept"),
-            pytest.param(0, "0", id="int-zero"),
-            pytest.param(12.0, "12.0", id="float"),
-            pytest.param(False, "False", id="bool-false"),
-            pytest.param(["AAA"], "['AAA']", id="list"),
-            pytest.param({"abbr": "AAA"}, "{'abbr': 'AAA'}", id="dict"),
         ],
     )
-    def test_team_and_position_cells_are_stringified(
-        self, cell: object, text: str
+    def test_team_and_position_cells_are_cleaned(
+        self, cell: str | None, text: str
     ) -> None:
         assert_parses_to(build_index_row(team=cell), build_expected_player(team=text))
         assert_parses_to(
@@ -551,11 +558,6 @@ class TestActiveIndexRows:
             pytest.param(8, None, None, id="none"),
             pytest.param(8, "", None, id="empty"),
             pytest.param(8, " \t\xa0 ", None, id="whitespace"),
-            pytest.param(8, 0, "0", id="int-zero"),
-            pytest.param(8, 1.5, "1.5", id="float"),
-            pytest.param(8, False, "False", id="bool-false"),
-            pytest.param(8, ["CAN"], "['CAN']", id="list"),
-            pytest.param(8, {}, "{}", id="empty-dict"),
         ],
     )
     def test_nationality_cell(
@@ -592,11 +594,6 @@ class TestActiveIndexRows:
             pytest.param(31, "97-1-13T00:00", None, id="time-suffix"),
             pytest.param(31, None, None, id="none"),
             pytest.param(31, "", None, id="empty"),
-            pytest.param(31, 970113, None, id="int"),
-            pytest.param(31, 97.1, None, id="float"),
-            pytest.param(31, True, None, id="bool"),
-            pytest.param(31, ["97-1-13"], None, id="list"),
-            pytest.param(31, {"date": "97-1-13"}, None, id="dict"),
         ],
     )
     def test_birth_date_cell(
