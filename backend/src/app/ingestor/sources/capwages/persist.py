@@ -26,7 +26,7 @@ from app.ingestor.pipeline.contracts.domain import (
     ActiveContractWrite,
 )
 from app.ingestor.pipeline.contracts.policy import ActiveSeasonCapPolicy
-from app.ingestor.pipeline.contracts.repository import stamp_update_time
+from app.ingestor.pipeline.contracts.repository import SeasonWrite, stamp_update_time
 from app.ingestor.pipeline.domain import Player
 from app.ingestor.pipeline.repository import (
     ensure_seasons as _ensure_seasons,
@@ -82,15 +82,33 @@ def upsert_active_season(connection: Connection, write: ActiveSeasonWrite) -> in
         ).first()
         is not None
     )
-    statement = insert(ContractSeasonRecord).values(
+    # The shared pipeline's row, so both paths store these columns in one form.
+    row = SeasonWrite(
         contract_id=write.contract_id,
-        season_start_year=year,
+        season=write.detail,
         owning_team_id=write.owning_team_id,
-        cap_hit_cents=cap_hit,
         cap_percentage=cap_pct,
-        is_slide=write.detail.is_slide,
+        source_code="capwages",
     )
+    statement = insert(ContractSeasonRecord).values(row.insert_values)
     incoming = statement.excluded
+    stored = ContractSeasonRecord
+    # A value the page no longer gives keeps the stored one.
+    base_salary = func.coalesce(incoming.base_salary_cents, stored.base_salary_cents)
+    signing_bonus = func.coalesce(
+        incoming.signing_bonus_cents, stored.signing_bonus_cents
+    )
+    total_cash = stored.total_cash_cents
+    if (
+        write.detail.base_salary_cents is not None
+        or write.detail.signing_bonus_cents is not None
+    ):
+        total_cash = func.coalesce(
+            base_salary + func.coalesce(signing_bonus, 0), stored.total_cash_cents
+        )
+    clauses = stored.clauses
+    if write.detail.clause is not None or write.detail.minors_salary_cents is not None:
+        clauses = stored.clauses.concat(func.jsonb_strip_nulls(incoming.clauses))
     connection.execute(
         statement.on_conflict_do_update(
             index_elements=[
@@ -104,6 +122,14 @@ def upsert_active_season(connection: Connection, write: ActiveSeasonWrite) -> in
                     "cap_hit_cents": incoming.cap_hit_cents,
                     "cap_percentage": incoming.cap_percentage,
                     "is_slide": incoming.is_slide,
+                    "base_salary_cents": base_salary,
+                    "signing_bonus_cents": signing_bonus,
+                    "performance_bonus_cents": func.coalesce(
+                        incoming.performance_bonus_cents,
+                        stored.performance_bonus_cents,
+                    ),
+                    "total_cash_cents": total_cash,
+                    "clauses": clauses,
                 },
             ),
         ).inline()
@@ -142,6 +168,7 @@ def upsert_active_contract(
         contract_type=contract_type,
         expiry_status=expiry,
         total_value_cents=total_cents,
+        signed_on=write.contract.signed_on,
         average_value_cents=average_cents,
         is_entry_level="ENTRY"
         in (contract_type if contract_type is not None else "").upper()
@@ -158,6 +185,9 @@ def upsert_active_contract(
                 ContractRecord,
                 {
                     "player_id": incoming.player_id,
+                    "signed_on": func.coalesce(
+                        incoming.signed_on, ContractRecord.signed_on
+                    ),
                     "signing_team_id": incoming.signing_team_id,
                     "start_season": incoming.start_season,
                     "end_season": incoming.end_season,

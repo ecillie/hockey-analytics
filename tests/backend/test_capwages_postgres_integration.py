@@ -256,6 +256,10 @@ def season_row(
     }
 
 
+def clauses_of(clause=None, minors=None):
+    return {"clause": clause, "minors_salary_cents": minors, "source": "capwages"}
+
+
 def summary_of(*, players, contracts, seasons, created, failures=0):
     return {
         "players": players,
@@ -585,6 +589,7 @@ FRESH_CONTRACTS = {
         total=170000000,
         entry=True,
         payload=FRESH_PAYLOAD,
+        signed_on=date(2009, 7, 1),
     ),
     # A contract without a source snapshot stores JSON null, not an empty object.
     ("capwages", SECOND_ID): contract_row(
@@ -632,25 +637,50 @@ FRESH_CONTRACTS = {
         average=50000000,
     ),
 }
-# Salary, bonus, cash and clause columns are never written by CapWages.
+# Total cash is base salary plus signing bonus, without the performance bonus.
 FRESH_SEASONS = {
     ("capwages", FIRST_ID, 2010): season_row(
-        2010, owning_team="DET", cap_hit=90000000, percentage="0.01515152", slide=True
+        2010,
+        owning_team="DET",
+        cap_hit=90000000,
+        percentage="0.01515152",
+        slide=True,
+        base=1,
+        signing=2,
+        performance=3,
+        cash=3,
+        clauses=clauses_of("NTC", 4),
     ),
     ("capwages", FIRST_ID, 2009): season_row(
-        2009, owning_team="DET", cap_hit=80000000, percentage="0.01408451"
+        2009,
+        owning_team="DET",
+        cap_hit=80000000,
+        percentage="0.01408451",
+        clauses=clauses_of(),
     ),
     ("capwages", SECOND_ID, 2040): season_row(
-        2040, owning_team="DET", cap_hit=60000000, percentage=None
+        2040, owning_team="DET", cap_hit=60000000, percentage=None, clauses=clauses_of()
     ),
     ("capwages", THIRD_ID, 2011): season_row(
-        2011, owning_team="DET", cap_hit=70000000, percentage="0.01088647"
+        2011,
+        owning_team="DET",
+        cap_hit=70000000,
+        percentage="0.01088647",
+        clauses=clauses_of(),
     ),
     ("capwages", FOURTH_ID, 2012): season_row(
-        2012, owning_team=None, cap_hit=65000000, percentage="0.00925926"
+        2012,
+        owning_team=None,
+        cap_hit=65000000,
+        percentage="0.00925926",
+        clauses=clauses_of(),
     ),
     ("capwages", FIFTH_ID, 2008): season_row(
-        2008, owning_team=None, cap_hit=50000000, percentage="0.00881834"
+        2008,
+        owning_team=None,
+        cap_hit=50000000,
+        percentage="0.00881834",
+        clauses=clauses_of(),
     ),
 }
 
@@ -782,6 +812,7 @@ STALE_VALUES = [
             "average_value_cents=1",
             "is_entry_level=false",
             "source_payload='{}'::jsonb",
+            "signed_on=NULL",
         )
     ),
     *(
@@ -791,6 +822,11 @@ STALE_VALUES = [
             "cap_hit_cents=1",
             "cap_percentage=NULL",
             "is_slide=false",
+            "base_salary_cents=NULL",
+            "signing_bonus_cents=9",
+            "performance_bonus_cents=NULL",
+            "total_cash_cents=NULL",
+            "clauses='{}'::jsonb",
         )
     ),
 ]
@@ -857,7 +893,13 @@ class TestUpdateFillsEveryEmptyColumn:
                     active_player("Ann Alpha", "ann-alpha"),
                     contract(
                         season(2009, 80000000, is_slide=True),
-                        season(2010, 90000000),
+                        season(
+                            2010,
+                            90000000,
+                            base_salary_cents=70,
+                            signing_bonus_cents=5,
+                            clause="NMC",
+                        ),
                         kind="ELC",
                         total=170000000,
                         expiry="RFA",
@@ -885,6 +927,7 @@ class TestUpdateFillsEveryEmptyColumn:
                 total=170000000,
                 entry=True,
                 payload=FRESH_PAYLOAD,
+                signed_on=date(2009, 7, 1),
             )
             | UPDATED_ROW
         }
@@ -898,7 +941,14 @@ class TestUpdateFillsEveryEmptyColumn:
             )
             | UPDATED_ROW,
             ("capwages", FIRST_ID, 2010): season_row(
-                2010, owning_team="DET", cap_hit=90000000, percentage="0.01515152"
+                2010,
+                owning_team="DET",
+                cap_hit=90000000,
+                percentage="0.01515152",
+                base=70,
+                signing=5,
+                cash=75,
+                clauses=clauses_of("NMC"),
             )
             | NEW_ROW,
             # A stored season the snapshot no longer lists is retained.
@@ -991,6 +1041,106 @@ class TestUpdateOverwritesEveryStoredValue:
             }
             | UPDATED_ROW
         }
+
+
+# Salary, bonus, clause and signing date values the page only partly gives.
+
+STORED_PAY = season_row(
+    2009,
+    owning_team="DET",
+    cap_hit=80000000,
+    percentage="0.01408451",
+    base=100,
+    signing=20,
+    performance=3,
+    cash=120,
+    clauses=clauses_of("NMC", 7),
+)
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class PartialPayCase:
+    incoming: Mapping[str, object]
+    changed: Mapping[str, object]
+
+
+PARTIAL_PAY_CASES = [
+    pytest.param(PartialPayCase(incoming={}, changed={}), id="nothing-given"),
+    pytest.param(
+        PartialPayCase(
+            incoming={"base_salary_cents": 200},
+            changed={"base_salary_cents": 200, "total_cash_cents": 220},
+        ),
+        id="base-only",
+    ),
+    pytest.param(
+        PartialPayCase(
+            incoming={"signing_bonus_cents": 0},
+            changed={"signing_bonus_cents": 0, "total_cash_cents": 100},
+        ),
+        id="zero-signing-bonus-only",
+    ),
+    pytest.param(
+        PartialPayCase(
+            incoming={"performance_bonus_cents": 4},
+            changed={"performance_bonus_cents": 4},
+        ),
+        id="performance-bonus-only",
+    ),
+    pytest.param(
+        PartialPayCase(
+            incoming={"clause": "M-NTC"},
+            changed={"clauses": clauses_of("M-NTC", 7)},
+        ),
+        id="clause-only",
+    ),
+    pytest.param(
+        PartialPayCase(
+            incoming={"minors_salary_cents": 8},
+            changed={"clauses": clauses_of("NMC", 8)},
+        ),
+        id="minors-salary-only",
+    ),
+]
+
+
+class TestPartialPayKeepsTheMissingValues:
+    @pytest.fixture(params=PARTIAL_PAY_CASES)
+    def case(self, request, database):
+        with database.begin() as connection:
+            add_team(connection, 902, "DET")
+            add_player(connection, 20001, "Ann", "Alpha")
+            contract_id = add_contract(
+                connection,
+                20001,
+                "ann-alpha:2009:2009:0",
+                signing_team_id=902,
+                signed_on=date(2009, 7, 1),
+                start=2009,
+                end=2009,
+                term=1,
+                average=80000000,
+            )
+            add_season(connection, contract_id, STORED_PAY)
+        return request.param
+
+    def test_given_values_replace_and_missing_values_stay(self, case, database):
+        started = read_clock(database)
+
+        save(
+            snapshot(
+                (
+                    active_player("Ann Alpha", "ann-alpha"),
+                    contract(season(2009, 80000000, **case.incoming)),
+                )
+            )
+        )
+
+        stored = read_stored_rows(database, started)
+        key = ("capwages", "ann-alpha:2009:2009:0")
+        assert stored.contracts[key]["signed_on"] == date(2009, 7, 1)
+        times = UPDATED_ROW if case.changed else KEPT_ROW
+        assert stored.seasons == {(*key, 2009): STORED_PAY | case.changed | times}
 
 
 # Contract term.
@@ -1730,6 +1880,7 @@ class TestRunWritesTheSiteAndTheFailedPlayer:
                 total=170000000,
                 entry=True,
                 payload=RUN_CONTRACT,
+                signed_on=date(2009, 7, 1),
             )
             | NEW_ROW
         }
@@ -1740,12 +1891,16 @@ class TestRunWritesTheSiteAndTheFailedPlayer:
                     owning_team="DET",
                     cap_hit=80000000,
                     percentage="0.01408451",
+                    base=75000000,
+                    cash=75000000,
+                    clauses=clauses_of(),
                 ),
                 ("capwages", key, 2010): season_row(
                     2010,
                     owning_team="DET",
                     cap_hit=90000000,
                     percentage="0.01515152",
+                    clauses=clauses_of(),
                 ),
             },
             NEW_ROW,
