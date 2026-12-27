@@ -18,7 +18,8 @@ from app.db.database import (
 from app.db.models.contracts import Contract as ContractRecord
 from app.db.models.contracts import ContractSeason as ContractSeasonRecord
 from app.db.models.ingestion import DataSource, Season, SourceRecord
-from app.db.models.players import PlayerTeamStint
+from app.db.models.players import Player, PlayerExternalId, PlayerTeamStint
+from app.db.models.stats import GoalieSeasonStat, SkaterSeasonStat
 from app.db.models.teams import Team
 from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.contracts.domain import (
@@ -50,7 +51,22 @@ from app.ingestor.pipeline.contracts.schemas.contracts import (
 )
 from app.ingestor.pipeline.contracts.util import clean_text as _clean_text
 from psycopg2.extensions import cursor as PgCursor
-from sqlalchemy import Boolean, case, func, insert, literal, or_, select, update
+from sqlalchemy import (
+    CTE,
+    Boolean,
+    ColumnElement,
+    Select,
+    case,
+    exists,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    union,
+    update,
+)
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import Connection
 
@@ -85,8 +101,56 @@ MISSING_CONTRACT_PREDICATE = """NOT EXISTS (
 type ExistingContractSeason = tuple[int, int]
 
 
+def build_played_seasons(
+    record: type[SkaterSeasonStat] | type[GoalieSeasonStat],
+    first_season: int,
+    last_season: int,
+) -> Select:
+    return (
+        select(record.player_id, record.season_start_year)
+        .distinct()
+        .where(
+            record.game_type == 2,
+            func.coalesce(record.games_played, 0) > 0,
+            record.season_start_year.between(first_season, last_season),
+        )
+    )
+
+
+def build_stat_seasons(first_season: int, last_season: int) -> CTE:
+    """Core form of ``STAT_SEASONS_CTE``."""
+    return union(
+        build_played_seasons(SkaterSeasonStat, first_season, last_season),
+        build_played_seasons(GoalieSeasonStat, first_season, last_season),
+    ).cte("stat_seasons")
+
+
+def build_missing_contract_predicate(stat_seasons: CTE) -> ColumnElement[bool]:
+    """Core form of ``MISSING_CONTRACT_PREDICATE``."""
+    return ~exists(
+        select(literal(1))
+        .select_from(ContractRecord)
+        .join(
+            ContractSeasonRecord,
+            ContractSeasonRecord.contract_id == ContractRecord.id,
+        )
+        .where(
+            ContractRecord.player_id == stat_seasons.c.player_id,
+            ContractSeasonRecord.season_start_year == stat_seasons.c.season_start_year,
+        )
+    )
+
+
+def join_nhl_external_id(statement: Select) -> Select:
+    return statement.outerjoin(DataSource, DataSource.code == "nhl").outerjoin(
+        PlayerExternalId,
+        (PlayerExternalId.player_id == Player.id)
+        & (PlayerExternalId.source_id == DataSource.id),
+    )
+
+
 def select_candidates(
-    cursor: PgCursor,
+    connection: Connection,
     *,
     first_season: int = DEFAULT_FIRST_SEASON,
     last_season: int = DEFAULT_LAST_SEASON,
@@ -95,38 +159,34 @@ def select_candidates(
     limit: int | None = None,
     force: bool = False,
 ) -> list[Candidate]:
-    filters = []
-    params: list[int | str] = [
-        first_season,
-        last_season,
-        first_season,
-        last_season,
-    ]
+    stat_seasons = build_stat_seasons(first_season, last_season)
+    season = stat_seasons.c.season_start_year
+    statement = join_nhl_external_id(
+        select(
+            stat_seasons.c.player_id,
+            Player.first_name,
+            Player.last_name,
+            PlayerExternalId.external_id,
+            func.array_agg(aggregate_order_by(season, season.asc())),
+        )
+        .select_from(stat_seasons)
+        .join(Player, Player.id == stat_seasons.c.player_id)
+    )
     if player_id is not None:
-        filters.append("p.id = %s")
-        params.append(player_id)
+        statement = statement.where(Player.id == player_id)
     if nhl_id is not None:
-        filters.append("nhl.external_id = %s")
-        params.append(str(nhl_id))
+        statement = statement.where(PlayerExternalId.external_id == str(nhl_id))
     if not force:
-        filters.append(MISSING_CONTRACT_PREDICATE)
-    where_clause = " AND ".join(filters) if len(filters) > 0 else "TRUE"
-    limit_sql = " LIMIT %s" if limit is not None else ""
-    if limit is not None:
-        params.append(limit)
-    cursor.execute(
-        f"""WITH {STAT_SEASONS_CTE}
-             SELECT s.player_id, p.first_name, p.last_name, nhl.external_id,
-                    array_agg(s.season_start_year ORDER BY s.season_start_year)
-               FROM stat_seasons s
-               JOIN players p ON p.id=s.player_id
-               LEFT JOIN data_sources nhl_src ON nhl_src.code='nhl'
-               LEFT JOIN player_external_ids nhl
-                 ON nhl.player_id=p.id AND nhl.source_id=nhl_src.id
-              WHERE {where_clause}
-              GROUP BY s.player_id,p.first_name,p.last_name,nhl.external_id
-              ORDER BY s.player_id{limit_sql}""",
-        params,
+        statement = statement.where(build_missing_contract_predicate(stat_seasons))
+    statement = (
+        statement.group_by(
+            stat_seasons.c.player_id,
+            Player.first_name,
+            Player.last_name,
+            PlayerExternalId.external_id,
+        )
+        .order_by(stat_seasons.c.player_id)
+        .limit(limit)
     )
     return [
         Candidate(
@@ -136,12 +196,12 @@ def select_candidates(
             nhl_id=str(row[3]) if row[3] not in (None, "") else None,
             missing_seasons=tuple(row[4]),
         )
-        for row in cursor.fetchall()
+        for row in connection.execute(statement)
     ]
 
 
 def select_current_roster_candidates(
-    cursor: PgCursor,
+    connection: Connection,
     *,
     first_season: int,
     last_season: int,
@@ -154,28 +214,22 @@ def select_current_roster_candidates(
     Current and future contract seasons change with signings and trades, so
     these are refreshed every run instead of only when a gap exists.
     """
-    filters = ["stint.season_start_year = %s"]
-    params: list[int | str] = [first_season]
+    statement = join_nhl_external_id(
+        select(
+            Player.id,
+            Player.first_name,
+            Player.last_name,
+            PlayerExternalId.external_id,
+        )
+        .distinct()
+        .select_from(PlayerTeamStint)
+        .join(Player, Player.id == PlayerTeamStint.player_id)
+    ).where(PlayerTeamStint.season_start_year == first_season)
     if player_id is not None:
-        filters.append("p.id = %s")
-        params.append(player_id)
+        statement = statement.where(Player.id == player_id)
     if nhl_id is not None:
-        filters.append("nhl.external_id = %s")
-        params.append(str(nhl_id))
-    limit_sql = " LIMIT %s" if limit is not None else ""
-    if limit is not None:
-        params.append(limit)
-    cursor.execute(
-        f"""SELECT DISTINCT p.id, p.first_name, p.last_name, nhl.external_id
-              FROM player_team_stints stint
-              JOIN players p ON p.id=stint.player_id
-              LEFT JOIN data_sources nhl_src ON nhl_src.code='nhl'
-              LEFT JOIN player_external_ids nhl
-                ON nhl.player_id=p.id AND nhl.source_id=nhl_src.id
-             WHERE {" AND ".join(filters)}
-             ORDER BY p.id{limit_sql}""",
-        params,
-    )
+        statement = statement.where(PlayerExternalId.external_id == str(nhl_id))
+    statement = statement.order_by(Player.id).limit(limit)
     seasons = tuple(range(first_season, last_season + 1))
     return [
         Candidate(
@@ -185,7 +239,7 @@ def select_current_roster_candidates(
             nhl_id=str(row[3]) if row[3] not in (None, "") else None,
             missing_seasons=seasons,
         )
-        for row in cursor.fetchall()
+        for row in connection.execute(statement)
     ]
 
 
@@ -823,7 +877,7 @@ class PostgresContractRepository:
         if options.selection is CandidateSelection.CURRENT_ROSTER:
             return tuple(
                 select_current_roster_candidates(
-                    self.cursor,
+                    self.connection,
                     first_season=options.first_season,
                     last_season=options.last_season,
                     limit=options.limit,
@@ -833,7 +887,7 @@ class PostgresContractRepository:
             )
         return tuple(
             select_candidates(
-                self.cursor,
+                self.connection,
                 first_season=options.first_season,
                 last_season=options.last_season,
                 limit=options.limit,
