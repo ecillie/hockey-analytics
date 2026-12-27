@@ -938,6 +938,7 @@ class TestUpdateFillsEveryEmptyColumn:
                 cap_hit=80000000,
                 percentage="0.01408451",
                 slide=True,
+                clauses=clauses_of(),
             )
             | UPDATED_ROW,
             ("capwages", FIRST_ID, 2010): season_row(
@@ -1038,6 +1039,7 @@ class TestUpdateOverwritesEveryStoredValue:
                 "cap_hit_cents": 70000000,
                 "cap_percentage": None,
                 "is_slide": False,
+                "clauses": {"kept": True} | clauses_of(),
             }
             | UPDATED_ROW
         }
@@ -1141,6 +1143,80 @@ class TestPartialPayKeepsTheMissingValues:
         assert stored.contracts[key]["signed_on"] == date(2009, 7, 1)
         times = UPDATED_ROW if case.changed else KEPT_ROW
         assert stored.seasons == {(*key, 2009): STORED_PAY | case.changed | times}
+
+
+EMPTY_CLAUSES_CASES = [
+    pytest.param({"clause": "NTC"}, clauses_of("NTC"), id="clause-only"),
+    pytest.param({"minors_salary_cents": 8}, clauses_of(minors=8), id="minors-only"),
+    pytest.param({}, clauses_of(), id="neither"),
+]
+
+
+def add_pay_contract(connection, stored_season, *, signed_on):
+    """Store the one-season contract that the pay tests save over."""
+    add_team(connection, 902, "DET")
+    add_player(connection, 20001, "Ann", "Alpha")
+    contract_id = add_contract(
+        connection,
+        20001,
+        "ann-alpha:2009:2009:0",
+        signing_team_id=902,
+        signed_on=signed_on,
+        start=2009,
+        end=2009,
+        term=1,
+        average=80000000,
+    )
+    add_season(connection, contract_id, stored_season)
+
+
+class TestStoredEmptyClausesTakeEveryKey:
+    @pytest.mark.parametrize(("incoming", "clauses"), EMPTY_CLAUSES_CASES)
+    def test_keys_are_filled_once(self, database, incoming, clauses):
+        stored_season = STORED_PAY | {"clauses": {}}
+        with database.begin() as connection:
+            add_pay_contract(connection, stored_season, signed_on=date(2009, 7, 1))
+        page = snapshot(
+            (
+                active_player("Ann Alpha", "ann-alpha"),
+                contract(season(2009, 80000000, **incoming)),
+            )
+        )
+        started = read_clock(database)
+
+        save(page)
+
+        key = ("capwages", "ann-alpha:2009:2009:0", 2009)
+        stored = read_stored_rows(database, started)
+        assert stored.seasons == {
+            key: stored_season | {"clauses": clauses} | UPDATED_ROW
+        }
+        filled = read_raw_rows(database)["contract_seasons"]
+
+        save(page)
+
+        assert read_raw_rows(database)["contract_seasons"] == filled
+
+
+class TestNewerSigningDateReplacesTheStoredOne:
+    def test_the_page_date_is_stored(self, database):
+        with database.begin() as connection:
+            add_pay_contract(connection, STORED_PAY, signed_on=date(2009, 7, 1))
+        started = read_clock(database)
+
+        save(
+            snapshot(
+                (
+                    active_player("Ann Alpha", "ann-alpha"),
+                    contract(season(2009, 80000000), signed_on=date(2010, 8, 2)),
+                )
+            )
+        )
+
+        stored = read_stored_rows(database, started)
+        row = stored.contracts[("capwages", "ann-alpha:2009:2009:0")]
+        assert row["signed_on"] == date(2010, 8, 2)
+        assert row["updated_at"] == UPDATED_ROW["updated_at"]
 
 
 # Contract term.
