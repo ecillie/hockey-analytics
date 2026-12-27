@@ -25,6 +25,12 @@ from app.ingestor.pipeline.contracts.schemas import (
     tag_text,
     validate_page,
 )
+from app.ingestor.pipeline.contracts.schemas.rows import (
+    ContractCells,
+    SeasonCells,
+    UncountedSeasonCells,
+    is_blank,
+)
 from app.ingestor.pipeline.contracts.util import (
     clean_text,
     parse_contract_type,
@@ -61,49 +67,30 @@ def extract_embedded_nhl_id(payloads: PageSnapshots) -> str | None:
 def parse_mapping_season(
     row: Mapping[str, object], *, rounding: str = ROUND_HALF_UP
 ) -> ContractSeason:
-    normalized = {
-        re.sub(r"[^a-z]", "", key.lower()): value for key, value in row.items()
-    }
-    year = parse_season_start_year(normalized.get("season"))
-    cap_hit = parse_money_cents(
-        normalized.get("caphit", normalized.get("caphitcents")), rounding=rounding
-    )
+    cells = SeasonCells.model_validate(row)
+    year = parse_season_start_year(cells.season)
+    cap_hit = parse_money_cents(cells.cap_hit, rounding=rounding)
     if cap_hit is None:
         raise ContractDocumentError(
             reason=DocumentFailure.MISSING_CAP_HIT, source=str(row.get("season"))
         )
-    salary = normalized.get("nhlsalary", normalized.get("basesalary"))
     slide = (
-        "slide" in clean_text(salary).lower()
-        or "slide" in clean_text(normalized.get("type")).lower()
+        "slide" in clean_text(cells.salary).lower()
+        or "slide" in clean_text(cells.kind).lower()
     )
     return ContractSeason(
         season_start_year=year,
         cap_hit_cents=cap_hit,
         base_salary_cents=None
         if slide
-        else parse_money_cents(salary, rounding=rounding),
-        signing_bonus_cents=parse_money_cents(
-            normalized.get("signingbonus", normalized.get("signingbonuses")),
-            rounding=rounding,
-        ),
+        else parse_money_cents(cells.salary, rounding=rounding),
+        signing_bonus_cents=parse_money_cents(cells.signing_bonus, rounding=rounding),
         performance_bonus_cents=parse_money_cents(
-            normalized.get(
-                "performancebonus",
-                normalized.get(
-                    "performancebonuses",
-                    normalized.get("perfbonus", normalized.get("perfbonuses")),
-                ),
-            ),
-            rounding=rounding,
+            cells.performance_bonus, rounding=rounding
         ),
-        minors_salary_cents=parse_money_cents(
-            normalized.get("minorssalary"), rounding=rounding
-        ),
-        clause=parse_optional_text(normalized.get("clause")),
-        owning_team=parse_optional_text(
-            normalized.get("owningteam", normalized.get("team"))
-        ),
+        minors_salary_cents=parse_money_cents(cells.minors_salary, rounding=rounding),
+        clause=parse_optional_text(cells.clause),
+        owning_team=parse_optional_text(cells.owning_team),
         is_slide=slide,
         source_snapshot=json.dumps(dict(row)),
     )
@@ -111,14 +98,15 @@ def parse_mapping_season(
 
 def is_uncounted_season(row: Mapping[str, object]) -> bool:
     """CapWages lists bought-out and tolled seasons without a cap hit of their own."""
-    cap_hit = clean_text(row.get("capHit", row.get("cap_hit"))).upper()
+    cells = UncountedSeasonCells.model_validate(row)
+    cap_hit = clean_text(cells.cap_hit).upper()
     if "TOLLED" in cap_hit or "POSTPONED" in cap_hit:
         return True
-    return cap_hit == "" and isinstance(row.get("buyout"), dict)
+    return cap_hit == "" and isinstance(cells.buyout, dict)
 
 
 def find_uncounted_season_years(raw: Mapping[str, object]) -> frozenset[int]:
-    details = extract_mapping_value(raw, ("details", "seasons"), [])
+    details = ContractCells.model_validate(raw).details
     return frozenset(
         parse_season_start_year(row.get("season"))
         for row in extract_mapping_rows(details)
@@ -138,14 +126,7 @@ def extract_mapping_value(
     row: Mapping[str, object], keys: tuple[str, ...], default: object = None
 ) -> object:
     return next(
-        (
-            value
-            for key in keys
-            if (value := row.get(key)) is not None
-            and value != ""
-            and value != []
-            and value != {}
-        ),
+        (value for key in keys if not is_blank(value := row.get(key))),
         default,
     )
 
@@ -153,10 +134,10 @@ def extract_mapping_value(
 def parse_mapping_contract(
     raw: dict[str, object], *, rounding: str = ROUND_HALF_UP
 ) -> ParsedContract:
-    details = extract_mapping_value(raw, ("details", "seasons"), [])
+    cells = ContractCells.model_validate(raw)
     seasons = tuple(
         parse_mapping_season(row, rounding=rounding)
-        for row in extract_mapping_rows(details)
+        for row in extract_mapping_rows(cells.details)
         if not is_uncounted_season(row)
     )
     if len(seasons) == 0 or len({row.season_start_year for row in seasons}) != len(
@@ -165,9 +146,7 @@ def parse_mapping_contract(
         raise ContractDocumentError(
             reason=DocumentFailure.INVALID_SEASONS, source="embedded JSON"
         )
-    term_value = extract_mapping_value(
-        raw, ("term", "termYears", "seasonsCount"), len(seasons)
-    )
+    term_value = len(seasons) if cells.term is None else cells.term
     try:
         term = int(str(term_value))
     except ValueError as error:
@@ -178,27 +157,16 @@ def parse_mapping_contract(
         raise ContractDocumentError(
             reason=DocumentFailure.INVALID_SEASONS, source="contract term"
         )
-    kind = extract_mapping_value(raw, ("type", "contractType"))
     return ParsedContract(
-        contract_type=parse_contract_type(kind),
-        is_entry_level=is_entry_level(kind),
-        total_value_cents=parse_money_cents(
-            extract_mapping_value(raw, ("value", "totalValue")), rounding=rounding
-        ),
+        contract_type=parse_contract_type(cells.kind),
+        is_entry_level=is_entry_level(cells.kind),
+        total_value_cents=parse_money_cents(cells.total_value, rounding=rounding),
         term_years=term,
-        signed_on=parse_signing_date(
-            extract_mapping_value(raw, ("signingDate", "signed_on"))
-        ),
-        signing_team=parse_optional_text(
-            extract_mapping_value(raw, ("signingTeam", "team"))
-        ),
-        expiry_status=parse_expiry_status(
-            extract_mapping_value(raw, ("expiryStatus", "expiry"))
-        ),
+        signed_on=parse_signing_date(cells.signed_on),
+        signing_team=parse_optional_text(cells.signing_team),
+        expiry_status=parse_expiry_status(cells.expiry_status),
         seasons=seasons,
-        external_id=parse_optional_text(
-            extract_mapping_value(raw, ("id", "contractId"))
-        ),
+        external_id=parse_optional_text(cells.external_id),
         source_snapshot=json.dumps(raw),
     )
 
