@@ -125,7 +125,7 @@ class TestOwnedCursorQueries:
         "plan": team_stints.plan_team_stint_backfill,
         "apply": team_stints.apply_team_stint_backfill,
     }
-    rows = {"plan": (4, 2), "apply": (4, 2, 2), "summary": (4, 2, 3)}
+    rows = {"plan": (4, 2), "apply": (4, 2, 2)}
     results = {
         "plan": {"canonical_assignments": 4, "missing_assignments": 2},
         "apply": {
@@ -133,12 +133,9 @@ class TestOwnedCursorQueries:
             "missing_assignments": 2,
             "inserted_assignments": 2,
         },
-        "summary": {"players": 4, "contracts": 2, "contract_seasons": 3, "cached": 1},
     }
 
-    @pytest.fixture(
-        params=[pytest.param(name, id=name) for name in ("plan", "apply", "summary")]
-    )
+    @pytest.fixture(params=[pytest.param(name, id=name) for name in ("plan", "apply")])
     def operation(self, request):
         return request.param
 
@@ -163,8 +160,6 @@ class TestOwnedCursorQueries:
         )
 
     def run_query(self, operation, connection):
-        if operation == "summary":
-            return ingestion.load_capwages_summary()
         return self.queries[operation](connection)
 
     def test_cursor_ownership_preserves_primary_and_borrowed_connection(
@@ -181,10 +176,8 @@ class TestOwnedCursorQueries:
             assert raised.value is scenario.expected_failure
         events = scenario.connection.events
         assert events.count("cursor.close") == 1
-        assert events.count("close") == (1 if operation == "summary" else 0)
-        assert events.count("commit") == (
-            1 if operation == "summary" and scenario.expected_failure is None else 0
-        )
+        assert events.count("close") == 0
+        assert events.count("commit") == 0
         if scenario.primary is not None:
             assert scenario.primary.__cause__ is scenario.cause
             if scenario.cleanup is not None:
@@ -414,7 +407,6 @@ class TestAdapterCursorFailures:
         "roster-ltir",
         "roster-statuses",
         "roster-identities",
-        "active-context",
     )
 
     @pytest.fixture(params=[pytest.param(name, id=name) for name in operations])
@@ -466,9 +458,6 @@ class TestAdapterCursorFailures:
                 roster.bulk_update_statuses({7: RosterStatus.ACTIVE})
             if operation == "roster-identities":
                 roster.save_ahl_external_ids(((7, "7", "Fixture Player"),))
-            if operation == "active-context":
-                with active_contracts.open_active_repository():
-                    raise scenario.primary
         except BaseException as failure:
             observed = failure
         return observed
@@ -479,15 +468,20 @@ class TestAdapterCursorFailures:
         assert observed is scenario.primary
         assert observed.__cause__ is scenario.cause
         assert scenario.connection.events.count("cursor.close") == 1
-        assert scenario.connection.events.count("close") == (
-            0 if operation.startswith("roster-") else 1
-        )
+        assert scenario.connection.events.count("close") == 0
         if scenario.cleanup is not None:
             assert observed.tradevalue_cleanup is scenario.cleanup
 
 
 class TestContractConnectionFailures:
-    @pytest.fixture(params=["contract-report", "contract-context"])
+    @pytest.fixture(
+        params=[
+            "contract-report",
+            "contract-context",
+            "capwages-summary",
+            "active-context",
+        ]
+    )
     def operation(self, request):
         return request.param
 
@@ -508,7 +502,7 @@ class TestContractConnectionFailures:
     def scenario(self, request, operation, primary, monkeypatch):
         cleanup = OSError("close_secret") if request.param else None
         failures: dict[str, BaseException] = {}
-        if operation == "contract-report":
+        if operation in ("contract-report", "capwages-summary"):
             failures["execute"] = primary
         if cleanup is not None:
             failures["close"] = cleanup
@@ -532,6 +526,11 @@ class TestContractConnectionFailures:
             if operation == "contract-context":
                 with contracts.open_contract_repository():
                     raise scenario.primary
+            if operation == "capwages-summary":
+                ingestion.load_capwages_summary()
+            if operation == "active-context":
+                with active_contracts.open_active_repository():
+                    raise scenario.primary
         except BaseException as failure:
             observed = failure
         return observed
@@ -542,7 +541,9 @@ class TestContractConnectionFailures:
         assert observed is scenario.primary
         assert observed.__cause__ is scenario.cause
         events = scenario.connection.events
-        assert events.count("execute") == (1 if operation == "contract-report" else 0)
+        assert events.count("execute") == (
+            1 if operation in ("contract-report", "capwages-summary") else 0
+        )
         assert events.count("rollback") == 1
         assert events.count("commit") == 0
         assert events.count("close") == 1

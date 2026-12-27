@@ -316,7 +316,6 @@ class TestActivePlayerIdentity:
 
         player_id = resolve_active_player(
             connection,
-            cursor,
             item,
             capwages_id,
             defaultdict(list, {("pat", "doe"): [20002]}),
@@ -352,7 +351,6 @@ class TestActivePlayerIdentity:
 
         player_id = resolve_active_player(
             connection,
-            cursor,
             item,
             capwages_id,
             defaultdict(list, {("pat", "doe"): [20002]}),
@@ -402,7 +400,6 @@ class TestActivePlayerIdentity:
         for order in runs:
             save_active_snapshot(
                 connection,
-                cursor,
                 ActiveContractSnapshot(
                     profiles=tuple(original_and_namesake[index] for index in order),
                     failed_slugs=(),
