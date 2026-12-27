@@ -1846,3 +1846,105 @@ class TestCapHitConflictLeavesTheContractAlone:
         contracts, seasons, _ = read_raw_rows(database)
         assert [row["external_id"] for row in contracts] == ["rich-elc", MINIMAL_ID]
         assert sorted(row["season_start_year"] for row in seasons) == [2008, 2009, 2012]
+
+
+# Report evidence: every figure the coverage report and current summary return.
+
+
+def add_status_record(connection, source, entity_type, external_key, payload):
+    connection.execute(
+        text(
+            """INSERT INTO source_records
+                   (source_id,entity_type,external_key,payload_hash,payload)
+               SELECT id,:t,:k,:k,CAST(:p AS jsonb)
+                 FROM data_sources WHERE code=:code"""
+        ),
+        {
+            "t": entity_type,
+            "k": external_key,
+            "p": json.dumps(payload),
+            "code": source,
+        },
+    )
+
+
+@pytest.mark.integration
+class TestContractReportFigures:
+    @pytest.fixture
+    def seeded_reports(self, database):
+        """8503 misses three seasons; 8501 and 8502 tie on two; 8504 is covered."""
+        with database.begin() as connection:
+            for player_id in (8502, 8501, 8503, 8504):
+                add_player(connection, player_id)
+            for player_id, year in (
+                (8501, 2008),
+                (8501, 2009),
+                (8501, 2010),
+                (8502, 2009),
+                (8503, 2008),
+                (8503, 2009),
+                (8503, 2010),
+                (8504, 2007),
+                (8504, 2009),
+                (8504, 2011),
+            ):
+                add_skater_season(connection, player_id, year)
+            add_goalie_season(connection, 8502, 2008)
+            add_goalie_season(connection, 8502, 2009)
+            add_skater_season(connection, 8504, 2008, game_type=3)
+            add_goalie_season(connection, 8504, 2010, games=0)
+            for player_id, external_id, years in (
+                (8501, "covers-2008", (2008,)),
+                (8502, "later", (2011,)),
+                (8503, "earlier", (2007,)),
+                (8504, "current", (2009, 2010)),
+                (8504, "extension", (2011,)),
+            ):
+                add_contract(
+                    connection,
+                    player_id,
+                    external_id,
+                    seasons=tuple((year, 90_000_000) for year in years),
+                )
+            for source, entity, key, payload in (
+                ("capspace", "capspace", "a", {"status": "succeeded"}),
+                ("capspace", "capspace", "b", {"status": "succeeded"}),
+                ("capspace", "capspace", "c", {"status": "failed"}),
+                ("capwages", "capwages", "d", {"status": "succeeded"}),
+                ("capwages", "capwages", "e", {}),
+                ("capspace", "capwages", "f", {"status": "failed"}),
+                ("capwages", "capspace", "g", {"status": "failed"}),
+                ("nhl", "capspace", "h", {"status": "failed"}),
+            ):
+                add_status_record(
+                    connection, source, f"{entity}_player_profile", key, payload
+                )
+
+    def test_coverage_report(self, seeded_reports):
+        report = persistence.load_coverage_report(first_season=2008, last_season=2010)
+
+        assert report == {
+            "total_player_seasons": 9,
+            "covered_player_seasons": 2,
+            "missing_player_seasons": 7,
+            "coverage_pct": 22.22,
+            "missing_by_season": {2008: 2, 2009: 3, 2010: 2},
+            "missing_by_player": [
+                {"player_id": 8503, "player": "Other 8503", "count": 3},
+                {"player_id": 8501, "player": "Other 8501", "count": 2},
+                {"player_id": 8502, "player": "Other 8502", "count": 2},
+            ],
+            "source_outcomes": {
+                "capspace": {"succeeded": 2, "failed": 1},
+                "capwages": {"succeeded": 1, None: 1},
+            },
+        }
+        assert list(report["missing_by_season"]) == [2008, 2009, 2010]
+
+    def test_current_contract_summary(self, seeded_reports):
+        assert persistence.load_current_contract_summary(season=2009) == {
+            "players": 2,
+            "contracts": 3,
+            "contract_seasons": 4,
+            "cached": 1,
+        }
