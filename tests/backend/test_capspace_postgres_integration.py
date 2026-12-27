@@ -910,10 +910,7 @@ class TestForcedApplyKeepsEveryStoredValue:
     def trusted_rows(self, rich_player, database):
         """Both contracts match by player and years, not by source identity."""
         with database.begin() as connection:
-            for contract in (
-                KEPT_CONTRACT,
-                KEPT_MINIMAL_CONTRACT | {"source_payload": {}},
-            ):
+            for contract in (KEPT_CONTRACT, KEPT_MINIMAL_CONTRACT):
                 connection.execute(
                     text(
                         """INSERT INTO contracts
@@ -938,10 +935,7 @@ class TestForcedApplyKeepsEveryStoredValue:
             for external_id, season in (
                 ("trusted", kept_season(2008, 90000000, slide=True)),
                 ("trusted", kept_season(2009, 91000000, slide=False)),
-                (
-                    "trusted-minimal",
-                    kept_season(2012, 65000000, slide=False) | {"clauses": {}},
-                ),
+                ("trusted-minimal", kept_season(2012, 65000000, slide=False)),
             ):
                 connection.execute(
                     text(
@@ -977,9 +971,7 @@ class TestForcedApplyKeepsEveryStoredValue:
         assert stored.contracts == {
             # An Entry Level page turns the flag on; other pages never turn it off.
             "trusted": KEPT_CONTRACT | UPDATED_ROW | {"is_entry_level": True},
-            "trusted-minimal": KEPT_MINIMAL_CONTRACT
-            | UPDATED_ROW
-            | {"source_payload": MINIMAL_SOURCE_PAYLOAD},
+            "trusted-minimal": KEPT_MINIMAL_CONTRACT | KEPT_ROW,
         }
         assert stored.seasons == {
             # Nothing to fill and already a slide, so the row is left as it was.
@@ -987,9 +979,43 @@ class TestForcedApplyKeepsEveryStoredValue:
             ("trusted", 2009): kept_season(2009, 91000000, slide=True) | UPDATED_ROW,
             ("trusted", 2010): RICH_SEASON_2010 | NEW_ROW,
             ("trusted-minimal", 2012): kept_season(2012, 65000000, slide=False)
-            | UPDATED_ROW
-            | {"clauses": MINIMAL_SEASON_2012["clauses"]},
+            | KEPT_ROW,
         }
+
+    def test_values_emptied_on_the_second_contract_are_filled_on_its_rows(
+        self, trusted_rows, database
+    ):
+        with database.begin() as connection:
+            connection.execute(
+                text(
+                    """UPDATE contracts SET source_payload='{}'::jsonb
+                        WHERE external_id='trusted-minimal'"""
+                )
+            )
+            connection.execute(
+                text(
+                    """UPDATE contract_seasons SET clauses='{}'::jsonb
+                        WHERE season_start_year=2012"""
+                )
+            )
+        started = read_clock(database)
+
+        apply_page(RICH_PAGE, force=True)
+
+        stored = read_stored_rows(database, started)
+        assert stored.contracts["trusted-minimal"] == (
+            KEPT_MINIMAL_CONTRACT
+            | UPDATED_ROW
+            | {"source_payload": MINIMAL_SOURCE_PAYLOAD}
+        )
+        assert stored.seasons["trusted-minimal", 2012] == (
+            kept_season(2012, 65000000, slide=False)
+            | UPDATED_ROW
+            | {"clauses": MINIMAL_SEASON_2012["clauses"]}
+        )
+        assert stored.contracts["trusted"]["source_payload"] == {"kept": True}
+        assert stored.seasons["trusted", 2008]["clauses"] == {"kept": 2008}
+        assert stored.seasons["trusted", 2009]["clauses"] == {"kept": 2009}
 
 
 def drop_update_times(rows):
