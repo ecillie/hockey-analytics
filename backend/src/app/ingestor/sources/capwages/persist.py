@@ -26,6 +26,7 @@ from app.ingestor.pipeline.contracts.domain import (
     ActiveContractWrite,
 )
 from app.ingestor.pipeline.contracts.policy import ActiveSeasonCapPolicy
+from app.ingestor.pipeline.contracts.repository import stamp_update_time
 from app.ingestor.pipeline.domain import Player
 from app.ingestor.pipeline.repository import (
     ensure_seasons as _ensure_seasons,
@@ -96,13 +97,15 @@ def upsert_active_season(connection: Connection, write: ActiveSeasonWrite) -> in
                 ContractSeasonRecord.contract_id,
                 ContractSeasonRecord.season_start_year,
             ],
-            set_={
-                "owning_team_id": incoming.owning_team_id,
-                "cap_hit_cents": incoming.cap_hit_cents,
-                "cap_percentage": incoming.cap_percentage,
-                "is_slide": incoming.is_slide,
-                "updated_at": func.current_timestamp(),
-            },
+            set_=stamp_update_time(
+                ContractSeasonRecord,
+                {
+                    "owning_team_id": incoming.owning_team_id,
+                    "cap_hit_cents": incoming.cap_hit_cents,
+                    "cap_percentage": incoming.cap_percentage,
+                    "is_slide": incoming.is_slide,
+                },
+            ),
         ).inline()
     )
     return int(not season_existed)
@@ -151,20 +154,22 @@ def upsert_active_contract(
             index_elements=[ContractRecord.source_id, ContractRecord.external_id],
             index_where=ContractRecord.source_id.is_not(None)
             & ContractRecord.external_id.is_not(None),
-            set_={
-                "player_id": incoming.player_id,
-                "signing_team_id": incoming.signing_team_id,
-                "start_season": incoming.start_season,
-                "end_season": incoming.end_season,
-                "term_years": incoming.term_years,
-                "contract_type": incoming.contract_type,
-                "expiry_status": incoming.expiry_status,
-                "total_value_cents": incoming.total_value_cents,
-                "average_value_cents": incoming.average_value_cents,
-                "is_entry_level": incoming.is_entry_level,
-                "source_payload": incoming.source_payload,
-                "updated_at": func.current_timestamp(),
-            },
+            set_=stamp_update_time(
+                ContractRecord,
+                {
+                    "player_id": incoming.player_id,
+                    "signing_team_id": incoming.signing_team_id,
+                    "start_season": incoming.start_season,
+                    "end_season": incoming.end_season,
+                    "term_years": incoming.term_years,
+                    "contract_type": incoming.contract_type,
+                    "expiry_status": incoming.expiry_status,
+                    "total_value_cents": incoming.total_value_cents,
+                    "average_value_cents": incoming.average_value_cents,
+                    "is_entry_level": incoming.is_entry_level,
+                    "source_payload": incoming.source_payload,
+                },
+            ),
         ).returning(ContractRecord.id)
     ).scalar_one()
     seasons_created = sum(

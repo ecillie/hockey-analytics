@@ -439,43 +439,58 @@ def fill_missing_contract_values(
 ) -> None:
     contract = context.contract
     payload = contract.source_payload
+    values = {
+        "signed_on": func.coalesce(ContractRecord.signed_on, contract.signed_on),
+        "signing_team_id": func.coalesce(
+            ContractRecord.signing_team_id, context.signing_team_id
+        ),
+        "contract_type": func.coalesce(
+            ContractRecord.contract_type, contract.contract_type
+        ),
+        "expiry_status": func.coalesce(
+            ContractRecord.expiry_status, contract.expiry_status
+        ),
+        "total_value_cents": func.coalesce(
+            ContractRecord.total_value_cents, contract.total_value_cents
+        ),
+        "average_value_cents": func.coalesce(
+            ContractRecord.average_value_cents, calculate_average_value(contract)
+        ),
+        "is_entry_level": or_(
+            ContractRecord.is_entry_level,
+            literal(contract.is_entry_level, Boolean),
+        ),
+        "source_payload": case(
+            (
+                ContractRecord.source_payload == {},
+                literal(
+                    payload if payload is not None else {},
+                    ContractRecord.source_payload.type,
+                ),
+            ),
+            else_=ContractRecord.source_payload,
+        ),
+    }
     connection.execute(
         update(ContractRecord)
         .where(ContractRecord.id == contract_id)
-        .values(
-            signed_on=func.coalesce(ContractRecord.signed_on, contract.signed_on),
-            signing_team_id=func.coalesce(
-                ContractRecord.signing_team_id, context.signing_team_id
-            ),
-            contract_type=func.coalesce(
-                ContractRecord.contract_type, contract.contract_type
-            ),
-            expiry_status=func.coalesce(
-                ContractRecord.expiry_status, contract.expiry_status
-            ),
-            total_value_cents=func.coalesce(
-                ContractRecord.total_value_cents, contract.total_value_cents
-            ),
-            average_value_cents=func.coalesce(
-                ContractRecord.average_value_cents, calculate_average_value(contract)
-            ),
-            is_entry_level=or_(
-                ContractRecord.is_entry_level,
-                literal(contract.is_entry_level, Boolean),
-            ),
-            source_payload=case(
-                (
-                    ContractRecord.source_payload == {},
-                    literal(
-                        payload if payload is not None else {},
-                        ContractRecord.source_payload.type,
-                    ),
-                ),
-                else_=ContractRecord.source_payload,
-            ),
-            updated_at=func.current_timestamp(),
+        .values(stamp_update_time(ContractRecord, values))
+    )
+
+
+def stamp_update_time(
+    record: type[ContractRecord] | type[ContractSeasonRecord],
+    values: Mapping[str, object],
+) -> dict[str, object]:
+    """Add an ``updated_at`` that moves only when one of ``values`` differs."""
+    changed = or_(
+        *(
+            getattr(record, name).is_distinct_from(value)
+            for name, value in values.items()
         )
     )
+    updated_at = case((changed, func.current_timestamp()), else_=record.updated_at)
+    return {**values, "updated_at": updated_at}
 
 
 def insert_contract(connection: Connection, context: ContractWriteContext) -> int:
@@ -559,30 +574,30 @@ def persist_season_write(
         summary["reconciliation_conflicts"] += 1
         return
     record = ContractSeasonRecord
+    values = {
+        "owning_team_id": func.coalesce(record.owning_team_id, write.owning_team_id),
+        "base_salary_cents": func.coalesce(
+            record.base_salary_cents, write.season.base_salary_cents
+        ),
+        "signing_bonus_cents": func.coalesce(
+            record.signing_bonus_cents, write.season.signing_bonus_cents
+        ),
+        "performance_bonus_cents": func.coalesce(
+            record.performance_bonus_cents, write.season.performance_bonus_cents
+        ),
+        "total_cash_cents": func.coalesce(record.total_cash_cents, write.total_cash),
+        "cap_percentage": func.coalesce(record.cap_percentage, write.cap_percentage),
+        "clauses": case(
+            (record.clauses == {}, literal(write.clauses, record.clauses.type)),
+            else_=record.clauses,
+        ),
+        # A bound literal stops or_() folding a Python bool out of the SQL.
+        "is_slide": or_(record.is_slide, literal(write.season.is_slide, Boolean)),
+    }
     connection.execute(
         update(record)
         .where(record.id == season_id)
-        .values(
-            owning_team_id=func.coalesce(record.owning_team_id, write.owning_team_id),
-            base_salary_cents=func.coalesce(
-                record.base_salary_cents, write.season.base_salary_cents
-            ),
-            signing_bonus_cents=func.coalesce(
-                record.signing_bonus_cents, write.season.signing_bonus_cents
-            ),
-            performance_bonus_cents=func.coalesce(
-                record.performance_bonus_cents, write.season.performance_bonus_cents
-            ),
-            total_cash_cents=func.coalesce(record.total_cash_cents, write.total_cash),
-            cap_percentage=func.coalesce(record.cap_percentage, write.cap_percentage),
-            clauses=case(
-                (record.clauses == {}, literal(write.clauses, record.clauses.type)),
-                else_=record.clauses,
-            ),
-            # A bound literal stops or_() folding a Python bool out of the SQL.
-            is_slide=or_(record.is_slide, literal(write.season.is_slide, Boolean)),
-            updated_at=func.current_timestamp(),
-        )
+        .values(stamp_update_time(record, values))
     )
     summary["contract_seasons_updated"] += 1
 

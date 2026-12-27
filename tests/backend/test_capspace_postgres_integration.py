@@ -1,4 +1,5 @@
 from collections.abc import Generator, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -19,6 +20,7 @@ from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.ingestor.pipeline.contracts.errors import ProfileFailureRatioError
 from app.ingestor.pipeline.errors import MissingSourceSnapshotError
+from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
 from app.ingestor.pipeline.contracts import repository as persistence
 from sqlalchemy import text
 from app.ingestor.pipeline.contracts.tests.postgres import (
@@ -372,6 +374,7 @@ class TestCurrentContractsFailWhenTooManyProfilesFail:
 SEEDED_AT = datetime(2000, 1, 1, tzinfo=UTC)
 NEW_ROW = {"created_at": "run", "updated_at": "run"}
 UPDATED_ROW = {"created_at": "seeded", "updated_at": "run"}
+KEPT_ROW = {"created_at": "seeded", "updated_at": "seeded"}
 
 RICH_PAGE = """<article class="contract" data-contract-id="rich-elc">
 <h3>Entry Level Contract</h3>
@@ -907,7 +910,10 @@ class TestForcedApplyKeepsEveryStoredValue:
     def trusted_rows(self, rich_player, database):
         """Both contracts match by player and years, not by source identity."""
         with database.begin() as connection:
-            for contract in (KEPT_CONTRACT, KEPT_MINIMAL_CONTRACT):
+            for contract in (
+                KEPT_CONTRACT,
+                KEPT_MINIMAL_CONTRACT | {"source_payload": {}},
+            ):
                 connection.execute(
                     text(
                         """INSERT INTO contracts
@@ -932,7 +938,10 @@ class TestForcedApplyKeepsEveryStoredValue:
             for external_id, season in (
                 ("trusted", kept_season(2008, 90000000, slide=True)),
                 ("trusted", kept_season(2009, 91000000, slide=False)),
-                ("trusted-minimal", kept_season(2012, 65000000, slide=False)),
+                (
+                    "trusted-minimal",
+                    kept_season(2012, 65000000, slide=False) | {"clauses": {}},
+                ),
             ):
                 connection.execute(
                     text(
@@ -968,14 +977,18 @@ class TestForcedApplyKeepsEveryStoredValue:
         assert stored.contracts == {
             # An Entry Level page turns the flag on; other pages never turn it off.
             "trusted": KEPT_CONTRACT | UPDATED_ROW | {"is_entry_level": True},
-            "trusted-minimal": KEPT_MINIMAL_CONTRACT | UPDATED_ROW,
+            "trusted-minimal": KEPT_MINIMAL_CONTRACT
+            | UPDATED_ROW
+            | {"source_payload": MINIMAL_SOURCE_PAYLOAD},
         }
         assert stored.seasons == {
-            ("trusted", 2008): kept_season(2008, 90000000, slide=True) | UPDATED_ROW,
+            # Nothing to fill and already a slide, so the row is left as it was.
+            ("trusted", 2008): kept_season(2008, 90000000, slide=True) | KEPT_ROW,
             ("trusted", 2009): kept_season(2009, 91000000, slide=True) | UPDATED_ROW,
             ("trusted", 2010): RICH_SEASON_2010 | NEW_ROW,
             ("trusted-minimal", 2012): kept_season(2012, 65000000, slide=False)
-            | UPDATED_ROW,
+            | UPDATED_ROW
+            | {"clauses": MINIMAL_SEASON_2012["clauses"]},
         }
 
 
@@ -998,19 +1011,10 @@ class TestRerunLeavesRowsUnchanged:
 
         assert read_raw_rows(database) == applied_rows
 
-    def test_forced_rerun_only_advances_update_times(self, applied_rows, database):
+    def test_forced_rerun_leaves_every_row_identical(self, applied_rows, database):
         apply_page(RICH_PAGE, force=True)
 
-        contracts, seasons, records = read_raw_rows(database)
-        assert drop_update_times(contracts) == drop_update_times(applied_rows[0])
-        assert drop_update_times(seasons) == drop_update_times(applied_rows[1])
-        assert records == applied_rows[2]
-        assert all(
-            row["updated_at"] > before["updated_at"]
-            for row, before in zip(
-                contracts + seasons, applied_rows[0] + applied_rows[1], strict=True
-            )
-        )
+        assert read_raw_rows(database) == applied_rows
 
     def test_changed_page_adds_a_source_record_and_keeps_stored_values(
         self, applied_rows, database
@@ -1018,14 +1022,127 @@ class TestRerunLeavesRowsUnchanged:
         apply_page(RICH_PAGE.replace("M-NTC", "NMC"), force=True)
 
         contracts, seasons, records = read_raw_rows(database)
-        assert drop_update_times(contracts) == drop_update_times(applied_rows[0])
-        assert drop_update_times(seasons) == drop_update_times(applied_rows[1])
+        assert contracts == applied_rows[0]
+        assert seasons == applied_rows[1]
         assert len(records) == 2
         assert records[0] == applied_rows[2][0]
         clauses = [
             row["clause"] for row in records[1]["payload"]["contracts"][0]["seasons"]
         ]
         assert clauses == ["NTC", None, "NMC", None]
+
+
+RICH_CONTRACT_ROW = "contracts WHERE external_id='rich-elc'"
+
+
+def rich_season_row(year):
+    return f"""contract_seasons WHERE season_start_year={year} AND contract_id=(
+        SELECT id FROM contracts WHERE external_id='rich-elc')"""
+
+
+EMPTIED_VALUES = [
+    *(
+        pytest.param("contracts", RICH_CONTRACT_ROW, assignment, id=assignment)
+        for assignment in (
+            "signed_on=NULL",
+            "signing_team_id=NULL",
+            "contract_type=NULL",
+            "expiry_status=NULL",
+            "total_value_cents=NULL",
+            "average_value_cents=NULL",
+            "is_entry_level=false",
+            "source_payload='{}'::jsonb",
+        )
+    ),
+    *(
+        pytest.param(
+            "contract_seasons", rich_season_row(2008), assignment, id=assignment
+        )
+        for assignment in (
+            "owning_team_id=NULL",
+            "base_salary_cents=NULL",
+            "signing_bonus_cents=NULL",
+            "performance_bonus_cents=NULL",
+            "total_cash_cents=NULL",
+            "cap_percentage=NULL",
+            "clauses='{}'::jsonb",
+        )
+    ),
+    pytest.param(
+        "contract_seasons", rich_season_row(2009), "is_slide=false", id="is_slide"
+    ),
+]
+
+
+@pytest.mark.integration
+class TestForcedRerunMovesOnlyTheFilledRowsUpdateTime:
+    @pytest.mark.parametrize(("table", "target", "assignment"), EMPTIED_VALUES)
+    def test_one_empty_value_moves_one_row(
+        self, rich_player, database, table, target, assignment
+    ):
+        apply_page(RICH_PAGE)
+        applied = read_raw_rows(database)
+        with database.begin() as connection:
+            emptied = connection.execute(
+                text(
+                    f"UPDATE {table} SET {assignment} WHERE id=(SELECT id FROM {target}) RETURNING id"
+                )
+            ).scalar_one()
+
+        apply_page(RICH_PAGE, force=True)
+
+        after = read_raw_rows(database)
+        for position, name in enumerate(("contracts", "contract_seasons")):
+            rows, before_rows = after[position], applied[position]
+            assert drop_update_times(rows) == drop_update_times(before_rows)
+            assert [
+                row["id"]
+                for row, before in zip(rows, before_rows, strict=True)
+                if row["updated_at"] > before["updated_at"]
+            ] == ([emptied] if name == table else [])
+
+
+@pytest.mark.integration
+class TestRunIdDoesNotOutliveATrackedRun:
+    @pytest.fixture
+    def player(self, database):
+        seed_player(database, 8103)
+        with database.begin() as connection:
+            connection.execute(
+                text(
+                    """INSERT INTO player_team_stints
+                           (player_id,season_start_year,team_id,roster_status)
+                       VALUES (8103,2008,900,'ACTIVE')"""
+                )
+            )
+
+    @pytest.mark.parametrize(
+        ("body", "raises"),
+        [
+            pytest.param(RICH_PAGE, nullcontext(), id="succeeded"),
+            pytest.param(
+                "<html>not a CapSpace profile</html>",
+                pytest.raises(ProfileFailureRatioError),
+                id="raised",
+            ),
+        ],
+    )
+    def test_a_later_untracked_write_has_no_run_id(
+        self, player, database, body, raises
+    ):
+        with raises:
+            capspace_client.ingest_current_contracts(
+                FixtureSession(body=body), season=2008, horizon_years=1, workers=1
+            )
+        assert current_run_id.get() is None
+        _, _, tracked = read_raw_rows(database)
+
+        apply_page(season_page("untracked", 2008), force=True)
+
+        _, _, records = read_raw_rows(database)
+        (run_id,) = read_run_ids(database)
+        assert [row["ingestion_run_id"] for row in records] == [run_id, None]
+        assert len(tracked) == 1
 
 
 def datsyuk_season(year, cents, percentage):

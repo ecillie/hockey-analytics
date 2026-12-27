@@ -721,8 +721,9 @@ BUMPED_ON_RERUN = {
     # The second run finds each player by name, so only the link is written.
     "players": False,
     "player_external_ids": True,
-    "contracts": True,
-    "contract_seasons": True,
+    # No value differs on an identical run, so the last-updated time stays.
+    "contracts": False,
+    "contract_seasons": False,
     "source_records": False,
 }
 
@@ -740,7 +741,9 @@ class TestSecondIdenticalRun:
         save(FRESH_SNAPSHOT)
         return read_raw_rows(database)
 
-    def test_rows_keep_every_value_except_update_times(self, applied_rows, database):
+    def test_rows_keep_every_value_and_contract_update_times(
+        self, applied_rows, database
+    ):
         summary = save(FRESH_SNAPSHOT)
 
         assert summary == summary_of(
@@ -757,6 +760,66 @@ class TestSecondIdenticalRun:
                 for now, before in zip(after[table], applied_rows[table], strict=True)
             ]
             assert advanced == [bumped] * len(applied_rows[table]), table
+
+
+# The last-updated time moves exactly when a stored value changes.
+
+FIRST_CONTRACT_ROW = f"contracts WHERE external_id='{FIRST_ID}'"
+FIRST_SEASON_ROW = f"""contract_seasons WHERE season_start_year=2010 AND contract_id=(
+    SELECT id FROM contracts WHERE external_id='{FIRST_ID}')"""
+STALE_VALUES = [
+    *(
+        pytest.param("contracts", FIRST_CONTRACT_ROW, assignment, id=assignment)
+        for assignment in (
+            "player_id=(SELECT max(id) FROM players)",
+            "signing_team_id=NULL",
+            "start_season=2008",
+            "end_season=2012",
+            "term_years=9",
+            "contract_type=NULL",
+            "expiry_status=NULL",
+            "total_value_cents=NULL",
+            "average_value_cents=1",
+            "is_entry_level=false",
+            "source_payload='{}'::jsonb",
+        )
+    ),
+    *(
+        pytest.param("contract_seasons", FIRST_SEASON_ROW, assignment, id=assignment)
+        for assignment in (
+            "owning_team_id=NULL",
+            "cap_hit_cents=1",
+            "cap_percentage=NULL",
+            "is_slide=false",
+        )
+    ),
+]
+
+
+class TestRerunMovesOnlyTheChangedRowsUpdateTime:
+    @pytest.mark.parametrize(("table", "target", "assignment"), STALE_VALUES)
+    def test_one_stale_value_moves_one_row(
+        self, season_table, database, table, target, assignment
+    ):
+        save(FRESH_SNAPSHOT)
+        applied = read_raw_rows(database)
+        with database.begin() as connection:
+            stale = connection.execute(
+                text(
+                    f"UPDATE {table} SET {assignment} WHERE id=(SELECT id FROM {target}) RETURNING id"
+                )
+            ).scalar_one()
+
+        save(FRESH_SNAPSHOT)
+
+        after = read_raw_rows(database)
+        for name in ("contracts", "contract_seasons"):
+            assert drop_update_times(after[name]) == drop_update_times(applied[name])
+            assert [
+                row["id"]
+                for row, before in zip(after[name], applied[name], strict=True)
+                if row["updated_at"] > before["updated_at"]
+            ] == ([stale] if name == table else [])
 
 
 # Updating a stored contract and its seasons.
