@@ -1198,6 +1198,26 @@ class TestStoredEmptyClausesTakeEveryKey:
         assert read_raw_rows(database)["contract_seasons"] == filled
 
 
+class TestPageWithoutClausesKeepsTheStoredSource:
+    def test_row_is_unchanged(self, database):
+        clauses = clauses_of("NMC", 7) | {"source": "capspace"}
+        stored_season = STORED_PAY | {"clauses": clauses}
+        with database.begin() as connection:
+            add_pay_contract(connection, stored_season, signed_on=date(2009, 7, 1))
+        before = read_raw_rows(database)["contract_seasons"]
+
+        save(
+            snapshot(
+                (
+                    active_player("Ann Alpha", "ann-alpha"),
+                    contract(season(2009, 80000000)),
+                )
+            )
+        )
+
+        assert read_raw_rows(database)["contract_seasons"] == before
+
+
 class TestNewerSigningDateReplacesTheStoredOne:
     def test_the_page_date_is_stored(self, database):
         with database.begin() as connection:

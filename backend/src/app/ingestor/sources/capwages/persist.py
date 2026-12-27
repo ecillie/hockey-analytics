@@ -107,9 +107,9 @@ def upsert_active_season(connection: Connection, write: ActiveSeasonWrite) -> in
             base_salary + func.coalesce(signing_bonus, 0), stored.total_cash_cents
         )
     # Missing keys are added as null; only non-null page values replace stored ones.
-    clauses = incoming.clauses.concat(stored.clauses).concat(
-        func.jsonb_strip_nulls(incoming.clauses)
-    )
+    clauses = incoming.clauses.concat(stored.clauses)
+    if write.detail.clause is not None or write.detail.minors_salary_cents is not None:
+        clauses = clauses.concat(func.jsonb_strip_nulls(incoming.clauses))
     connection.execute(
         statement.on_conflict_do_update(
             index_elements=[
