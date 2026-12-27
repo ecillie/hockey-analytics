@@ -30,6 +30,7 @@ from app.ingestor.pipeline.contracts.schemas.rows import (
     SeasonCells,
     UncountedSeasonCells,
     is_blank,
+    reduce_key,
 )
 from app.ingestor.pipeline.contracts.util import (
     clean_text,
@@ -202,14 +203,9 @@ def parse_season_table_rows(table: Tag) -> list[dict[str, str]]:
         (
             (index, cells)
             for index, row in enumerate(rows)
-            if "season"
-            in (
-                cells := [
-                    re.sub(r"[^a-z]", "", cell.lower())
-                    for cell in extract_table_cells(row)
-                ]
-            )
-            and "caphit" in cells
+            if "season" in (cells := list(map(reduce_key, extract_table_cells(row))))
+            # A percentage-only table is kept so that its rows are rejected.
+            and ("caphit" in cells or "caphit%" in cells)
         ),
         None,
     )

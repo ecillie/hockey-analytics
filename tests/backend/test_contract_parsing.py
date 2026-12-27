@@ -756,17 +756,38 @@ class TestMappingSeasonValues:
             owning_team="AAA",
         )
 
+    def test_the_last_colliding_key_wins(self) -> None:
+        assert_season_parses_to(build_season_row(cap_hit="$2"), cap_hit_cents=200)
+
+    @pytest.mark.parametrize("percent_first", [False, True])
     @pytest.mark.parametrize(
-        ("cells", "cents"),
+        ("column", "field"),
         [
-            pytest.param({"cap_hit": "$2"}, 200, id="respelled-key"),
-            pytest.param({"Cap Hit %": "6"}, 600, id="percent-column"),
+            pytest.param("Cap Hit", "cap_hit_cents", id="cap-hit"),
+            pytest.param("NHL Salary", "base_salary_cents", id="salary"),
+            pytest.param("Signing Bonus", "signing_bonus_cents", id="signing-bonus"),
+            pytest.param("Perf Bonus", "performance_bonus_cents", id="perf-bonus"),
+            pytest.param("Minors Salary", "minors_salary_cents", id="minors-salary"),
         ],
     )
-    def test_the_last_colliding_key_wins(
-        self, cells: dict[str, object], cents: int
+    def test_a_percentage_column_leaves_money_alone(
+        self, column: str, field: str, percent_first: bool
     ) -> None:
-        assert_season_parses_to(build_season_row(**cells), cap_hit_cents=cents)
+        money: tuple[str, object] = (column, "$2")
+        share: tuple[str, object] = (f"{column} %", "6.1%")
+        base: dict[str, object] = {"season": "2020-21"}
+        if column != "Cap Hit":
+            base["capHit"] = "$1"
+        row = base | dict([share, money] if percent_first else [money, share])
+        expected = replace(build_expected_season(row), **{field: 200})
+        assert_exact(parse_mapping_season(row), expected)
+
+    def test_a_percentage_is_not_a_cap_hit(self) -> None:
+        assert_raises_exactly(
+            parse_mapping_season,
+            {"season": "2020-21", "Cap Hit %": "6"},
+            *MISSING_CAP_HIT,
+        )
 
     @pytest.mark.parametrize(
         ("cells", "values"),
@@ -1262,3 +1283,43 @@ class TestUncountedSeasonKeys:
         self, raw: dict[str, object], years: frozenset[int]
     ) -> None:
         assert find_uncounted_season_years(raw) == years
+
+
+def build_table_page(header: tuple[str, ...], row: tuple[str, ...]) -> str:
+    table = "".join(
+        "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
+        for cells in (header, row)
+    )
+    return f"<article><div>Total Value: $1</div><table>{table}</table></article>"
+
+
+class TestPercentageTableColumns:
+    @pytest.mark.parametrize(
+        ("header", "row"),
+        [
+            pytest.param(
+                ("Season", "Cap Hit", "Cap Hit %"),
+                ("2020-21", "$2", "6.1%"),
+                id="percent-after",
+            ),
+            pytest.param(
+                ("Season", "Cap Hit %", "Cap Hit"),
+                ("2020-21", "6", "$2"),
+                id="percent-before",
+            ),
+        ],
+    )
+    def test_the_cap_hit_column_is_stored(
+        self, header: tuple[str, ...], row: tuple[str, ...]
+    ) -> None:
+        (contract,) = parse_capspace_page(build_table_page(header, row))
+
+        assert [season.cap_hit_cents for season in contract.seasons] == [200]
+
+    def test_a_percentage_only_table_is_rejected(self) -> None:
+        page = build_table_page(("Season", "Cap Hit %"), ("2020-21", "6"))
+
+        with pytest.raises(ContractDocumentError) as failure:
+            parse_capspace_page(page)
+
+        assert failure.value.reason is DocumentFailure.MISSING_CAP_HIT

@@ -16,8 +16,13 @@ def is_blank(value: object) -> bool:
     return value is None or value == "" or value == [] or value == {}
 
 
+def reduce_key(key: str) -> str:
+    """Keep the letters, and the percent sign that sets a share apart from money."""
+    return re.sub(r"[^a-z%]", "", key.lower())
+
+
 class SeasonCells(BoundaryModel):
-    """Keys match on letters only; a present alias wins even when blank."""
+    """Keys match on letters and "%"; a present alias wins even when blank."""
 
     season: object = None
     cap_hit: object = Field(
@@ -45,7 +50,7 @@ class SeasonCells(BoundaryModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_keys(cls, row: Mapping[str, object]) -> dict[str, object]:
-        return {re.sub(r"[^a-z]", "", key.lower()): value for key, value in row.items()}
+        return {reduce_key(key): value for key, value in row.items()}
 
 
 class UncountedSeasonCells(BoundaryModel):
