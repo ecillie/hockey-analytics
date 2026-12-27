@@ -40,6 +40,8 @@ from app.ingestor.sources.capwages.parse import (
     parse_active_profile,
 )
 from app.ingestor.pipeline.contracts.schemas.contracts import (
+    find_uncounted_season_years,
+    is_uncounted_season,
     parse_capspace_page,
     parse_mapping_contract,
     parse_mapping_season,
@@ -1225,3 +1227,38 @@ class TestMappingContractValues:
                 replace(build_expected_season(zero), cap_hit_cents=0),
             ),
         )
+
+
+class TestUncountedSeasonKeys:
+    @pytest.mark.parametrize(
+        "row",
+        [
+            pytest.param({"capHit": "$1", "cap_hit": "TOLLED"}, id="cap-hit-first"),
+            pytest.param({"capHit": None, "cap_hit": "TOLLED"}, id="none-cap-hit"),
+        ],
+    )
+    def test_a_present_cap_hit_hides_its_alias(self, row: dict[str, object]) -> None:
+        assert is_uncounted_season(row) is False
+
+    @pytest.mark.parametrize(
+        ("raw", "years"),
+        [
+            pytest.param(
+                {"details": [], "seasons": [{"season": "2021-22", "capHit": "tolled"}]},
+                frozenset({2021}),
+                id="empty-details-falls-through",
+            ),
+            pytest.param(
+                {
+                    "details": [{"season": "2020-21", "capHit": "tolled"}],
+                    "seasons": [{"season": "2021-22", "capHit": "tolled"}],
+                },
+                frozenset({2020}),
+                id="details-beats-seasons",
+            ),
+        ],
+    )
+    def test_seasons_is_the_fallback_for_details(
+        self, raw: dict[str, object], years: frozenset[int]
+    ) -> None:
+        assert find_uncounted_season_years(raw) == years
