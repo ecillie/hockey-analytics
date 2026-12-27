@@ -1448,14 +1448,22 @@ MAPPED_CASES = [
         ),
         id="no-last-name",
     ),
-    # A one-word name replaces the stored last name with a placeholder.
+    # A one-word name carries no last name, so the stored one stays.
     pytest.param(
         MappedUpdateCase(
             stored={},
             profile=renamed("Mononym", position=""),
-            expected=player_row("Mononym", "Unknown"),
+            expected=player_row("Mononym", "Hand"),
         ),
         id="one-word-name",
+    ),
+    pytest.param(
+        MappedUpdateCase(
+            stored={},
+            profile=renamed("Mononym Unknown", position=""),
+            expected=player_row("Mononym", "Unknown"),
+        ),
+        id="last-name-unknown",
     ),
 ]
 
@@ -1504,6 +1512,7 @@ class TestNewPlayerWithHalfAName:
         [
             pytest.param("Solo,", "Unknown", "Solo", id="no-first-name"),
             pytest.param(",Solo", "Solo", "Unknown", id="no-last-name"),
+            pytest.param("Solo", "Solo", "Unknown", id="one-word-name"),
         ],
     )
     def test_the_missing_part_is_stored_as_unknown(self, database, name, first, last):

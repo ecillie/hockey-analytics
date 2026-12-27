@@ -246,6 +246,7 @@ def resolve_active_player(
             position=_position(item.position),
             nationality=_nationality(item.nationality),
         ),
+        keep_last_name_for_one_word=True,
     )
     by_name[(first.lower(), last.lower())].append(player_id)
     return player_id
