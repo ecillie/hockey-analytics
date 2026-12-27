@@ -815,9 +815,8 @@ class TestForcedApplyFillsEveryEmptyColumn:
         apply_page(RICH_PAGE, force=True)
 
         stored = read_stored_rows(database, started)
-        # Today an existing contract keeps is_entry_level: the update skips it.
         assert stored.contracts == {
-            "rich-elc": RICH_CONTRACT | UPDATED_ROW | {"is_entry_level": False},
+            "rich-elc": RICH_CONTRACT | UPDATED_ROW,
             MINIMAL_ID: MINIMAL_CONTRACT | NEW_ROW,
         }
         assert stored.seasons == {
@@ -958,7 +957,8 @@ class TestForcedApplyKeepsEveryStoredValue:
 
         stored = read_stored_rows(database, started)
         assert stored.contracts == {
-            "trusted": KEPT_CONTRACT | UPDATED_ROW,
+            # An Entry Level page turns the flag on; other pages never turn it off.
+            "trusted": KEPT_CONTRACT | UPDATED_ROW | {"is_entry_level": True},
             "trusted-minimal": KEPT_MINIMAL_CONTRACT | UPDATED_ROW,
         }
         assert stored.seasons == {

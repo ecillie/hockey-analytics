@@ -458,6 +458,10 @@ def fill_missing_contract_values(
             average_value_cents=func.coalesce(
                 ContractRecord.average_value_cents, calculate_average_value(contract)
             ),
+            is_entry_level=or_(
+                ContractRecord.is_entry_level,
+                literal(contract.is_entry_level, Boolean),
+            ),
             source_payload=case(
                 (
                     ContractRecord.source_payload == {},
