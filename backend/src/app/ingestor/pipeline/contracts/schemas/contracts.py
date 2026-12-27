@@ -205,7 +205,7 @@ def parse_season_table_rows(table: Tag) -> list[dict[str, str]]:
             for index, row in enumerate(rows)
             if "season" in (cells := list(map(reduce_key, extract_table_cells(row))))
             # A percentage-only table is kept so that its rows are rejected.
-            and ("caphit" in cells or "caphit%" in cells)
+            and any(cell.replace("%", "") == "caphit" for cell in cells)
         ),
         None,
     )

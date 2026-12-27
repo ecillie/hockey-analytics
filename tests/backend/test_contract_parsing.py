@@ -1323,3 +1323,24 @@ class TestPercentageTableColumns:
             parse_capspace_page(page)
 
         assert failure.value.reason is DocumentFailure.MISSING_CAP_HIT
+
+    @pytest.mark.parametrize("column", ["% Cap Hit", "%Cap Hit", "Cap % Hit"])
+    @pytest.mark.parametrize(
+        "other_blocks",
+        [
+            pytest.param("", id="alone"),
+            pytest.param(
+                build_table_page(("Season", "Cap Hit"), ("2020-21", "$2")),
+                id="beside-a-good-block",
+            ),
+        ],
+    )
+    def test_a_percent_sign_anywhere_rejects_the_page(
+        self, column: str, other_blocks: str
+    ) -> None:
+        page = other_blocks + build_table_page(("Season", column), ("2020-21", "6"))
+
+        with pytest.raises(ContractDocumentError) as failure:
+            parse_capspace_page(page)
+
+        assert failure.value.reason is DocumentFailure.MISSING_CAP_HIT
