@@ -39,6 +39,7 @@ from app.ingestor.pipeline.contracts.policy import (
     are_contracts_compatible,
 )
 from app.ingestor.pipeline.contracts.util import group_source_records
+from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
 from app.ingestor.pipeline.repository import (
     ensure_seasons,
 )
@@ -704,8 +705,10 @@ def save_source_records_bulk(
     source_code: str,
     records: Iterable[tuple[Candidate, dict[str, object]]],
 ) -> None:
+    run_id = current_run_id.get()
     values = [
         build_source_record_values(source_id, source_code, candidate, payload)
+        | {"ingestion_run_id": run_id}
         for candidate, payload in records
     ]
     if len(values) == 0:

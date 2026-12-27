@@ -533,9 +533,9 @@ RICH_RECORD_PAYLOAD = {
 RICH_RECORD_HASH = "3a5b94862668ef4cbad2f4b44884e30aceb23f41b307ca8e434c943955dbc28e"
 
 
-def status_record(source, external_key, payload_hash, payload):
+def status_record(source, external_key, payload_hash, payload, *, run_id=None):
     return {
-        "ingestion_run_id": None,
+        "ingestion_run_id": run_id,
         "source": source,
         "entity_type": f"{source}_player_profile",
         "external_key": external_key,
@@ -557,6 +557,15 @@ class StoredRows:
 def read_clock(engine):
     with engine.connect() as connection:
         return connection.execute(text("SELECT clock_timestamp()")).scalar_one()
+
+
+def read_run_ids(engine):
+    with engine.connect() as connection:
+        return (
+            connection.execute(text("SELECT id FROM ingestion_runs ORDER BY id"))
+            .scalars()
+            .all()
+        )
 
 
 def read_raw_rows(engine):
@@ -1078,7 +1087,7 @@ def datsyuk_contract(player_id, nhl_id, money):
     } | NEW_ROW
 
 
-def datsyuk_record(nhl_id, money, cents, payload_hash):
+def datsyuk_record(nhl_id, money, cents, payload_hash, *, run_id):
     source_payload = datsyuk_source_payload(money)
     payload = {
         "status": "succeeded",
@@ -1113,7 +1122,7 @@ def datsyuk_record(nhl_id, money, cents, payload_hash):
             }
         ],
     }
-    return status_record("capspace", nhl_id, payload_hash, payload)
+    return status_record("capspace", nhl_id, payload_hash, payload, run_id=run_id)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -1184,6 +1193,7 @@ class TestHistoricalRunWritesEveryColumnForEachPlayer:
         )
 
         stored = read_stored_rows(database, started)
+        [run_id] = read_run_ids(database)
         assert stored.contracts == {
             f"contract-{nhl_id}": datsyuk_contract(player_id, nhl_id, money)
             for player_id, nhl_id, money, _, _ in HISTORICAL_PLAYERS
@@ -1195,7 +1205,7 @@ class TestHistoricalRunWritesEveryColumnForEachPlayer:
         }
         assert stored.records == {
             (nhl_id, HISTORICAL_HASHES[nhl_id]): datsyuk_record(
-                nhl_id, money, cents, HISTORICAL_HASHES[nhl_id]
+                nhl_id, money, cents, HISTORICAL_HASHES[nhl_id], run_id=run_id
             )
             for _, nhl_id, money, cents, _ in HISTORICAL_PLAYERS
         }
@@ -1226,6 +1236,7 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
         )
 
         stored = read_stored_rows(database, started)
+        [run_id] = read_run_ids(database)
         assert stored.contracts == {}
         assert stored.seasons == {}
         assert stored.records == {
@@ -1237,6 +1248,7 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
                 "10001",
                 "33c9551252d954c9af893ebd7729ab0343a662b0c1ce70ba3705d8ccc54fe7ea",
                 {"status": "no_nhl_id"},
+                run_id=run_id,
             ),
             (
                 "8100002",
@@ -1251,6 +1263,7 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
                     "url": "https://cap-space.com/person/nhl:8100002",
                     "contracts": [],
                 },
+                run_id=run_id,
             ),
             (
                 "8100003",
@@ -1265,8 +1278,24 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
                     "url": "https://cap-space.com/person/nhl:8100003",
                     "contracts": [],
                 },
+                run_id=run_id,
             ),
         }
+
+    def test_a_second_run_keeps_the_first_run_on_existing_records(
+        self, session, database
+    ):
+        for _ in range(2):
+            capspace_client.ingest_historical_contracts(
+                session, first_season=2008, last_season=2009, limit=3, workers=1
+            )
+
+        first_run, second_run = read_run_ids(database)
+        stored = read_stored_rows(database, read_clock(database))
+        assert first_run != second_run
+        assert [row["ingestion_run_id"] for row in stored.records.values()] == [
+            first_run
+        ] * 3
 
 
 @pytest.mark.integration
