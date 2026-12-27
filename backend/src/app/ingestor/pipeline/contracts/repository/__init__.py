@@ -15,7 +15,9 @@ from app.db.database import (
     open_database_connection_transaction,
     open_database_transaction,
 )
-from app.db.models.ingestion import DataSource, Season
+from app.db.models.contracts import Contract as ContractRecord
+from app.db.models.contracts import ContractSeason as ContractSeasonRecord
+from app.db.models.ingestion import DataSource, Season, SourceRecord
 from app.db.models.players import PlayerTeamStint
 from app.db.models.teams import Team
 from app.util.observability.domain import DiagnosticContext
@@ -48,13 +50,15 @@ from app.ingestor.pipeline.contracts.schemas.contracts import (
 )
 from app.ingestor.pipeline.contracts.util import clean_text as _clean_text
 from psycopg2.extensions import cursor as PgCursor
-from psycopg2.extras import Json, execute_values
-from sqlalchemy import select
+from sqlalchemy import Boolean, case, func, insert, literal, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import Connection
 
 DEFAULT_FIRST_SEASON = HistoricalContractOptions().first_season
 DEFAULT_LAST_SEASON = HistoricalContractOptions().last_season
 CAPSPACE_SOURCE = ProfileSource.CAPSPACE
+# Rows per statement for contract season and source record writes.
+INSERT_PAGE_SIZE = 500
 
 STAT_SEASONS_CTE = """stat_seasons AS (
     SELECT DISTINCT player_id,season_start_year
@@ -79,20 +83,6 @@ MISSING_CONTRACT_PREDICATE = """NOT EXISTS (
 
 
 type ExistingContractSeason = tuple[int, int]
-type SeasonInsertValues = tuple[
-    int,
-    int,
-    int | None,
-    int | None,
-    int | None,
-    int | None,
-    int | None,
-    int,
-    Decimal | None,
-    bool,
-    Json,
-]
-type SourceRecordValues = tuple[int, str, str, str, Json]
 
 
 def select_candidates(
@@ -259,21 +249,22 @@ def resolve_team_id(
     return teams[0] if len(teams) == 1 else None
 
 
-def build_contract_row(cursor: PgCursor, contract_id: int) -> StoredContract:
-    cursor.execute(
-        """SELECT id,player_id,signing_team_id,total_value_cents
-             FROM contracts
-            WHERE id=%s""",
-        (contract_id,),
-    )
-    row = cursor.fetchone()
+def build_contract_row(connection: Connection, contract_id: int) -> StoredContract:
+    row = connection.execute(
+        select(
+            ContractRecord.id,
+            ContractRecord.player_id,
+            ContractRecord.signing_team_id,
+            ContractRecord.total_value_cents,
+        ).where(ContractRecord.id == contract_id)
+    ).one_or_none()
     if row is None:
         raise MissingContractError(contract_id=contract_id)
     return StoredContract(
-        contract_id=row[0],
-        player_id=row[1],
-        signing_team_id=row[2],
-        total_value_cents=row[3],
+        contract_id=row.id,
+        player_id=row.player_id,
+        signing_team_id=row.signing_team_id,
+        total_value_cents=row.total_value_cents,
     )
 
 
@@ -313,75 +304,85 @@ class ContractWriteContext:
 
 
 def find_matching_contract_id(
-    cursor: PgCursor,
+    connection: Connection,
     context: ContractWriteContext,
 ) -> tuple[int | None, bool]:
-    cursor.execute(
-        "SELECT id FROM contracts WHERE source_id=%s AND external_id=%s",
-        (context.source_id, context.contract.external_id),
-    )
-    source_match = cursor.fetchone()
+    # literal() keeps a missing external id as "= NULL", which matches nothing;
+    # comparing with None would render "IS NULL".
+    source_match = connection.execute(
+        select(ContractRecord.id).where(
+            ContractRecord.source_id == context.source_id,
+            ContractRecord.external_id == literal(context.contract.external_id),
+        )
+    ).one_or_none()
     policy = ContractReconciliationPolicy(
         player_id=context.player_id,
         incoming=context.contract,
         signing_team_id=context.signing_team_id,
     )
     if source_match is not None:
-        existing = build_contract_row(cursor, int(source_match[0]))
+        existing = build_contract_row(connection, int(source_match.id))
         return existing.contract_id, policy.find_violation((existing,)) is not None
 
-    cursor.execute(
-        """SELECT id
-             FROM contracts
-            WHERE player_id=%s AND start_season=%s AND end_season=%s
-              AND term_years=%s""",
-        (context.player_id, context.start, context.end, context.contract.term_years),
-    )
+    contract_ids = connection.execute(
+        select(ContractRecord.id).where(
+            ContractRecord.player_id == context.player_id,
+            ContractRecord.start_season == context.start,
+            ContractRecord.end_season == context.end,
+            ContractRecord.term_years == context.contract.term_years,
+        )
+    ).scalars()
     matches = tuple(
-        build_contract_row(cursor, int(row[0])) for row in cursor.fetchall()
+        build_contract_row(connection, int(contract_id))
+        for contract_id in contract_ids.all()
     )
     conflict = policy.find_violation(matches) is not None
     return (matches[0].contract_id if len(matches) == 1 else None), conflict
 
 
 def load_contract_seasons(
-    cursor: PgCursor,
+    connection: Connection,
     contract_id: int,
     seasons: Iterable[ContractSeason],
 ) -> dict[int, ExistingContractSeason]:
-    cursor.execute(
-        """SELECT id,season_start_year,cap_hit_cents
-             FROM contract_seasons
-            WHERE contract_id=%s AND season_start_year = ANY(%s)""",
-        (contract_id, [row.season_start_year for row in seasons]),
+    rows = connection.execute(
+        select(
+            ContractSeasonRecord.id,
+            ContractSeasonRecord.season_start_year,
+            ContractSeasonRecord.cap_hit_cents,
+        ).where(
+            ContractSeasonRecord.contract_id == contract_id,
+            ContractSeasonRecord.season_start_year.in_(
+                [row.season_start_year for row in seasons]
+            ),
+        )
     )
     return {
-        int(season): (int(season_id), cap_hit)
-        for season_id, season, cap_hit in cursor.fetchall()
+        int(season): (int(season_id), cap_hit) for season_id, season, cap_hit in rows
     }
 
 
 def resolve_contract(
-    cursor: PgCursor,
+    connection: Connection,
     context: ContractWriteContext,
     *,
     summary: Counter[str],
     preview: bool,
 ) -> ResolvedContract | None:
     contract = context.contract
-    contract_id, conflict = find_matching_contract_id(cursor, context)
+    contract_id, conflict = find_matching_contract_id(connection, context)
     if conflict:
         record_conflict(summary)
         return None
 
     existing_seasons: dict[int, ExistingContractSeason] = {}
     if contract_id is not None:
-        existing = build_contract_row(cursor, contract_id)
+        existing = build_contract_row(connection, contract_id)
         if not are_contracts_compatible(existing, contract, context.signing_team_id):
             record_conflict(summary)
             return None
         existing_seasons = load_contract_seasons(
-            cursor, contract_id, context.seasons_to_write
+            connection, contract_id, context.seasons_to_write
         )
         if any(
             existing_seasons.get(row.season_start_year, (0, None))[1]
@@ -392,70 +393,83 @@ def resolve_contract(
             return None
         summary["contracts_matched"] += 1
         if not preview:
-            cursor.execute(
-                """UPDATE contracts
-                      SET signed_on=COALESCE(signed_on,%s),
-                          signing_team_id=COALESCE(signing_team_id,%s),
-                          contract_type=COALESCE(contract_type,%s),
-                          expiry_status=COALESCE(expiry_status,%s),
-                          total_value_cents=COALESCE(total_value_cents,%s),
-                          average_value_cents=COALESCE(average_value_cents,%s),
-                          source_payload=CASE
-                              WHEN source_payload='{}'::jsonb THEN %s
-                              ELSE source_payload END,
-                          updated_at=CURRENT_TIMESTAMP
-                    WHERE id=%s""",
-                (
-                    contract.signed_on,
-                    context.signing_team_id,
-                    contract.contract_type,
-                    contract.expiry_status,
-                    contract.total_value_cents,
-                    calculate_average_value(contract),
-                    Json(
-                        payload
-                        if (payload := contract.source_payload) is not None
-                        else {}
-                    ),
-                    contract_id,
-                ),
-            )
+            fill_missing_contract_values(connection, contract_id, context)
         return ResolvedContract(
             contract_id=contract_id, existing_seasons=MappingProxyType(existing_seasons)
         )
 
     summary["contracts_created"] += 1
     if not preview:
-        cursor.execute(
-            """INSERT INTO contracts
-                   (player_id,signing_team_id,source_id,external_id,signed_on,
-                    start_season,end_season,term_years,contract_type,
-                    expiry_status,total_value_cents,average_value_cents,
-                    is_entry_level,source_payload)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            RETURNING id""",
-            (
-                context.player_id,
-                context.signing_team_id,
-                context.source_id,
-                contract.external_id,
-                contract.signed_on,
-                context.start,
-                context.end,
-                contract.term_years,
-                contract.contract_type,
-                contract.expiry_status,
-                contract.total_value_cents,
-                calculate_average_value(contract),
-                contract.is_entry_level,
-                Json(
-                    payload if (payload := contract.source_payload) is not None else {}
-                ),
-            ),
-        )
-        contract_id = int(cursor.fetchone()[0])
+        contract_id = insert_contract(connection, context)
     return ResolvedContract(
         contract_id=contract_id, existing_seasons=MappingProxyType(existing_seasons)
+    )
+
+
+def fill_missing_contract_values(
+    connection: Connection, contract_id: int, context: ContractWriteContext
+) -> None:
+    contract = context.contract
+    payload = contract.source_payload
+    connection.execute(
+        update(ContractRecord)
+        .where(ContractRecord.id == contract_id)
+        .values(
+            signed_on=func.coalesce(ContractRecord.signed_on, contract.signed_on),
+            signing_team_id=func.coalesce(
+                ContractRecord.signing_team_id, context.signing_team_id
+            ),
+            contract_type=func.coalesce(
+                ContractRecord.contract_type, contract.contract_type
+            ),
+            expiry_status=func.coalesce(
+                ContractRecord.expiry_status, contract.expiry_status
+            ),
+            total_value_cents=func.coalesce(
+                ContractRecord.total_value_cents, contract.total_value_cents
+            ),
+            average_value_cents=func.coalesce(
+                ContractRecord.average_value_cents, calculate_average_value(contract)
+            ),
+            source_payload=case(
+                (
+                    ContractRecord.source_payload == {},
+                    literal(
+                        payload if payload is not None else {},
+                        ContractRecord.source_payload.type,
+                    ),
+                ),
+                else_=ContractRecord.source_payload,
+            ),
+            updated_at=func.current_timestamp(),
+        )
+    )
+
+
+def insert_contract(connection: Connection, context: ContractWriteContext) -> int:
+    contract = context.contract
+    payload = contract.source_payload
+    return int(
+        connection.execute(
+            insert(ContractRecord)
+            .values(
+                player_id=context.player_id,
+                signing_team_id=context.signing_team_id,
+                source_id=context.source_id,
+                external_id=contract.external_id,
+                signed_on=contract.signed_on,
+                start_season=context.start,
+                end_season=context.end,
+                term_years=contract.term_years,
+                contract_type=contract.contract_type,
+                expiry_status=contract.expiry_status,
+                total_value_cents=contract.total_value_cents,
+                average_value_cents=calculate_average_value(contract),
+                is_entry_level=contract.is_entry_level,
+                source_payload=payload if payload is not None else {},
+            )
+            .returning(ContractRecord.id)
+        ).scalar_one()
     )
 
 
@@ -474,38 +488,36 @@ class SeasonWrite:
         return base + bonus if base is not None and bonus is not None else base
 
     @property
-    def clauses(self) -> Json:
-        return Json(
-            {
-                "clause": self.season.clause,
-                "minors_salary_cents": self.season.minors_salary_cents,
-                "source": self.source_code,
-            }
-        )
+    def clauses(self) -> dict[str, object]:
+        return {
+            "clause": self.season.clause,
+            "minors_salary_cents": self.season.minors_salary_cents,
+            "source": self.source_code,
+        }
 
     @property
-    def insert_values(self) -> SeasonInsertValues:
-        return (
-            self.contract_id,
-            self.season.season_start_year,
-            self.owning_team_id,
-            self.season.base_salary_cents,
-            self.season.signing_bonus_cents,
-            self.season.performance_bonus_cents,
-            self.total_cash,
-            self.season.cap_hit_cents,
-            self.cap_percentage,
-            self.season.is_slide,
-            self.clauses,
-        )
+    def insert_values(self) -> dict[str, object]:
+        return {
+            "contract_id": self.contract_id,
+            "season_start_year": self.season.season_start_year,
+            "owning_team_id": self.owning_team_id,
+            "base_salary_cents": self.season.base_salary_cents,
+            "signing_bonus_cents": self.season.signing_bonus_cents,
+            "performance_bonus_cents": self.season.performance_bonus_cents,
+            "total_cash_cents": self.total_cash,
+            "cap_hit_cents": self.season.cap_hit_cents,
+            "cap_percentage": self.cap_percentage,
+            "is_slide": self.season.is_slide,
+            "clauses": self.clauses,
+        }
 
 
 def persist_season_write(
-    cursor: PgCursor,
+    connection: Connection,
     write: SeasonWrite,
     existing: ExistingContractSeason | None,
     summary: Counter[str],
-    pending: list[SeasonInsertValues],
+    pending: list[dict[str, object]],
 ) -> None:
     if existing is None:
         pending.append(write.insert_values)
@@ -514,26 +526,37 @@ def persist_season_write(
     if cap_hit != write.season.cap_hit_cents:
         summary["reconciliation_conflicts"] += 1
         return
-    cursor.execute(
-        """UPDATE contract_seasons SET owning_team_id=COALESCE(owning_team_id,%s), base_salary_cents=COALESCE(base_salary_cents,%s), signing_bonus_cents=COALESCE(signing_bonus_cents,%s), performance_bonus_cents=COALESCE(performance_bonus_cents,%s), total_cash_cents=COALESCE(total_cash_cents,%s), cap_percentage=COALESCE(cap_percentage,%s), clauses=CASE WHEN clauses='{}'::jsonb THEN %s ELSE clauses END, is_slide=is_slide OR %s, updated_at=CURRENT_TIMESTAMP WHERE id=%s""",
-        (
-            write.owning_team_id,
-            write.season.base_salary_cents,
-            write.season.signing_bonus_cents,
-            write.season.performance_bonus_cents,
-            write.total_cash,
-            write.cap_percentage,
-            write.clauses,
-            write.season.is_slide,
-            season_id,
-        ),
+    record = ContractSeasonRecord
+    connection.execute(
+        update(record)
+        .where(record.id == season_id)
+        .values(
+            owning_team_id=func.coalesce(record.owning_team_id, write.owning_team_id),
+            base_salary_cents=func.coalesce(
+                record.base_salary_cents, write.season.base_salary_cents
+            ),
+            signing_bonus_cents=func.coalesce(
+                record.signing_bonus_cents, write.season.signing_bonus_cents
+            ),
+            performance_bonus_cents=func.coalesce(
+                record.performance_bonus_cents, write.season.performance_bonus_cents
+            ),
+            total_cash_cents=func.coalesce(record.total_cash_cents, write.total_cash),
+            cap_percentage=func.coalesce(record.cap_percentage, write.cap_percentage),
+            clauses=case(
+                (record.clauses == {}, literal(write.clauses, record.clauses.type)),
+                else_=record.clauses,
+            ),
+            # A bound literal stops or_() folding a Python bool out of the SQL.
+            is_slide=or_(record.is_slide, literal(write.season.is_slide, Boolean)),
+            updated_at=func.current_timestamp(),
+        )
     )
     summary["contract_seasons_updated"] += 1
 
 
 def persist_contracts(
     connection: Connection,
-    cursor: PgCursor,
     result: ProfileResult,
     options: HistoricalContractOptions,
     source_id: int,
@@ -555,7 +578,7 @@ def persist_contracts(
     team_lookup = persistence.team_lookup
     stint_teams = {} if preview else load_player_stint_teams(connection, player_id)
     targets = frozenset(result.candidate.missing_seasons)
-    pending_seasons: list[SeasonInsertValues] = []
+    pending_seasons: list[dict[str, object]] = []
     for contract in normalize_contracts(contracts, nhl_id, source_code):
         seasons = tuple(
             row
@@ -573,7 +596,7 @@ def persist_contracts(
             continue
         signing_team_id = team_lookup.get(_clean_text(contract.signing_team).casefold())
         resolved = resolve_contract(
-            cursor,
+            connection,
             ContractWriteContext(
                 player_id=player_id,
                 source_id=source_id,
@@ -613,39 +636,39 @@ def persist_contracts(
                 source_code=source_code,
             )
             persist_season_write(
-                cursor,
+                connection,
                 write,
                 existing_seasons.get(row.season_start_year),
                 summary,
                 pending_seasons,
             )
     if len(pending_seasons) > 0:
-        execute_values(
-            cursor,
-            """INSERT INTO contract_seasons (contract_id,season_start_year,owning_team_id,base_salary_cents,signing_bonus_cents,performance_bonus_cents,total_cash_cents,cap_hit_cents,cap_percentage,is_slide,clauses)
-            VALUES %s""",
+        connection.execute(
+            insert(ContractSeasonRecord),
             pending_seasons,
-            page_size=500,
+            execution_options={"insertmanyvalues_page_size": INSERT_PAGE_SIZE},
         )
         summary["contract_seasons_created"] += len(pending_seasons)
 
 
 def build_source_record_values(
     source_id: int, source_code: str, candidate: Candidate, payload: dict[str, object]
-) -> SourceRecordValues:
+) -> dict[str, object]:
     encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
     safe_payload = json.loads(encoded)
-    return (
-        source_id,
-        f"{source_code}_player_profile",
-        candidate.nhl_id if candidate.nhl_id is not None else str(candidate.player_id),
-        hashlib.sha256(encoded.encode()).hexdigest(),
-        Json(safe_payload),
-    )
+    return {
+        "source_id": source_id,
+        "entity_type": f"{source_code}_player_profile",
+        "external_key": candidate.nhl_id
+        if candidate.nhl_id is not None
+        else str(candidate.player_id),
+        "payload_hash": hashlib.sha256(encoded.encode()).hexdigest(),
+        "payload": safe_payload,
+    }
 
 
 def save_source_records_bulk(
-    cursor: PgCursor,
+    connection: Connection,
     source_id: int,
     source_code: str,
     records: Iterable[tuple[Candidate, dict[str, object]]],
@@ -656,12 +679,17 @@ def save_source_records_bulk(
     ]
     if len(values) == 0:
         return
-    execute_values(
-        cursor,
-        """INSERT INTO source_records (source_id,entity_type,external_key,payload_hash,payload)
-        VALUES %s ON CONFLICT (source_id,entity_type,external_key,payload_hash) DO NOTHING""",
+    connection.execute(
+        postgresql_insert(SourceRecord).on_conflict_do_nothing(
+            index_elements=[
+                SourceRecord.source_id,
+                SourceRecord.entity_type,
+                SourceRecord.external_key,
+                SourceRecord.payload_hash,
+            ]
+        ),
         values,
-        page_size=500,
+        execution_options={"insertmanyvalues_page_size": INSERT_PAGE_SIZE},
     )
 
 
@@ -830,7 +858,9 @@ class PostgresContractRepository:
         }
         if not dry_run:
             for code, records in group_source_records(candidates, results).items():
-                save_source_records_bulk(self.cursor, source_ids[code], code, records)
+                save_source_records_bulk(
+                    self.connection, source_ids[code], code, records
+                )
         successful = tuple(
             result for result in results if result.status is ProfileStatus.SUCCEEDED
         )
@@ -846,7 +876,6 @@ class PostgresContractRepository:
         for result in successful:
             persist_contracts(
                 self.connection,
-                self.cursor,
                 result,
                 options,
                 source_ids[result.source_code],
