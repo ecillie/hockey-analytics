@@ -1,5 +1,7 @@
 """Structured source validation failures."""
 
+from collections.abc import Mapping
+
 
 class MissingSourceSnapshotError(RuntimeError):
     def __init__(self, *, source: str) -> None:
@@ -7,6 +9,12 @@ class MissingSourceSnapshotError(RuntimeError):
             f"{source} is unavailable and no last-good database snapshot exists"
         )
         self.source = source
+
+
+class MoneyPuckRefreshFailed(RuntimeError):
+    def __init__(self, *, results: dict[str, Mapping[str, object]]) -> None:
+        super().__init__("MoneyPuck refresh failed; the other sources were refreshed")
+        self.results = results
 
 
 class IngestionValidationError(ValueError):

@@ -438,7 +438,6 @@ class TestRetainedSnapshots:
         params=[
             pytest.param("current", id="retain-current-contracts"),
             pytest.param("historical", id="retain-historical-contracts"),
-            pytest.param("moneypuck", id="reject-stats-failure"),
         ]
     )
     def stages(self, request, monkeypatch):
@@ -663,8 +662,12 @@ class TestMoneypuckIngestionIsIdempotentDeduplicatedAndUpdatesTypedValues:
         self, scenario, migrated_database, initial_session, updated_session, expected
     ):
         options = scenario
-        first = ingestion.ingest_moneypuck(initial_session, **options)
-        second = ingestion.ingest_moneypuck(updated_session, **options)
+        first = ingestion.ingest_moneypuck(
+            initial_session, latest_season=2025, **options
+        )
+        second = ingestion.ingest_moneypuck(
+            updated_session, latest_season=2025, **options
+        )
         assert {key: first[key] for key in expected} == expected
         assert {key: second[key] for key in expected} == expected
         assert (first["records_created"], first["records_updated"]) == (4, 0)
@@ -719,6 +722,7 @@ class TestSetBasedTeamStintBackfillIsIdempotent:
 
         ingestion.ingest_moneypuck(
             source_session,
+            latest_season=2025,
             expected_seasons=(2024, 2025),
             minimum_rows_per_kind=2,
             maximum_duplicate_ratio=0.5,
@@ -766,6 +770,7 @@ class TestFailedIngestionRollsBackPlayersTeamsAndStats:
         with pytest.raises(lookup("23503")):
             ingestion.ingest_moneypuck(
                 source_session,
+                latest_season=2025,
                 expected_seasons=(2024, 2199),
                 minimum_rows_per_kind=2,
                 maximum_duplicate_ratio=0.5,
@@ -1085,7 +1090,7 @@ class TestCrossSourceIdentityUsesExternalIdAndAvoidsAmbiguousNames:
         self, scenario, migrated_database, puck_session, nhl_factory
     ):
         options = scenario
-        ingestion.ingest_moneypuck(puck_session, **options)
+        ingestion.ingest_moneypuck(puck_session, latest_season=2025, **options)
         ingestion.ingest_nhl_stats(
             first_season=2025,
             last_season=2025,
@@ -1355,7 +1360,7 @@ class TestRetainedMoneyPuckRows:
             transaction=ingestion.open_database_connection_transaction
         )
         initial_csv = dict(source_puck_csv)
-        initial_csv[source_puck_options.skater_url] += (
+        initial_csv[source_puck_options.current_urls(PlayerKind.SKATER)[0]] += (
             "3,2025,Extra Player,AAA,C,all,20,1800,7.5\n"
         )
         first = MoneyPuckService(

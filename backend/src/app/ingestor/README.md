@@ -42,6 +42,18 @@ downstream schedule loading. `populate_roster_status` is the standalone roster
 refresh. `app.ingestor.fetch_data` downloads the historical season CSVs from blob
 storage for hosted ingestion (`--destination`).
 
+MoneyPuck loads through the current season, which starts on July 1. To backfill,
+pass the latest season to load as its start year:
+
+```bash
+uv run python -m app.ingestor.run_all --season 2025
+```
+
+`--season` accepts 2025 through the current season; any other value exits `2`.
+It limits MoneyPuck only, and the other sources run as usual. A player with a
+stored MoneyPuck row from a later season than the one loaded keeps the stored
+name and position. Newer NHL data alone does not protect them.
+
 For databases populated before season-ending team assignments were persisted,
 preview and then apply the idempotent repair:
 

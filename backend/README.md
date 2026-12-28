@@ -228,17 +228,18 @@ later snapshots (the one exception is
 [stale MoneyPuck rows](#stale-moneypuck-rows)). An incomplete roster feed rolls back its update. Historical
 contract batches retain earlier commits if a later batch fails.
 
-The default source checks expect MoneyPuck seasons 2008–2025, at least 30 NHL
+The default source checks expect MoneyPuck seasons 2008 through the target
+season (the current one, or `run_all --season`), at least 30 NHL
 teams, 500 active NHL players, 100 regular-season schedule games, and a 98%
 CapSpace profile success rate for current contracts. Tests lower volume requirements for small fixtures.
 Review local contract coverage and dry-run results before a production load.
 
 ### MoneyPuck rows
 
-Each row of the four CSV files (historical and current season, skaters and
-goalies) is validated on its own, before duplicates are removed. A rejected row,
-including one with more values than the header, is skipped and the rest of the
-file is written:
+Each row of the CSV files (for skaters and for goalies, the historical file and
+one live file per season after 2024) is validated on its own, before duplicates
+are removed. A rejected row, including one with more values than the header, is
+skipped and the rest of the file is written:
 
 - `ingestion.row_skipped` names the file (such as `skater.current`), the line and
   the rejected fields, never the values. Each file logs its first 20; a file with

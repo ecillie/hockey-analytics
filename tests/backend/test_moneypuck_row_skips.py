@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import text
 
 from app.ingestor import ingestion
+from app.ingestor.pipeline.domain import PlayerKind
 from app.ingestor.pipeline.errors import (
     ColumnViolation,
     DuplicateRatioViolation,
@@ -71,8 +72,8 @@ def build_run(tmp_path):
         )
         client = MemorySourceClient(
             csv_files={
-                options.skater_url: feed.current,
-                options.goalie_url: CURRENT_GOALIES,
+                options.current_urls(PlayerKind.SKATER)[0]: feed.current,
+                options.current_urls(PlayerKind.GOALIE)[0]: CURRENT_GOALIES,
             }
         )
         repository = MemoryMoneyPuckRepository()
