@@ -549,6 +549,10 @@ class LentRepairConnection(RepairConnection):
     def connection(self) -> Self:
         return self
 
+    @property
+    def dbapi_connection(self) -> Self:
+        return self
+
 
 class TestRepairTransaction:
     @pytest.fixture

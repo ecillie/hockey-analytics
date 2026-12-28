@@ -12,7 +12,7 @@ from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import Connection, ExceptionContext
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import NullPool, PoolProxiedConnection
+from sqlalchemy.pool import NullPool
 
 from app.util.cleanup import complete_cleanup, retain_cleanup_failure
 from app.util.observability.domain import DiagnosticContext, TransactionOutcome
@@ -162,7 +162,8 @@ def open_database_connection_transaction(
         with raise_driver_errors():
             connection = engine.connect()
         try:
-            driver = connection.connection
+            # A disconnect empties the pooled wrapper, so hold the driver itself.
+            driver = cast(PgConnection, connection.connection.dbapi_connection)
             with raise_driver_errors():
                 # Without an explicit begin, commit() skips the driver when a
                 # block runs raw SQL only.
@@ -195,7 +196,7 @@ def open_driver_cursor(connection: Connection) -> Generator[PgCursor]:
 
 
 def rollback_transaction(
-    connection: PgConnection | PoolProxiedConnection, primary: BaseException
+    connection: PgConnection, primary: BaseException
 ) -> TransactionOutcome:
     try:
         connection.rollback()

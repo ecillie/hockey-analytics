@@ -84,6 +84,10 @@ class EngineProbe(ResourceProbe):
     def connection(self) -> Self:
         return self
 
+    @property
+    def dbapi_connection(self) -> Self:
+        return self
+
 
 class TestTeamStintRangeBeforeResources:
     @pytest.fixture(

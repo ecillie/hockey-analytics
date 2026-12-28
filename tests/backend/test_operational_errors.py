@@ -50,6 +50,10 @@ class TransactionProbe(ResourceProbe):
     def connection(self) -> Self:
         return self
 
+    @property
+    def dbapi_connection(self) -> Self:
+        return self
+
 
 def lend_probe(probe: TransactionProbe, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(database, "create_engine", probe.create_resource)
