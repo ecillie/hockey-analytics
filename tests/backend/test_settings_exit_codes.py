@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from app.db.tooling import catalog_diff, stamp_baseline
+from app.db.tooling import catalog_diff
 
 SCRATCH_URL = "postgresql://u:p@localhost/tradevalue_test_scratch"
 TARGET_URL = "postgresql://u:p@localhost/tradevalue_target"
@@ -19,7 +19,6 @@ class TestInvalidLogLevel:
         ("module", "arguments"),
         (
             pytest.param("app.db.tooling.catalog_diff", DATABASE_ARGUMENTS),
-            pytest.param("app.db.tooling.stamp_baseline", DATABASE_ARGUMENTS),
             pytest.param("app.db.tooling.migration_preflight", ()),
             pytest.param("app.db.tooling.verify_migrations", ()),
             pytest.param("app.db.tooling.container_smoke", ()),
@@ -82,8 +81,3 @@ class TestChildEnvironment:
         seen = self.record_environment(catalog_diff, monkeypatch)
         catalog_diff.migrate_scratch(SCRATCH_URL)
         assert seen["env"] == self.expected(SCRATCH_URL)
-
-    def test_stamp_baseline_stamps_the_target_database_with_its_url(self, monkeypatch):
-        seen = self.record_environment(stamp_baseline, monkeypatch)
-        stamp_baseline.stamp_database(TARGET_URL, "revision")
-        assert seen["env"] == self.expected(TARGET_URL)

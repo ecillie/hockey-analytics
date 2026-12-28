@@ -51,7 +51,7 @@ backend/
       database.py             engine and connection factories (ships in the API wheel)
       models/                 SQLAlchemy models by domain (ships in the API wheel)
       migrations/             Alembic env and revisions        (excluded from the API wheel)
-      tooling/                preflight, smoke, verify, catalog diff, stamp   (excluded)
+      tooling/                preflight, smoke, verify, catalog diff          (excluded)
     util/
       config.py  environment.py  calendar.py  cli.py  errors.py  cleanup.py  smoke.py
       observability/          logging, request ids, telemetry
@@ -112,17 +112,7 @@ Decided:
   test asserts that `compare_metadata(migrated DB, Base.metadata)` is empty.
   Model diffs in the PR are the reviewed schema artifact.
 
-Deployed databases (nonprod, then prod) move to the baseline by stamping only:
-
-1. A `db/tooling` CLI builds a scratch database from the new baseline and diffs
-   `pg_catalog` against the target: tables, columns, types, defaults, indexes,
-   constraints including CHECK definitions, enum labels, plus the `data_sources`
-   and `seasons` rows.
-2. Any diff refuses the stamp and prints the diff.
-3. No diff runs `alembic stamp <baseline>`.
-4. The owner runs it with their own credentials. Nothing is added to CI secrets.
-
-In the same session the owner runs a read-only count of
+The owner runs a read-only count of
 `skater_advanced_season_stats` by season and source, and the row counts per
 `data_source`, to settle whether prod Postgres holds the 2008 to 2024 MoneyPuck
 history.
@@ -318,15 +308,14 @@ Levels 1 to 4 and 6 run in CI.
 ## Open
 
 - NHL Edge endpoints and rate limits (spike issue).
-- Whether prod Postgres holds the MoneyPuck history (owner query, stamp session).
+- Whether prod Postgres holds the MoneyPuck history (owner query).
 - Level 5 tolerances (row-count drift, null rates): set them in the next
   release, after the first real snapshot.
 
 ## Issue sequence
 
 A. Groundwork: untrack CSVs and add this plan; delete `legacy_loaders` and add
-the README skeletons; SQLAlchemy models; baseline revision with the stamp
-tooling; owner stamp session.
+the README skeletons; SQLAlchemy models; baseline revision.
 B. Moves: `util`; settings on `pydantic-settings` (6a); ingestor (3 PRs); `api`/`routes`/`queries`; `db`;
 `docker`/`requirements` (blocked by #261).
 C. Renames (3 PRs) and Core conversions (5 PRs; the ML queries wait for the
