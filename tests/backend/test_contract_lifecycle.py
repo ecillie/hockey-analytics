@@ -337,10 +337,15 @@ class TestBorrowedProfileOwnership:
         assert borrowed.closures == []
 
 
+class FailedExecuteConnection(FailedControlConnection):
+    def execute(self, statement: object) -> None:
+        raise self.failure
+
+
 class TestControlConnectionSetupFailure:
     @pytest.fixture
     def connection(self):
-        return FailedControlConnection(failure=RuntimeError("cursor setup failed"))
+        return FailedExecuteConnection(failure=RuntimeError("cursor setup failed"))
 
     def test_cursor_setup_failure_closes_connection(self, connection):
         with pytest.raises(RuntimeError) as raised:

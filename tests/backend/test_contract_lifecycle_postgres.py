@@ -194,7 +194,6 @@ class TestCommittedContractBatches:
             run.succeed({"records_created": 3})
         assert isinstance(run, PostgresIngestionRun)
         assert run.connection.closed != 0
-        assert run.cursor.closed
         with open_ingestion_run(
             source_code="capspace", job_name="phase9-overlap"
         ) as resumed:

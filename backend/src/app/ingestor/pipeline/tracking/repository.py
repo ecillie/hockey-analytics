@@ -8,15 +8,20 @@ from datetime import datetime, timezone
 from typing import Protocol, runtime_checkable
 
 from app.util.cleanup import complete_cleanup as close_run_resources
-from app.db.database import connect_database
+from app.db.database import (
+    connect_database,
+    keep_connection_on_cancellation,
+    raise_driver_errors,
+)
+from app.db.models import DataSource, IngestionRun as IngestionRunRecord
 from app.ingestor.pipeline.tracking.errors import (
     ConcurrentIngestionError,
     IngestionBatchError,
     UnknownIngestionSourceError,
 )
-from psycopg2.extensions import connection as PgConnection
-from psycopg2.extensions import cursor as PgCursor
-from psycopg2.extras import Json
+from sqlalchemy import create_engine, event, func, insert, select, update
+from sqlalchemy.engine import Connection
+from sqlalchemy.pool import NullPool
 
 
 def build_advisory_lock_key(job_name: str) -> int:
@@ -52,103 +57,131 @@ class IngestionRun(Protocol):
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresIngestionRun:
-    connection: PgConnection
-    cursor: PgCursor
+    connection: Connection
     run_id: int
 
     def succeed(self, summary: Mapping[str, object]) -> None:
         fallback = count_ingested_records(summary)
-        self.cursor.execute(
-            """UPDATE ingestion_runs SET status='succeeded',finished_at=CURRENT_TIMESTAMP,
-                   records_read=%s,records_created=%s,records_updated=%s,
-                   records_skipped=%s,metadata=%s WHERE id=%s""",
-            (
-                count_summary_records(summary, "records_read", fallback),
-                count_summary_records(summary, "records_created"),
-                count_summary_records(summary, "records_updated", fallback),
-                count_summary_records(summary, "records_skipped"),
-                Json(dict(summary)),
-                self.run_id,
-            ),
+        self.finish(
+            {
+                IngestionRunRecord.status: "succeeded",
+                IngestionRunRecord.records_read: count_summary_records(
+                    summary, "records_read", fallback
+                ),
+                IngestionRunRecord.records_created: count_summary_records(
+                    summary, "records_created"
+                ),
+                IngestionRunRecord.records_updated: count_summary_records(
+                    summary, "records_updated", fallback
+                ),
+                IngestionRunRecord.records_skipped: count_summary_records(
+                    summary, "records_skipped"
+                ),
+                IngestionRunRecord.run_metadata: dict(summary),
+            }
         )
-        self.connection.commit()
 
     def fail(self, failure: BaseException) -> None:
-        self.connection.rollback()
+        with raise_driver_errors():
+            self.connection.rollback()
+        values: dict[object, object] = {
+            IngestionRunRecord.status: "failed",
+            IngestionRunRecord.error_message: str(failure)[:4000],
+        }
         if isinstance(failure, IngestionBatchError):
             progress = failure.committed_summary
-            self.cursor.execute(
-                """UPDATE ingestion_runs SET status='failed',finished_at=CURRENT_TIMESTAMP,
-                       error_message=%s,records_read=%s,records_created=%s,
-                       records_updated=%s,records_skipped=%s,metadata=%s WHERE id=%s""",
-                (
-                    str(failure)[:4000],
-                    count_summary_records(progress, "records_read"),
-                    count_summary_records(progress, "records_created"),
-                    count_summary_records(progress, "records_updated"),
-                    count_summary_records(progress, "records_skipped"),
-                    Json(
-                        {
-                            "failure_stage": failure.stage,
-                            "committed_summary": dict(progress),
-                        }
-                    ),
-                    self.run_id,
+            values |= {
+                IngestionRunRecord.records_read: count_summary_records(
+                    progress, "records_read"
                 ),
+                IngestionRunRecord.records_created: count_summary_records(
+                    progress, "records_created"
+                ),
+                IngestionRunRecord.records_updated: count_summary_records(
+                    progress, "records_updated"
+                ),
+                IngestionRunRecord.records_skipped: count_summary_records(
+                    progress, "records_skipped"
+                ),
+                IngestionRunRecord.run_metadata: {
+                    "failure_stage": failure.stage,
+                    "committed_summary": dict(progress),
+                },
+            }
+        self.finish(values)
+
+    def finish(self, values: Mapping[object, object]) -> None:
+        with raise_driver_errors():
+            self.connection.execute(
+                update(IngestionRunRecord)
+                .where(IngestionRunRecord.id == self.run_id)
+                .values({IngestionRunRecord.finished_at: func.current_timestamp()})
+                .values(values)
             )
             self.connection.commit()
-            return
-        self.cursor.execute(
-            """UPDATE ingestion_runs SET status='failed',finished_at=CURRENT_TIMESTAMP,
-                   error_message=%s WHERE id=%s""",
-            (str(failure)[:4000], self.run_id),
-        )
-        self.connection.commit()
 
 
 def create_run(
-    connection: PgConnection,
-    cursor: PgCursor,
+    connection: Connection,
     *,
     source_code: str,
     job_name: str,
     locked: bool,
 ) -> PostgresIngestionRun:
-    cursor.execute("SELECT id FROM data_sources WHERE code=%s", (source_code,))
-    source = cursor.fetchone()
-    if source is None:
-        raise UnknownIngestionSourceError(source_code=source_code)
-    cursor.execute(
-        """INSERT INTO ingestion_runs
-               (source_id,job_name,status,metadata,finished_at,error_message)
-           VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
-        (
-            source[0],
-            job_name,
-            "running" if locked else "cancelled",
-            Json({"started_by": "schema-native-loader"}),
-            None if locked else datetime.now(timezone.utc),
-            None if locked else "Another run already holds the ingestion lock",
-        ),
-    )
-    row = cursor.fetchone()
-    assert row is not None
-    connection.commit()
-    return PostgresIngestionRun(connection=connection, cursor=cursor, run_id=row[0])
+    with raise_driver_errors():
+        source_id = connection.execute(
+            select(DataSource.id).where(DataSource.code == source_code)
+        ).scalar_one_or_none()
+        if source_id is None:
+            raise UnknownIngestionSourceError(source_code=source_code)
+        run_id = connection.execute(
+            insert(IngestionRunRecord)
+            .values(
+                {
+                    IngestionRunRecord.source_id: source_id,
+                    IngestionRunRecord.job_name: job_name,
+                    IngestionRunRecord.status: "running" if locked else "cancelled",
+                    IngestionRunRecord.run_metadata: {
+                        "started_by": "schema-native-loader"
+                    },
+                    IngestionRunRecord.finished_at: None
+                    if locked
+                    else datetime.now(timezone.utc),
+                    IngestionRunRecord.error_message: None
+                    if locked
+                    else "Another run already holds the ingestion lock",
+                }
+            )
+            .returning(IngestionRunRecord.id)
+        ).scalar_one()
+        connection.commit()
+    return PostgresIngestionRun(connection=connection, run_id=run_id)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class RunUnlocker:
-    connection: PgConnection
-    cursor: PgCursor
+    connection: Connection
     job_name: str
 
     def __call__(self) -> None:
-        self.connection.rollback()
-        self.cursor.execute(
-            "SELECT pg_advisory_unlock(%s)", (build_advisory_lock_key(self.job_name),)
-        )
-        self.connection.commit()
+        with raise_driver_errors():
+            self.connection.rollback()
+            self.connection.execute(
+                select(func.pg_advisory_unlock(build_advisory_lock_key(self.job_name)))
+            )
+            self.connection.commit()
+
+
+def connect_run_database() -> Connection:
+    """Open a Connection that the run owns and commits for itself."""
+    engine = create_engine(
+        "postgresql+psycopg2://",
+        creator=connect_database,
+        poolclass=NullPool,
+    )
+    event.listen(engine, "handle_error", keep_connection_on_cancellation)
+    with raise_driver_errors():
+        return engine.connect()
 
 
 @contextmanager
@@ -156,23 +189,20 @@ def open_ingestion_run(
     *,
     source_code: str,
     job_name: str,
-    connection_factory: Callable[[], PgConnection] = connect_database,
+    connection_factory: Callable[[], Connection] = connect_run_database,
 ) -> Generator[IngestionRun]:
     connection = connection_factory()
-    cursor: PgCursor | None = None
     locked = False
     primary: BaseException | None = None
     try:
-        cursor = connection.cursor()
-        cursor.execute(
-            "SELECT pg_try_advisory_lock(%s)", (build_advisory_lock_key(job_name),)
-        )
-        row = cursor.fetchone()
-        assert row is not None
-        locked = bool(row[0])
+        with raise_driver_errors():
+            locked = bool(
+                connection.execute(
+                    select(func.pg_try_advisory_lock(build_advisory_lock_key(job_name)))
+                ).scalar_one()
+            )
         run = create_run(
             connection,
-            cursor,
             source_code=source_code,
             job_name=job_name,
             locked=locked,
@@ -185,11 +215,7 @@ def open_ingestion_run(
         raise
     finally:
         operations: list[Callable[[], object]] = []
-        if cursor is not None:
-            if locked:
-                operations.append(
-                    RunUnlocker(connection=connection, cursor=cursor, job_name=job_name)
-                )
-            operations.append(cursor.close)
+        if locked:
+            operations.append(RunUnlocker(connection=connection, job_name=job_name))
         operations.append(connection.close)
         close_run_resources(tuple(operations), primary)
