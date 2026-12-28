@@ -11,10 +11,16 @@ from typing import Self
 
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import func, insert, select
 
 from app.db import database
-from app.db.models import Player
+from app.db.models import (
+    DataSource,
+    Player,
+    PlayerTeamStint,
+    SkaterSeasonStat,
+    Team,
+)
 from app.util.tests import resources as test_resources
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.util.tests.resources import (
@@ -410,6 +416,8 @@ class CursorFault:
     marker: str
     primary: BaseException | None
     cleanup: OSError | None
+    cause: ValueError | None
+    stage: str
     closes: list[None] = field(default_factory=list)
 
 
@@ -422,16 +430,23 @@ class FaultingCursor(PgCursor):
     def execute(self, query, vars=None):
         if self.fault.marker in str(query):
             self.struck = True
-            if self.fault.primary is not None:
-                raise self.fault.primary
+            self.raise_at("execute")
         return super().execute(query, vars)
 
     def executemany(self, query, vars_list):
         if self.fault.marker in str(query):
             self.struck = True
-            if self.fault.primary is not None:
-                raise self.fault.primary
+            self.raise_at("execute")
         return super().executemany(query, vars_list)
+
+    def fetchone(self):
+        if self.struck:
+            self.raise_at("fetchone")
+        return super().fetchone()
+
+    def raise_at(self, stage):
+        if self.fault.stage == stage and self.fault.primary is not None:
+            raise self.fault.primary
 
     def close(self):
         super().close()
@@ -465,6 +480,64 @@ def run_roster(transaction, method, *arguments):
 def run_team_stints(transaction, query):
     with transaction() as connection:
         query(connection)
+
+
+@pytest.fixture
+def eligible_stat(database):
+    """One statistics row that the backfill turns into one stint."""
+    with database.begin() as connection:
+        connection.execute(insert(Team).values(id=901, abbreviation="TST", name="Test"))
+        connection.execute(
+            insert(Player).values(id=7, first_name="Fixture", last_name="Player")
+        )
+        connection.execute(
+            insert(SkaterSeasonStat).values(
+                player_id=7,
+                season_start_year=2025,
+                team_id=901,
+                stat_scope="TEAM",
+                game_type=2,
+                games_played=10,
+                source_id=select(DataSource.id)
+                .where(DataSource.code == "nhl")
+                .scalar_subquery(),
+            )
+        )
+    return database
+
+
+def count_stints(engine):
+    with engine.connect() as connection:
+        return connection.execute(
+            select(func.count()).select_from(PlayerTeamStint)
+        ).scalar_one()
+
+
+def assert_primary_survives(run, caplog):
+    assert run.observed is run.fault.primary
+    assert len(run.fault.closes) == 1
+    assert [driver.closed != 0 for driver in run.drivers] == [True]
+    if run.observed is not None:
+        assert run.observed.__cause__ is run.fault.cause
+        assert "tradevalue_cleanup" not in run.observed.__dict__
+        assert not getattr(run.observed, "__notes__", [])
+    logged = [
+        record.exc_info[1]
+        for record in caplog.get_records("setup")
+        if record.getMessage() == "Error closing cursor" and record.exc_info
+    ]
+    assert logged == ([] if run.fault.cleanup is None else [run.fault.cleanup])
+
+
+FAILING_FAULTS = tuple(
+    pytest.param((failure_type, close_fails), id=f"{name}-close-{close_fails}")
+    for failure_type, name in (
+        (RuntimeError, "RuntimeError"),
+        (asyncio.CancelledError, "CancelledError"),
+        (KeyboardInterrupt, "KeyboardInterrupt"),
+    )
+    for close_fails in (False, True)
+)
 
 
 @pytest.mark.integration
@@ -579,27 +652,29 @@ class TestConnectionOwnedCursorFailures:
                 )
         return operations[request.param]
 
+    @pytest.fixture
+    def stage(self):
+        return "execute"
+
     @pytest.fixture(
         params=[
-            pytest.param((failure_type, close_fails), id=f"{name}-close-{close_fails}")
-            for failure_type, name in (
-                (None, "success"),
-                (RuntimeError, "RuntimeError"),
-                (asyncio.CancelledError, "CancelledError"),
-                (KeyboardInterrupt, "KeyboardInterrupt"),
-            )
-            for close_fails in (False, True)
+            pytest.param((None, False), id="success-close-False"),
+            pytest.param((None, True), id="success-close-True"),
+            *FAILING_FAULTS,
         ]
     )
-    def fault(self, request, operation):
+    def fault(self, request, operation, stage):
         failure_type, close_fails = request.param
         primary = None if failure_type is None else failure_type("query_secret")
+        cause = None if primary is None else ValueError("cause_secret")
         if primary is not None:
-            primary.__cause__ = ValueError("cause_secret")
+            primary.__cause__ = cause
         return CursorFault(
             marker=operation.marker,
             primary=primary,
             cleanup=OSError("close_secret") if close_fails else None,
+            cause=cause,
+            stage=stage,
         )
 
     @pytest.fixture
@@ -624,16 +699,40 @@ class TestConnectionOwnedCursorFailures:
     def test_connection_logs_a_cursor_close_failure_and_keeps_the_primary(
         self, run, caplog
     ):
-        assert run.observed is run.fault.primary
-        assert len(run.fault.closes) == 1
-        assert [driver.closed != 0 for driver in run.drivers] == [True]
-        if run.observed is not None:
-            assert isinstance(run.observed.__cause__, ValueError)
-            assert "tradevalue_cleanup" not in run.observed.__dict__
-            assert not getattr(run.observed, "__notes__", [])
-        logged = [
-            record.exc_info[1]
-            for record in caplog.get_records("setup")
-            if record.getMessage() == "Error closing cursor" and record.exc_info
-        ]
-        assert logged == ([] if run.fault.cleanup is None else [run.fault.cleanup])
+        assert_primary_survives(run, caplog)
+
+    @pytest.mark.parametrize(
+        "operation", ["team-stint-plan", "team-stint-apply"], indirect=True
+    )
+    @pytest.mark.parametrize("stage", ["fetchone"])
+    @pytest.mark.parametrize("fault", FAILING_FAULTS, indirect=True)
+    def test_failed_fetch_keeps_the_primary_and_writes_nothing(
+        self, eligible_stat, run, caplog
+    ):
+        assert_primary_survives(run, caplog)
+        assert count_stints(eligible_stat) == 0
+
+
+@pytest.mark.integration
+class TestTeamStintQueriesKeepTheCallersTransaction:
+    """Neither query may commit or end the transaction it was lent."""
+
+    def test_rollback_after_plan_and_apply_leaves_no_stint(
+        self, eligible_stat, disposable_database_url
+    ):
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+        with database.open_database_connection_transaction(settings) as connection:
+            transaction = connection.get_transaction()
+            assert transaction is not None
+            planned = team_stints.plan_team_stint_backfill(connection)
+            assert connection.get_transaction() is transaction
+            assert transaction.is_active
+            applied = team_stints.apply_team_stint_backfill(connection)
+            assert connection.get_transaction() is transaction
+            assert transaction.is_active
+            transaction.rollback()
+        assert planned["missing_assignments"] == 1
+        assert applied["inserted_assignments"] == 1
+        assert count_stints(eligible_stat) == 0

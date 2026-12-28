@@ -26,47 +26,9 @@ from psycopg2 import sql
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
-class CursorProbe:
-    row: tuple[int, ...]
-    failures: Mapping[str, BaseException]
-    events: list[str]
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, kind: object, failure: object, traceback: object) -> None:
-        self.close()
-
-    def execute(self, query: object, parameters: object = None) -> None:
-        self.events.append("execute")
-        if (failure := self.failures.get("execute")) is not None:
-            raise failure
-
-    def fetchone(self) -> tuple[int, ...]:
-        self.events.append("fetchone")
-        if (failure := self.failures.get("fetchone")) is not None:
-            raise failure
-        return self.row
-
-    def executemany(self, query: object, parameters: object) -> None:
-        self.execute(query, parameters)
-
-    def close(self) -> None:
-        self.events.append("cursor.close")
-        if (failure := self.failures.get("cursor.close")) is not None:
-            raise failure
-
-
-@dataclass(slots=True, kw_only=True, frozen=True)
 class ResourceProbe:
     failures: Mapping[str, BaseException]
     events: list[str] = field(default_factory=list)
-    cursor_resource: CursorProbe | None = None
-
-    def cursor(self) -> CursorProbe:
-        self.record_operation("cursor")
-        assert self.cursor_resource is not None
-        return self.cursor_resource
 
     def record_operation(self, name: str) -> None:
         self.events.append(name)
