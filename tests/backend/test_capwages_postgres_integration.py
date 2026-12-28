@@ -1338,6 +1338,19 @@ class TestRerunWithoutASigningTeamAfterATrade:
         row = read_stored_rows(database, started).contracts["capwages", RERUN_ID]
         assert row["signing_team"] == "BOS"
 
+    def test_an_empty_stored_signing_team_takes_the_players_current_team(
+        self, database
+    ):
+        save(replace(FULL_PAGE, signing_team=None, team="ALL").build_snapshot())
+        first = read_stored_rows(database, SEEDED_AT).contracts["capwages", RERUN_ID]
+        assert first["signing_team"] is None
+        started = read_clock(database)
+
+        save(replace(FULL_PAGE, signing_team=None, team="DET").build_snapshot())
+
+        row = read_stored_rows(database, started).contracts["capwages", RERUN_ID]
+        assert (row["signing_team"], row["updated_at"]) == ("DET", "run")
+
 
 class TestRerunAppliesNewValuesBesideOmittedOnes:
     def test_given_values_replace_while_omitted_ones_stay(self, database):
