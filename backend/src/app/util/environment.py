@@ -16,6 +16,7 @@ from app.util.config import (
     LoggingSettings,
     MlPathSettings,
     SettingsModel,
+    StorageSettings,
     TelemetrySettings,
     configuration_error,
 )
@@ -98,6 +99,12 @@ def load_ingestion_settings(
     values: Mapping[str, str] | None = None,
 ) -> IngestionSettings:
     return build_settings(IngestionSettings, values)
+
+
+def load_storage_settings(
+    values: Mapping[str, str] | None = None,
+) -> StorageSettings:
+    return build_settings(StorageSettings, values)
 
 
 def load_ahl_settings(values: Mapping[str, str] | None = None) -> AhlFeedSettings:
