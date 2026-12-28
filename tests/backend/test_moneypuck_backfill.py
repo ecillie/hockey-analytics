@@ -163,6 +163,24 @@ def test_backfill_keeps_the_newer_identity(migrated_database, feed):
     }
 
 
+def test_player_missing_from_the_newest_file_keeps_the_newer_identity(
+    migrated_database, feed
+):
+    feed.load(2026, live_files())
+    before = seen_identity(migrated_database, "1")
+    without_player = live_files() | {
+        2026: line("3", 2026, ("Only Later", "CCC", "R", 5, 500))
+    }
+
+    feed.load(2026, without_player)
+
+    after = seen_identity(migrated_database, "1")
+    identity = ("first_name", "last_name", "full_name", "primary_position")
+    assert {name: after[name] for name in identity} == {
+        name: before[name] for name in identity
+    }
+
+
 def test_backfill_keeps_the_current_team(migrated_database, feed):
     feed.load(2026, live_files())
     add_stints(migrated_database, "1")
