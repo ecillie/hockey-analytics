@@ -3,7 +3,8 @@
 The NHL Edge API is **unofficial and undocumented**. It can change or disappear
 without notice.
 
-Every claim here carries one of two marks:
+Every claim about the API here carries one of two marks (suggestions and risk
+assessments are labelled as such):
 
 - **[O]** observed: seen in responses on 2026-12-28.
 - **[C]** community-reported: from the community
@@ -158,3 +159,87 @@ Each body is a bare JSON list of 10 rows.
   `[].shotAttempts80To90`, `[].shotAttempts70To80`.
 - Zone time: `[].player`, `[].offensiveZoneTime`, `[].neutralZoneTime`,
   `[].defensiveZoneTime`.
+
+## Behavior under gentle load
+
+Measured on 2026-12-28 from one machine: 72 requests to `api-web.nhle.com`, in
+two short runs of 24 and 48 [O]. By status: 65 `200`, 6 `307` (the `/now` forms)
+and 1 `404` (the invented `sort-by`) [O].
+
+### Response times and sizes
+
+`200` responses only [O]. Sizes are body bytes with no compression requested.
+In the 48-request run a time runs from sending the request, on a new connection,
+to reading the last byte; the 24-request run's timing method was not recorded.
+
+| Endpoint | Requests | Median ms | Slowest ms | Size, bytes |
+| --- | --- | --- | --- | --- |
+| `skater-skating-speed-detail` | 10 | 346.5 | 408 | 9385–9680 |
+| `skater-shot-speed-detail` | 9 | 265 | 367 | 9629–9883 |
+| `skater-zone-time` | 9 | 367 | 371 | 1743–1753 |
+| `skater-speed-top-10` | 12 | 266.5 | 386 | 9557–9822 |
+| `skater-shot-speed-top-10` | 11 | 272 | 291 | 10017–10498 |
+| `skater-zone-time-top-10` | 14 | 241.5 | 293 | 6000–6217 |
+| All six | 65 | 274 | 408 | 1743–10498 |
+
+The fastest `200` took 141 ms. The `307` responses took 107–196 ms with empty
+bodies, and the `404` took 136 ms with 398 bytes [O].
+
+### Limit signals
+
+- No `429` and no `403` in the 72 requests [O].
+- No `Retry-After`, `Age` or rate-limit header (a name containing `ratelimit` or
+  `rate-limit`) and no `cf-mitigated` header in the 48-request run, where every
+  header name was checked [O]. The 24-request run recorded only `Cache-Control`,
+  `cf-cache-status`, `Server` and `Location`, so it says nothing about the others.
+- The server is Cloudflare (`server: cloudflare`) [O].
+- `Cache-Control` on the `200` and `307` responses was `no-transform` with equal
+  `max-age` and `s-maxage` of 0 to 14 seconds; on the `404` it was
+  `must-revalidate,no-cache,no-store` [O].
+- `cf-cache-status`: 58 `EXPIRED`, 7 `MISS`, 4 `BYPASS`, 3 `HIT`; the three `HIT`s
+  were `307`s, so no timed `200` was a cache hit [O].
+- All 48 responses of the second run carried a weak `ETag` and
+  `Vary: Accept-Encoding` [O]. Conditional and compressed requests were not tried.
+
+This is **not the true ceiling**. Nothing was pushed until it failed: the runs
+were short and sequential, and a faster, longer or concurrent load may be limited
+or blocked.
+
+### Pacing
+
+Used: one request at a time, with a pause of at least 1.2 s after each response,
+so requests started about 1.3 to 1.6 s apart (the first run also had two gaps of
+about 13 to 17 s) [O].
+
+**Suggestion** for a scheduled job (not a known limit):
+
+- One request at a time, at least 1 s apart, with no concurrency.
+- Stop the run on a `429` or `403`; honor `Retry-After` if one ever appears.
+- Retry timeouts and `5xx` a few times with growing delays, then give up.
+- Budget for run length: at about 1.5 s per request, 1,000 players times 3 detail
+  endpoints is 3,000 requests, about 75 minutes. The player count is an example.
+
+## Change risks
+
+Assessment of building on this API; observations it rests on are marked.
+
+- Unofficial and undocumented: paths, fields or access can change or stop without
+  notice, and no limit is published to us, so a working pace can stop working.
+- Cloudflare sits in front of it [O] and could start blocking or challenging
+  automated clients.
+- Path names are not uniform: zone time has no `-detail` suffix [O].
+- `/now` redirects to a season the server picks (`20262027/2` on the measurement
+  date) [O]. Request an explicit season instead.
+- Errors may not be JSON: the observed `404` was HTML [O]. Check status and
+  content before parsing.
+- Top-10 rows have no numeric player id field [O]; taking it from `slug` or the
+  `headshot` URL depends on an incidental format.
+- Units are missing from payload and field names, and some averaging bases are
+  unknown (see [Units](#units)), so a meaning could change without a visible
+  schema change.
+- Shapes vary: `otPeriods` appears only on some games and localized names carry
+  different language keys [O]. Models should not assume every key is present.
+- Sort direction differs: `defensive` zone time ascends, the other observed sorts
+  descend [O].
+- Field coverage comes from a small sample of players, one game type and one day;
+  other players or the postseason may differ.
