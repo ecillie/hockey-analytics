@@ -458,6 +458,115 @@ def test_container_folder_is_created_on_first_write(tmp_path):
     assert tmp_path.joinpath("ingestion-data", "a", "key").read_bytes() == b"data"
 
 
+@pytest.mark.parametrize(
+    ("connection_string", "container"),
+    [
+        pytest.param("MARKER", "c", id="no-equals"),
+        pytest.param("AccountKey=MARKER", "c", id="key-without-account-name"),
+        pytest.param("BlobEndpoint=https://", "c", id="no-host"),
+        pytest.param(
+            "BlobEndpoint=https://?sv=1&sig=MARKER", "c", id="no-host-with-sas"
+        ),
+        pytest.param(
+            "BlobEndpoint=http://127.0.0.1:1O000/acct?sv=1&sig=MARKER",
+            "c",
+            id="bad-port",
+        ),
+        pytest.param(
+            "BlobEndpoint=https://a.blob.core.windows.net?sv=1&sig=MARKER",
+            "",
+            id="empty-container",
+        ),
+    ],
+)
+def test_bad_blob_configuration_is_unavailable_and_hides_secrets(
+    connection_string, container
+):
+    load = require("app.util.environment", "load_storage_settings")
+    open_blob_store = require("app.util.storage.blob", "open_blob_store")
+    unavailable = storage_error("StorageUnavailableError")
+    settings = load(
+        {
+            "TRADEVALUE_STORAGE_BACKEND": "blob",
+            "TRADEVALUE_STORAGE_CONNECTION_STRING": connection_string,
+        }
+    )
+
+    with pytest.raises(unavailable) as raised, open_blob_store(settings, container):
+        pass
+
+    assert "MARKER" not in "".join(traceback.format_exception(raised.value))
+
+
+@pytest.mark.parametrize("backend", ["local", "blob"])
+@pytest.mark.parametrize(
+    "container",
+    [
+        pytest.param("", id="empty"),
+        pytest.param(".", id="dot"),
+        pytest.param("..", id="dot-dot"),
+        pytest.param("a/b", id="slash"),
+        pytest.param("a\\b", id="backslash"),
+    ],
+)
+def test_container_that_is_not_one_segment_is_unavailable(tmp_path, backend, container):
+    load = require("app.util.environment", "load_storage_settings")
+    open_store = require("app.util.storage", "open_store")
+    unavailable = storage_error("StorageUnavailableError")
+    settings = load(
+        {
+            "TRADEVALUE_STORAGE_BACKEND": backend,
+            "TRADEVALUE_STORAGE_ROOT": str(tmp_path),
+            "TRADEVALUE_STORAGE_CONNECTION_STRING": (
+                "BlobEndpoint=https://a.blob.core.windows.net?sv=1&sig=MARKER"
+            ),
+        }
+    )
+
+    with pytest.raises(unavailable), open_store(settings, container):
+        pass
+
+
+@pytest.mark.parametrize(
+    "body_error",
+    [
+        pytest.param(None, id="normal-exit"),
+        pytest.param(ValueError("from the body"), id="body-raises"),
+    ],
+)
+def test_managed_identity_credential_is_closed_once(monkeypatch, body_error):
+    closes = []
+
+    class RecordingCredential:
+        def get_token(self, *scopes, **kwargs):
+            raise AssertionError("no request should be made")
+
+        def close(self) -> None:
+            closes.append(self)
+
+    blob = importlib.import_module("app.util.storage.blob")
+    monkeypatch.setattr(blob, "DefaultAzureCredential", RecordingCredential)
+    load = require("app.util.environment", "load_storage_settings")
+    settings = load(
+        {
+            "TRADEVALUE_STORAGE_BACKEND": "blob",
+            "TRADEVALUE_STORAGE_ACCOUNT_URL": "https://a.blob.core.windows.net",
+        }
+    )
+    raised = None
+
+    try:
+        with blob.open_blob_store(settings, settings.ingestion_container):
+            assert closes == []
+            if body_error is not None:
+                raise body_error
+    except ValueError as error:
+        raised = error
+
+    assert raised is body_error
+    assert len(closes) == 1
+
+
 @pytest.mark.integration
 def test_missing_blob_container_is_unavailable_and_is_not_created(
     blob_connection_string,

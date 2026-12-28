@@ -12,6 +12,8 @@ from app.util.storage.local import LocalStore
 @contextmanager
 def open_store(settings: StorageSettings, container: str) -> Generator[ObjectStore]:
     """Open the backend the settings name, bound to one container."""
+    if container in ("", ".", "..") or "/" in container or "\\" in container:
+        raise StorageUnavailableError(f"invalid container name: {container!r}")
     if settings.backend is StorageBackend.BLOB:
         # Imported here so that local storage never loads the Azure SDK.
         from app.util.storage.blob import open_blob_store

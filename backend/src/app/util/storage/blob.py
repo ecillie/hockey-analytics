@@ -1,8 +1,10 @@
 """Store objects as blobs in one Azure container, which must already exist."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from functools import partial
+from urllib.parse import urlsplit
 
 from azure.core.exceptions import AzureError, ResourceExistsError, ResourceNotFoundError
 from azure.identity import DefaultAzureCredential
@@ -63,22 +65,34 @@ class BlobStore:
         return True
 
 
+def build_client(build: Callable[[], ContainerClient]) -> ContainerClient:
+    try:
+        client = build()
+        # The SDK accepts a malformed port; reading it here makes it fail now.
+        _ = urlsplit(client.url).port
+    except ValueError:
+        # The SDK's message can repeat the connection string, so drop the cause.
+        raise StorageUnavailableError("invalid blob storage configuration") from None
+    return client
+
+
 @contextmanager
 def open_blob_store(settings: StorageSettings, container: str) -> Generator[BlobStore]:
     """Use the connection string when set, else the account URL and Azure identity."""
     if settings.connection_string is not None:
-        with ContainerClient.from_connection_string(
-            settings.connection_string.get_secret_value(), container
-        ) as client:
+        connect = partial(
+            ContainerClient.from_connection_string,
+            settings.connection_string.get_secret_value(),
+            container,
+        )
+        with build_client(connect) as client:
             yield BlobStore(client=client)
         return
     if settings.account_url is None:
         raise StorageUnavailableError("no blob storage account is configured")
-    credential = DefaultAzureCredential()
-    with (
-        closing(credential),
-        ContainerClient(
-            settings.account_url, container, credential=credential
-        ) as client,
-    ):
-        yield BlobStore(client=client)
+    with closing(DefaultAzureCredential()) as credential:
+        connect = partial(
+            ContainerClient, settings.account_url, container, credential=credential
+        )
+        with build_client(connect) as client:
+            yield BlobStore(client=client)
