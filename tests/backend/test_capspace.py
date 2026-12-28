@@ -7,13 +7,14 @@ from dataclasses import replace
 from unittest.mock import patch
 from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.ingestor.sources.capspace.tests.transport import (
-    CandidateCursor,
+    CandidateConnection,
     ProfileScenario,
     ScriptedProfileSession,
     SleepRecorder,
 )
 import pytest
 import requests
+from sqlalchemy.dialects import postgresql
 from app.ingestor.sources.capspace import client as capspace_client
 from app.ingestor.sources.capspace import rules as capspace_rules
 from app.ingestor.pipeline.contracts.domain import Candidate, ProfileResult
@@ -846,58 +847,67 @@ class TestOneBadContractBlockDoesNotDiscardValidContractBlocks:
 class TestCandidateQueryUsesBothStatTablesAndGapFilter:
     @pytest.fixture
     def scenario(self):
-        cursor = CandidateCursor(
+        connection = CandidateConnection(
             rows=((1, "Pavel", "Datsyuk", "8467514", [2008, 2009]),)
         )
-        return cursor
+        return connection
 
     def test_candidate_query_uses_both_stat_tables_and_gap_filter(self, scenario):
-        cursor = scenario
-        candidates = select_candidates(cursor, first_season=2008, last_season=2025)
+        connection = scenario
+        candidates = select_candidates(connection, first_season=2008, last_season=2025)
 
-        sql = cursor.statements[0][0]
+        compiled = connection.statements[0].compile(dialect=postgresql.dialect())
+        sql = str(compiled)
         assert "skater_season_stats" in sql
         assert "goalie_season_stats" in sql
-        assert "NOT EXISTS" in sql
+        assert "NOT (EXISTS" in sql
+        assert "LIMIT" not in sql
+        assert "players.id = %(" not in sql
+        assert "player_external_ids.external_id = " not in sql
         assert candidates[0].nhl_id == "8467514"
-        assert cursor.statements[0][1] == [2008, 2025, 2008, 2025]
+        assert [
+            value
+            for name, value in sorted(compiled.params.items())
+            if name.startswith("season_start_year")
+        ] == [2008, 2025, 2008, 2025]
 
 
 class TestCandidateQueryForceCanTargetACompletePlayerWithoutNameMatching:
     @pytest.fixture
     def scenario(self):
-        cursor = CandidateCursor()
-        return cursor
+        connection = CandidateConnection()
+        return connection
 
     def test_candidate_query_force_can_target_a_complete_player_without_name_matching(
         self, scenario
     ):
-        cursor = scenario
-        select_candidates(cursor, player_id=42, force=True)
+        connection = scenario
+        select_candidates(connection, player_id=42, force=True)
 
-        sql = cursor.statements[0][0]
-        params = cursor.statements[0][1]
-        assert "p.id = %s" in sql
-        assert params is not None
-        assert 42 in params
-        assert "NOT EXISTS" not in sql
+        compiled = connection.statements[0].compile(dialect=postgresql.dialect())
+        sql = str(compiled)
+        assert "players.id = %(id_1)s" in sql
+        assert compiled.params["id_1"] == 42
+        assert "EXISTS" not in sql
 
 
 class TestTargetedPlayerStillSelectsOnlyMissingSeasonsWithoutForce:
     @pytest.fixture
     def scenario(self):
-        cursor = CandidateCursor()
-        return cursor
+        connection = CandidateConnection()
+        return connection
 
     def test_targeted_player_still_selects_only_missing_seasons_without_force(
         self, scenario
     ):
-        cursor = scenario
-        select_candidates(cursor, player_id=42)
+        connection = scenario
+        select_candidates(connection, player_id=42)
 
-        sql = cursor.statements[0][0]
-        assert "p.id = %s" in sql
-        assert "NOT EXISTS" in sql
+        compiled = connection.statements[0].compile(dialect=postgresql.dialect())
+        sql = str(compiled)
+        assert "players.id = %(id_1)s" in sql
+        assert compiled.params["id_1"] == 42
+        assert "NOT (EXISTS" in sql
 
 
 @pytest.mark.parametrize(

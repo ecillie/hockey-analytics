@@ -71,6 +71,7 @@ class FailingCleanup:
 @dataclass(slots=True, kw_only=True, frozen=True)
 class FailingRun:
     reporting_failure: RuntimeError
+    run_id: int = 17
 
     def succeed(self, summary: object) -> None:
         raise self.reporting_failure

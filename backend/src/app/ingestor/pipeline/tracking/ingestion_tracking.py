@@ -1,6 +1,7 @@
 """Compatibility decorator for durable ingestion lifecycle tracking."""
 
 from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from functools import wraps
 from dataclasses import replace
 from typing import Protocol, cast, runtime_checkable
@@ -24,6 +25,10 @@ from app.ingestor.pipeline.tracking.repository import (
     open_ingestion_run,
     IngestionRun,
 )
+
+
+# A tracked run may have no IngestionContext, so writers read its id from here.
+current_run_id: ContextVar[int | None] = ContextVar("current_run_id", default=None)
 
 
 @runtime_checkable
@@ -56,6 +61,7 @@ def tracked_ingestion[**P, R: Mapping[str, object]](
                     cast(dict[str, object], kwargs)["context"] = context
                 report_ingestion_progress(context, event="ingestion.started")
                 summary: R | None = None
+                token = current_run_id.set(run.run_id)
                 try:
                     summary = function(*args, **kwargs)
                     run.succeed(summary)
@@ -82,6 +88,8 @@ def tracked_ingestion[**P, R: Mapping[str, object]](
                         },
                     )
                     raise
+                finally:
+                    current_run_id.reset(token)
                 report_ingestion_progress(
                     context,
                     event="ingestion.finished",
