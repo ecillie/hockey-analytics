@@ -243,3 +243,170 @@ Assessment of building on this API; observations it rests on are marked.
   descend [O].
 - Field coverage comes from a small sample of players, one game type and one day;
   other players or the postseason may differ.
+
+## Proposed tables (suggestion)
+
+A suggestion for #295, not a decision. No table, model or migration exists yet.
+It follows the season stat tables in `app/db/models/stats.py`.
+
+### Key values
+
+Player payloads carry no player id or season, so the caller supplies both from
+its request.
+
+| Column | Value comes from |
+| --- | --- |
+| `player_id` | `player_external_ids` row with the `nhl` source and `external_id` = the NHL player id as text. Player payloads: the id in the request path. Top-10 rows: `RankedPlayer.player_id`, parsed from the trailing digits of `player.slug`. |
+| `season_start_year` | First four digits of the requested `{season}` (`20252026` is `2025`). The `seasons` row must exist. |
+| `game_type` | The requested `{game-type}`. |
+| `source_id` | New `data_sources` row with code `nhl_edge`. |
+
+Player requests would be built from existing `nhl` links of skaters, so
+`player_id` is known before the call. A top-10 id with no link is skipped and
+counted in `records_skipped`; no player is created from a name. Edge ids are NHL
+ids, so no `nhl_edge` rows in `player_external_ids` are suggested.
+
+### Columns in every table
+
+| Column | Type | Null | Key |
+| --- | --- | --- | --- |
+| `id` | `BigInteger` identity | no | primary key |
+| `player_id` | `BigInteger` | no | FK `players.id`, on delete cascade |
+| `season_start_year` | `SmallInteger` | no | FK `seasons.start_year`, restrict |
+| `game_type` | `SmallInteger`, check `IN (2, 3)` | no | |
+| `source_id` | `BigInteger` | no | FK `data_sources.id`, restrict |
+| `ingestion_run_id` | `BigInteger` | yes | FK `ingestion_runs.id`, set null |
+| `source_row_hash` | `String(128)` | yes | |
+| `created_at`, `updated_at` | `DateTime(timezone=True)`, default now | no | |
+
+Constraints are named as in the stat tables: `<table>_pkey` and
+`<table>_<column>_fkey`. There is no `team_id` or `stat_scope`: player payloads
+are not split by team.
+
+Below, `Measure` columns keep the `imperial` value, and
+all metric columns are `NOT NULL` unless marked.
+
+### `skater_edge_skating_speed_season_stats`
+
+Unique grain `..._grain_idx`: (`player_id`, `season_start_year`, `game_type`,
+`source_id`). Fields are under `skatingSpeedDetails`.
+
+| Column | Type | Payload field |
+| --- | --- | --- |
+| `max_speed_imperial` | `Double` | `maxSkatingSpeed.imperial` |
+| `max_speed_percentile` | `Double` | `maxSkatingSpeed.percentile` |
+| `max_speed_league_avg_imperial` | `Double` | `maxSkatingSpeed.leagueAvg.imperial` |
+| `max_speed_game_date` | `Date` | `maxSkatingSpeed.overlay.gameDate` |
+| `bursts_over_22`, `bursts_20_to_22`, `bursts_18_to_20` | `Integer` | `.value` of `burstsOver22`, `bursts20To22`, `bursts18To20` |
+| `bursts_over_22_percentile`, `bursts_20_to_22_percentile`, `bursts_18_to_20_percentile` | `Double` | `.percentile` of the same |
+| `bursts_over_22_league_avg`, `bursts_20_to_22_league_avg`, `bursts_18_to_20_league_avg` | `Double` | `.leagueAvg` of the same |
+
+### `skater_edge_shot_speed_season_stats`
+
+Same grain as skating speed. Fields are under `shotSpeedDetails`.
+
+| Column | Type | Payload field |
+| --- | --- | --- |
+| `top_shot_speed_imperial` | `Double` | `topShotSpeed.imperial` |
+| `top_shot_speed_percentile` | `Double` | `topShotSpeed.percentile` |
+| `top_shot_speed_league_avg_imperial` | `Double` | `topShotSpeed.leagueAvg.imperial` |
+| `top_shot_speed_game_date` | `Date` | `topShotSpeed.overlay.gameDate` |
+| `avg_shot_speed_imperial` | `Double` | `avgShotSpeed.imperial` |
+| `avg_shot_speed_percentile` | `Double` | `avgShotSpeed.percentile` |
+| `avg_shot_speed_league_avg_imperial` | `Double` | `avgShotSpeed.leagueAvg.imperial` |
+| `attempts_over_100`, `attempts_90_to_100`, `attempts_80_to_90`, `attempts_70_to_80` | `Integer` | `.value` of `shotAttemptsOver100`, `shotAttempts90To100`, `shotAttempts80To90`, `shotAttempts70To80` |
+| `attempts_over_100_percentile`, `attempts_90_to_100_percentile`, `attempts_80_to_90_percentile`, `attempts_70_to_80_percentile` | `Double` | `.percentile` of the same |
+| `attempts_over_100_league_avg`, `attempts_90_to_100_league_avg`, `attempts_80_to_90_league_avg`, `attempts_70_to_80_league_avg` | `Double` | `.leagueAvg` of the same |
+
+### `skater_edge_zone_time_season_stats`
+
+One row per strength. Unique grain: (`player_id`, `season_start_year`,
+`game_type`, `situation`, `source_id`). Fields are under `zoneTimeDetails[]`.
+
+| Column | Type | Payload field |
+| --- | --- | --- |
+| `situation` | `String(24)` | `strengthCode` (`all`, `es`, `pp`, `pk`) |
+| `offensive_zone_pct`, `neutral_zone_pct`, `defensive_zone_pct` | `Double` | `offensiveZonePctg`, `neutralZonePctg`, `defensiveZonePctg` |
+| `offensive_zone_percentile`, `neutral_zone_percentile`, `defensive_zone_percentile` | `Double` | `offensiveZonePercentile`, `neutralZonePercentile`, `defensiveZonePercentile` |
+| `offensive_zone_league_avg`, `neutral_zone_league_avg`, `defensive_zone_league_avg` | `Double` | `offensiveZoneLeagueAvg`, `neutralZoneLeagueAvg`, `defensiveZoneLeagueAvg` |
+
+`..._pct` is a share of time and `..._percentile` a percentile, both 0 to 1.
+
+### `skater_edge_zone_start_season_stats`
+
+Separate because zone starts have no strength. Same grain as skating speed.
+Fields are under `zoneStarts`.
+
+| Column | Type | Payload field |
+| --- | --- | --- |
+| `offensive_zone_start_pct`, `neutral_zone_start_pct`, `defensive_zone_start_pct` | `Double` | `offensiveZoneStartsPctg`, `neutralZoneStartsPctg`, `defensiveZoneStartsPctg` |
+| `offensive_zone_start_percentile`, `neutral_zone_start_percentile`, `defensive_zone_start_percentile` | `Double` | `offensiveZoneStartsPctgPercentile`, `neutralZoneStartsPctgPercentile`, `defensiveZoneStartsPctgPercentile` |
+
+### `skater_edge_top_ten_season_ranks`
+
+One row per player per requested list. Unique grain: (`season_start_year`,
+`game_type`, `source_id`, `category`, `positions`, `situation`, `sort_by`,
+`player_id`). Add an index on (`player_id`, `season_start_year`).
+
+| Column | Type | Value comes from |
+| --- | --- | --- |
+| `category` | `String(16)`: `skating_speed`, `shot_speed`, `zone_time` | endpoint requested |
+| `positions` | `String(8)` | `{positions}` in the request |
+| `situation` | `String(24)` | `{strength}` in the zone time request; `all` for the other two lists, which have none |
+| `sort_by` | `String(16)` | `{sort-by}` in the request |
+| `rank` | `SmallInteger`, check `>= 1` | position of the row in the list, from 1 |
+| `best_game_date` | `Date`, null | `maxSpeed.overlay.gameDate` or `hardestShot.overlay.gameDate`; null for zone time |
+| `extra_metrics` | `JSONB` | the row values below |
+
+`extra_metrics` keys, by category:
+
+- `skating_speed`: `max_speed_imperial` (`maxSpeed.imperial`),
+  `bursts_over_22`, `bursts_20_to_22`, `bursts_18_to_20` (`burstsOver22`,
+  `bursts20To22`, `bursts18To20`).
+- `shot_speed`: `top_shot_speed_imperial` (`hardestShot.imperial`),
+  `attempts_over_100`, `attempts_90_to_100`, `attempts_80_to_90`,
+  `attempts_70_to_80` (`shotAttemptsOver100`, `shotAttempts90To100`,
+  `shotAttempts80To90`, `shotAttempts70To80`).
+- `zone_time`: `offensive_zone_pct`, `neutral_zone_pct`, `defensive_zone_pct`
+  (`offensiveZoneTime`, `neutralZoneTime`, `defensiveZoneTime`).
+
+### Repeated nightly loads
+
+- Season stat tables: insert with `ON CONFLICT` on the grain, updating the
+  metric columns, `source_row_hash`, `ingestion_run_id` and `updated_at`. A
+  second load of the same player and season changes the row in place. A row
+  whose hash is unchanged can be left alone and counted as skipped.
+- Top-10 ranks: players drop off a list, so an upsert would leave stale rows.
+  In one transaction, delete the rows of that list (every grain column except
+  `player_id`) and insert the new ones.
+- A failed or rejected fetch writes nothing and deletes nothing.
+- Only the latest values are kept. Older payloads stay in `source_records`.
+
+### Fields left out
+
+| Model fields | Reason |
+| --- | --- |
+| Every `metric` value, including `leagueAvg.metric` | A unit conversion of `imperial` (observed ratio about 1.609). |
+| `topSkatingSpeeds[]`, `hardestShots[]` (all of `SpeedGame`, `ShotGame`, `GameEntry`) | Per-game detail, not a season value. The models keep no game id to join to `games`. |
+| `overlay.player`, `gameType`, `timeInPeriod`, `awayTeam`, `homeTeam`, `gameOutcome`, `periodDescriptor` | Describe the game of a best value; only its date is kept. |
+| Ranked `firstName`, `lastName`, `position`, `sweaterNumber`, `team.abbrev` | Player and team facts owned by other tables; names are never a key. |
+| Ranked `slug` | Read only for the player id. |
+
+Fields the models ignore, such as `headshot`, logos and `gameCenterLink`, are
+not proposed.
+
+### Open choices for #295
+
+- Keep the metric values too, instead of `imperial` only.
+- Store the 10 best games per player; this needs a game id in the models, likely
+  from `gameCenterLink`, and a child table.
+- Store top-10 lists at all, and if so which `positions` and `sort-by` values to
+  request.
+- Typed columns or tables per category instead of `extra_metrics`.
+- Keep Edge strength codes in `situation`, or map them to the values other
+  sources use.
+- Which players to request nightly, and whether to include postseason
+  (`game_type` 3, not observed).
+- Add seasons through the yearly data revision only, or also at load time with
+  `ensure_seasons`.
+- How to treat a player with no Edge data; that response was not observed.
