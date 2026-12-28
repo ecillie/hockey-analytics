@@ -7,15 +7,20 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import func, insert, select
 
+from app.db.database import open_database_transaction
 from app.db.models.ingestion import DataSource
 from app.db.models.players import LtirOverride, Player, PlayerExternalId
 from app.ingestor.derived.roster_status.domain import (
     ExternalRosterPlayer,
     FetchResult,
+    RosterStatus,
 )
 from app.ingestor.derived.roster_status.errors import IncompleteRosterFeedError
 from app.ingestor.derived.roster_status.populate_roster_status import (
     sync_roster_status,
+)
+from app.ingestor.derived.roster_status.repository import (
+    PostgresRosterRepository,
 )
 from app.ingestor.derived.roster_status.tests.fakes import FixedRosterFeed
 
@@ -173,13 +178,14 @@ DEE_BORN = date(1991, 11, 30)
 
 def outcome_players(prior: Mapping[int, str]):
     return (
-        # A later-sorting id from another source must not replace the NHL id.
+        # Of two NHL ids the greater one counts, and a later-sorting id from
+        # another source must not replace it.
         SeededPlayer(
             player_id=ACTIVE_ID,
             first="Ann",
             last="Active",
             status=prior[ACTIVE_ID],
-            links=(("nhl", "9101"), ("capwages", "zz-ann")),
+            links=(("nhl", "9101"), ("nhl", "9100"), ("capwages", "zz-ann")),
         ),
         SeededPlayer(
             player_id=MINORS_ID,
@@ -266,17 +272,58 @@ class TestEachStatusOutcome:
             player_id: label_run_times(row, started, finished)
             for player_id, row in after.items()
         } == expected
-        # One transaction time stamps every row and both columns.
-        assert (
-            len(
-                {
-                    after[player_id][column]
-                    for player_id in OUTCOMES
-                    for column in STAMPED
-                }
-            )
-            == 1
+        # One transaction time stamps the players and the new external ids.
+        new_links = [
+            row
+            for row in read_links(database)
+            if row["external_id"] in ("7103", "7104")
+        ]
+        assert len(new_links) == 2
+        player_times = {
+            after[player_id][column] for player_id in OUTCOMES for column in STAMPED
+        }
+        link_times = {
+            row[column] for row in new_links for column in ("created_at", "updated_at")
+        }
+        assert len(player_times | link_times) == 1
+
+
+# What the repository hands to the classifier.
+
+LOADED_STATUSES = {
+    501: RosterStatus.ACTIVE,
+    502: RosterStatus.MINORS,
+    503: RosterStatus.LTIR,
+    504: RosterStatus.UNKNOWN,
+}
+
+
+class TestLoadedPlayers:
+    """Rejects a rewrite that loads a status as a plain string, which compares
+    equal to the enum member without being it."""
+
+    @pytest.fixture
+    def loaded(self, database):
+        seed(
+            database,
+            *(
+                SeededPlayer(
+                    player_id=player_id,
+                    first="Lou",
+                    last="Loaded",
+                    status=status.database_value,
+                )
+                for player_id, status in LOADED_STATUSES.items()
+            ),
         )
+        with open_database_transaction() as connection:
+            players = PostgresRosterRepository(connection=connection).load_players()
+        return {player.id: player.roster_status for player in players}
+
+    def test_each_stored_status_is_the_enum_member(self, loaded):
+        assert loaded.keys() == LOADED_STATUSES.keys()
+        for player_id, status in LOADED_STATUSES.items():
+            assert loaded[player_id] is status
 
 
 # AHL external ids.
