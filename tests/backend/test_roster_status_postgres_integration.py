@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import func, insert, select
 
-from app.db.database import open_database_transaction
+from app.db.database import open_database_connection_transaction
 from app.db.models.ingestion import DataSource
 from app.db.models.players import LtirOverride, Player, PlayerExternalId
 from app.ingestor.derived.roster_status.domain import (
@@ -316,7 +316,7 @@ class TestLoadedPlayers:
                 for player_id, status in LOADED_STATUSES.items()
             ),
         )
-        with open_database_transaction() as connection:
+        with open_database_connection_transaction() as connection:
             players = PostgresRosterRepository(connection=connection).load_players()
         return {player.id: player.roster_status for player in players}
 

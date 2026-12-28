@@ -12,8 +12,10 @@ from typing import Self
 
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 import pytest
+from sqlalchemy import insert
 
 from app.db import database
+from app.db.models import Player
 from app.util.tests import resources as test_resources
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.util.tests.resources import (
@@ -401,78 +403,6 @@ class TestEngineCleanup:
         )
 
 
-class TestAdapterCursorFailures:
-    operations = (
-        "roster-players",
-        "roster-ltir",
-        "roster-statuses",
-        "roster-identities",
-    )
-
-    @pytest.fixture(params=[pytest.param(name, id=name) for name in operations])
-    def operation(self, request):
-        return request.param
-
-    @pytest.fixture(
-        params=[
-            pytest.param(kind, id=kind.__name__)
-            for kind in (RuntimeError, asyncio.CancelledError, KeyboardInterrupt)
-        ]
-    )
-    def primary(self, request):
-        failure = request.param("query_secret")
-        failure.__cause__ = ValueError("cause_secret")
-        return failure
-
-    @pytest.fixture(
-        params=[pytest.param(False, id="closed"), pytest.param(True, id="close-failed")]
-    )
-    def scenario(self, request, primary, monkeypatch):
-        cleanup = OSError("close_secret") if request.param else None
-        failures = {"execute": primary}
-        if cleanup is not None:
-            failures["cursor.close"] = cleanup
-        events = []
-        cursor = CursorProbe(row=(1,), failures=failures, events=events)
-        connection = EngineProbe(failures={}, cursor_resource=cursor, events=events)
-        monkeypatch.setattr(database, "connect_database", connection.create_resource)
-        monkeypatch.setattr(database, "create_engine", connection.create_resource)
-        monkeypatch.setattr(database, "event", connection)
-        return CursorFailureScenario(
-            connection=connection,
-            primary=primary,
-            cleanup=cleanup,
-            cause=primary.__cause__,
-        )
-
-    @pytest.fixture
-    def observed(self, operation, scenario):
-        observed = None
-        roster = PostgresRosterRepository(connection=scenario.connection)
-        try:
-            if operation == "roster-players":
-                roster.load_players()
-            if operation == "roster-ltir":
-                roster.load_active_ltir_player_ids(date(2026, 1, 1))
-            if operation == "roster-statuses":
-                roster.bulk_update_statuses({7: RosterStatus.ACTIVE})
-            if operation == "roster-identities":
-                roster.save_ahl_external_ids(((7, "7", "Fixture Player"),))
-        except BaseException as failure:
-            observed = failure
-        return observed
-
-    def test_primary_and_connection_ownership_survive_cursor_cleanup(
-        self, observed, operation, scenario
-    ):
-        assert observed is scenario.primary
-        assert observed.__cause__ is scenario.cause
-        assert scenario.connection.events.count("cursor.close") == 1
-        assert scenario.connection.events.count("close") == 0
-        if scenario.cleanup is not None:
-            assert observed.tradevalue_cleanup is scenario.cleanup
-
-
 class TestContractConnectionFailures:
     @pytest.fixture(
         params=[
@@ -575,6 +505,13 @@ class FaultingCursor(PgCursor):
                 raise self.fault.primary
         return super().execute(query, vars)
 
+    def executemany(self, query, vars_list):
+        if self.fault.marker in str(query):
+            self.struck = True
+            if self.fault.primary is not None:
+                raise self.fault.primary
+        return super().executemany(query, vars_list)
+
     def close(self):
         super().close()
         if not self.struck:
@@ -599,9 +536,25 @@ class OwnedCursorRun:
     drivers: list[PgConnection]
 
 
+def run_roster(transaction, method, *arguments):
+    with transaction() as connection:
+        method(PostgresRosterRepository(connection=connection), *arguments)
+
+
 @pytest.mark.integration
 class TestConnectionOwnedCursorFailures:
-    @pytest.fixture(params=["moneypuck", "nhl-stats", "nhl-roster", "nhl-schedule"])
+    @pytest.fixture(
+        params=[
+            "moneypuck",
+            "nhl-stats",
+            "nhl-roster",
+            "nhl-schedule",
+            "roster-players",
+            "roster-ltir",
+            "roster-statuses",
+            "roster-identities",
+        ]
+    )
     def operation(self, request, disposable_database_url):
         transaction = partial(
             database.open_database_connection_transaction,
@@ -610,6 +563,39 @@ class TestConnectionOwnedCursorFailures:
             ),
         )
         operations = {
+            "roster-players": OwnedOperation(
+                marker="FROM players",
+                persist=partial(
+                    run_roster, transaction, PostgresRosterRepository.load_players
+                ),
+            ),
+            "roster-ltir": OwnedOperation(
+                marker="FROM ltir_overrides",
+                persist=partial(
+                    run_roster,
+                    transaction,
+                    PostgresRosterRepository.load_active_ltir_player_ids,
+                    date(2026, 1, 1),
+                ),
+            ),
+            "roster-statuses": OwnedOperation(
+                marker="UPDATE players",
+                persist=partial(
+                    run_roster,
+                    transaction,
+                    PostgresRosterRepository.bulk_update_statuses,
+                    {7: RosterStatus.ACTIVE},
+                ),
+            ),
+            "roster-identities": OwnedOperation(
+                marker="INSERT INTO player_external_ids",
+                persist=partial(
+                    run_roster,
+                    transaction,
+                    PostgresRosterRepository.save_ahl_external_ids,
+                    ((7, "7", "Fixture Player"),),
+                ),
+            ),
             "moneypuck": OwnedOperation(
                 marker="data_sources",
                 persist=partial(
@@ -639,6 +625,14 @@ class TestConnectionOwnedCursorFailures:
                 ),
             ),
         }
+        if request.param == "roster-identities":
+            # The committed external id needs the player it points at.
+            with request.getfixturevalue("database").begin() as connection:
+                connection.execute(
+                    insert(Player).values(
+                        id=7, first_name="Fixture", last_name="Player"
+                    )
+                )
         return operations[request.param]
 
     @pytest.fixture(
