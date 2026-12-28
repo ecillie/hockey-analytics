@@ -223,7 +223,8 @@ def validate_stat_invariants(
 
 def build_moneypuck_options(
     *,
-    expected_seasons: Iterable[int] = range(2008, 2026),
+    latest_season: int | None = None,
+    expected_seasons: tuple[int, ...] | None = None,
     minimum_rows_per_kind: int = 100,
     maximum_duplicate_ratio: float = 0.01,
 ) -> MoneyPuckOptions:
@@ -236,7 +237,8 @@ def build_moneypuck_options(
     return MoneyPuckOptions(
         skater_file=data_dir.joinpath("skater advanced", "skaters_2008_to_2024.csv"),
         goalie_file=data_dir.joinpath("goalie_advanced", "goalies_2008_to_2024.csv"),
-        expected_seasons=tuple(expected_seasons),
+        latest_season=_season_start_year() if latest_season is None else latest_season,
+        expected_seasons=expected_seasons,
         minimum_rows_per_kind=minimum_rows_per_kind,
         maximum_duplicate_ratio=maximum_duplicate_ratio,
     )
@@ -246,7 +248,8 @@ def build_moneypuck_options(
 def ingest_moneypuck(
     session: SourceSession,
     *,
-    expected_seasons: Iterable[int] = range(2008, 2026),
+    latest_season: int | None = None,
+    expected_seasons: tuple[int, ...] | None = None,
     minimum_rows_per_kind: int = 100,
     maximum_duplicate_ratio: float = 0.01,
     options: MoneyPuckOptions | None = None,
@@ -255,6 +258,7 @@ def ingest_moneypuck(
 ) -> dict[str, int | str | list[str]]:
     options = (
         build_moneypuck_options(
+            latest_season=latest_season,
             expected_seasons=expected_seasons,
             minimum_rows_per_kind=minimum_rows_per_kind,
             maximum_duplicate_ratio=maximum_duplicate_ratio,
@@ -428,7 +432,9 @@ def log_source_unavailable(
 
 
 def run_all(
-    *, context: InvocationContext | None = None
+    *,
+    context: InvocationContext | None = None,
+    moneypuck_season: int | None = None,
 ) -> dict[str, Mapping[str, object]]:
     init_db()
     session = http_session()
@@ -440,7 +446,9 @@ def run_all(
         )
         moneypuck_failure: Exception | None = None
         try:
-            results["moneypuck"] = ingest_moneypuck(session, context=moneypuck_context)
+            results["moneypuck"] = ingest_moneypuck(
+                session, latest_season=moneypuck_season, context=moneypuck_context
+            )
         except ConcurrentIngestionError:
             raise
         except (
