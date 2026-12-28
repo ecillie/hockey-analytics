@@ -14,6 +14,7 @@ from app.ingestor.derived.roster_status.populate_roster_status import (
 from app.ingestor.derived.roster_status.errors import (
     IncompleteRosterFeedError,
 )
+from app.ingestor.pipeline.errors import MoneyPuckRefreshFailed
 from app.util.cli import ExitCode, run_command
 from app.util.environment import (
     load_logging_settings,
@@ -59,8 +60,13 @@ def run(argv: Sequence[str] | None) -> int:
 def run_ingestion() -> int:
     context = start_command("ingestion")
     configure_command_exceptions(context)
+    moneypuck_failure: MoneyPuckRefreshFailed | None = None
     try:
-        summary = run_all(context=context)
+        try:
+            summary = run_all(context=context)
+        except MoneyPuckRefreshFailed as error:
+            moneypuck_failure = error
+            summary = error.results
         init_db()
         sync_roster_status(
             context=build_ingestion_context(
@@ -81,6 +87,14 @@ def run_ingestion() -> int:
         return ExitCode.INCOMPLETE if incomplete else ExitCode.FAILURE
 
     print(json.dumps(summary, indent=2, sort_keys=True))
+    if moneypuck_failure is not None:
+        logger.error(
+            "Ingestion failed",
+            exc_info=moneypuck_failure,
+            extra=context.fields | {"event": "command.failed"},
+        )
+        finish_command(context, CommandOutcome.FAILED)
+        return ExitCode.FAILURE
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
 

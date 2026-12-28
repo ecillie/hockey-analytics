@@ -369,7 +369,7 @@ class TestRunnerCleanup:
             return None
         if request.param == "cancelled":
             return asyncio.CancelledError("primary_secret")
-        return RuntimeError("primary_secret")
+        return KeyError("primary_secret")
 
     @pytest.fixture
     def session(self):

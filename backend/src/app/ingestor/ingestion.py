@@ -19,6 +19,7 @@ from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError as MissingSourceSnapshotError,
 )
 from app.ingestor.pipeline.errors import (
+    MoneyPuckRefreshFailed,
     PlayerKindViolation,
 )
 from app.db.database import (
@@ -408,10 +409,11 @@ def ingest_schedule(
 def log_source_unavailable(
     exc: BaseException, context: IngestionContext | None
 ) -> None:
-    """Record why a source refresh failed before falling back to its snapshot.
+    """Record why a source refresh failed before the run carries on.
 
-    The fallback can itself fail when no snapshot exists, and that error would
-    otherwise replace this one as the only exception the command reports.
+    A later step, such as a snapshot fallback with no snapshot, can itself fail,
+    and that error would otherwise replace this one as the only exception the
+    command reports.
     """
     fields: dict[str, object] = {"event": "ingestion.source_unavailable"}
     response = getattr(exc, "response", None)
@@ -432,12 +434,19 @@ def run_all(
     primary: BaseException | None = None
     try:
         results: dict[str, Mapping[str, object]] = {}
-        results["moneypuck"] = ingest_moneypuck(
-            session,
-            context=build_ingestion_context(
-                context, source="moneypuck", stage="ingest_moneypuck"
-            ),
+        moneypuck_context = build_ingestion_context(
+            context, source="moneypuck", stage="ingest_moneypuck"
         )
+        moneypuck_failure: Exception | None = None
+        try:
+            results["moneypuck"] = ingest_moneypuck(session, context=moneypuck_context)
+        except (
+            requests.RequestException,
+            RuntimeError,
+            IngestionValidationError,
+        ) as exc:
+            log_source_unavailable(exc, moneypuck_context)
+            moneypuck_failure = exc
         results["nhl_rosters"] = ingest_nhl_rosters(
             session,
             context=build_ingestion_context(
@@ -499,6 +508,8 @@ def run_all(
                 context, source="nhl", stage="ingest_schedule"
             ),
         )
+        if moneypuck_failure is not None:
+            raise MoneyPuckRefreshFailed(results=results) from moneypuck_failure
         return results
     except BaseException as failure:
         primary = failure
