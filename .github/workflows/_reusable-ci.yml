@@ -146,11 +146,22 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+        ports:
+          - 10000:10000
+        options: >-
+          --health-cmd "nc -z 127.0.0.1 10000"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       ENV: dev
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tradevalue_test
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tradevalue_test
       PGPASSWORD: postgres
+      # Azurite's published development account, not a secret.
+      TEST_STORAGE_CONNECTION_STRING: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;
       SELECTIVE: ${{ needs.changes.outputs.selective }}
       TESTMON_DATAFILE: ${{ github.workspace }}/.testmondata
     steps:
@@ -301,11 +312,22 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+        ports:
+          - 10000:10000
+        options: >-
+          --health-cmd "nc -z 127.0.0.1 10000"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       ENV: dev
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tradevalue_test
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tradevalue_test
       PGPASSWORD: postgres
+      # Azurite's published development account, not a secret.
+      TEST_STORAGE_CONNECTION_STRING: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;
       TESTMON_DATAFILE: ${{ github.workspace }}/.testmondata
     steps:
       - uses: actions/checkout@v4
