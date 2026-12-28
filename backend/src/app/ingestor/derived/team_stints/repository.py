@@ -1,113 +1,36 @@
 """Set-based reconstruction of canonical season-ending team assignments."""
 
-from psycopg2.extensions import connection as PgConnection
-from app.db.database import open_database_cursor
 from typing import Protocol, runtime_checkable
+
+from sqlalchemy import (
+    CTE,
+    ColumnElement,
+    Label,
+    Select,
+    exists,
+    func,
+    literal,
+    select,
+    union_all,
+)
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import Connection
+
+from app.db.models import (
+    DataSource,
+    GoalieAdvancedSeasonStat,
+    GoalieSeasonStat,
+    PlayerTeamStint,
+    SkaterAdvancedSeasonStat,
+    SkaterSeasonStat,
+)
 from app.ingestor.derived.team_stints.policy import SeasonRangePolicy
 
-
-_CANDIDATES_SQL = r"""
-WITH candidates AS (
-    SELECT s.player_id, s.season_start_year, s.team_id,
-           s.games_played, 0 AS source_priority
-    FROM skater_season_stats s
-    JOIN data_sources source ON source.id = s.source_id
-    WHERE s.game_type = 2
-      AND s.stat_scope = 'TEAM'
-      AND s.team_id IS NOT NULL
-      AND source.code = 'nhl'
-      AND (%(first_season)s IS NULL OR s.season_start_year >= %(first_season)s)
-      AND (%(last_season)s IS NULL OR s.season_start_year <= %(last_season)s)
-
-    UNION ALL
-
-    SELECT s.player_id, s.season_start_year, s.team_id,
-           s.games_played, 0 AS source_priority
-    FROM goalie_season_stats s
-    JOIN data_sources source ON source.id = s.source_id
-    WHERE s.game_type = 2
-      AND s.stat_scope = 'TEAM'
-      AND s.team_id IS NOT NULL
-      AND source.code = 'nhl'
-      AND (%(first_season)s IS NULL OR s.season_start_year >= %(first_season)s)
-      AND (%(last_season)s IS NULL OR s.season_start_year <= %(last_season)s)
-
-    UNION ALL
-
-    SELECT s.player_id, s.season_start_year, s.team_id,
-           s.games_played, 1 AS source_priority
-    FROM skater_advanced_season_stats s
-    JOIN data_sources source ON source.id = s.source_id
-    WHERE s.situation = 'all'
-      AND s.stat_scope = 'TEAM'
-      AND s.team_id IS NOT NULL
-      AND source.code = 'moneypuck'
-      AND (%(first_season)s IS NULL OR s.season_start_year >= %(first_season)s)
-      AND (%(last_season)s IS NULL OR s.season_start_year <= %(last_season)s)
-
-    UNION ALL
-
-    SELECT s.player_id, s.season_start_year, s.team_id,
-           s.games_played, 1 AS source_priority
-    FROM goalie_advanced_season_stats s
-    JOIN data_sources source ON source.id = s.source_id
-    WHERE s.situation = 'all'
-      AND s.stat_scope = 'TEAM'
-      AND s.team_id IS NOT NULL
-      AND source.code = 'moneypuck'
-      AND (%(first_season)s IS NULL OR s.season_start_year >= %(first_season)s)
-      AND (%(last_season)s IS NULL OR s.season_start_year <= %(last_season)s)
-),
-canonical AS (
-    SELECT DISTINCT ON (player_id, season_start_year)
-           player_id, season_start_year, team_id
-    FROM candidates
-    ORDER BY player_id, season_start_year,
-             source_priority,
-             games_played DESC NULLS LAST,
-             team_id
-),
-missing AS (
-    SELECT canonical.*
-    FROM canonical
-    WHERE NOT EXISTS (
-        SELECT 1
-        FROM player_team_stints existing
-        WHERE existing.player_id = canonical.player_id
-          AND existing.season_start_year = canonical.season_start_year
-    )
-)
-"""
-
-
-_PLAN_SQL = (
-    _CANDIDATES_SQL
-    + r"""
-SELECT
-    (SELECT count(*) FROM canonical) AS canonical_assignments,
-    (SELECT count(*) FROM missing) AS missing_assignments
-"""
-)
-
-
-_APPLY_SQL = (
-    _CANDIDATES_SQL
-    + r"""
-,
-inserted AS (
-    INSERT INTO player_team_stints
-        (player_id, season_start_year, team_id)
-    SELECT player_id, season_start_year, team_id
-    FROM missing
-    ORDER BY season_start_year, player_id
-    ON CONFLICT DO NOTHING
-    RETURNING id
-)
-SELECT
-    (SELECT count(*) FROM canonical) AS canonical_assignments,
-    (SELECT count(*) FROM missing) AS missing_assignments,
-    (SELECT count(*) FROM inserted) AS inserted_assignments
-"""
+type StatModel = (
+    type[SkaterSeasonStat]
+    | type[GoalieSeasonStat]
+    | type[SkaterAdvancedSeasonStat]
+    | type[GoalieAdvancedSeasonStat]
 )
 
 
@@ -115,7 +38,7 @@ SELECT
 class TeamStintQuery(Protocol):
     def __call__(
         self,
-        connection: PgConnection,
+        connection: Connection,
         *,
         first_season: int | None = None,
         last_season: int | None = None,
@@ -132,34 +55,137 @@ def build_team_stint_params(
     return {"first_season": first_season, "last_season": last_season}
 
 
+def select_candidates(
+    model: StatModel,
+    *,
+    source_code: str,
+    source_priority: int,
+    row_filter: ColumnElement[bool],
+    first_season: int | None,
+    last_season: int | None,
+) -> Select:
+    statement = (
+        select(
+            model.player_id,
+            model.season_start_year,
+            model.team_id,
+            model.games_played,
+            literal(source_priority).label("source_priority"),
+        )
+        .join(DataSource, DataSource.id == model.source_id)
+        .where(
+            row_filter,
+            model.stat_scope == "TEAM",
+            model.team_id.is_not(None),
+            DataSource.code == source_code,
+        )
+    )
+    if first_season is not None:
+        statement = statement.where(model.season_start_year >= first_season)
+    if last_season is not None:
+        statement = statement.where(model.season_start_year <= last_season)
+    return statement
+
+
+def build_canonical_assignments(
+    first_season: int | None, last_season: int | None
+) -> CTE:
+    """Pick one team per player and season, preferring the NHL statistics."""
+    stats = (
+        select_candidates(
+            model,
+            source_code="nhl",
+            source_priority=0,
+            row_filter=model.game_type == 2,
+            first_season=first_season,
+            last_season=last_season,
+        )
+        for model in (SkaterSeasonStat, GoalieSeasonStat)
+    )
+    advanced = (
+        select_candidates(
+            model,
+            source_code="moneypuck",
+            source_priority=1,
+            row_filter=model.situation == "all",
+            first_season=first_season,
+            last_season=last_season,
+        )
+        for model in (SkaterAdvancedSeasonStat, GoalieAdvancedSeasonStat)
+    )
+    candidates = union_all(*stats, *advanced).cte("candidates")
+    return (
+        select(
+            candidates.c.player_id,
+            candidates.c.season_start_year,
+            candidates.c.team_id,
+        )
+        .distinct(candidates.c.player_id, candidates.c.season_start_year)
+        .order_by(
+            candidates.c.player_id,
+            candidates.c.season_start_year,
+            candidates.c.source_priority,
+            candidates.c.games_played.desc().nulls_last(),
+            candidates.c.team_id,
+        )
+        .cte("canonical")
+    )
+
+
+def select_missing_assignments(canonical: CTE) -> CTE:
+    stored = exists().where(
+        PlayerTeamStint.player_id == canonical.c.player_id,
+        PlayerTeamStint.season_start_year == canonical.c.season_start_year,
+    )
+    return select(canonical).where(~stored).cte("missing")
+
+
+def count_rows(rows: CTE, label: str) -> Label[int]:
+    return select(func.count()).select_from(rows).scalar_subquery().label(label)
+
+
 def plan_team_stint_backfill(
-    connection: PgConnection,
+    connection: Connection,
     *,
     first_season: int | None = None,
     last_season: int | None = None,
 ) -> dict[str, int]:
     params = build_team_stint_params(first_season, last_season)
-    with open_database_cursor(connection) as cursor:
-        cursor.execute(_PLAN_SQL, params)
-        canonical, missing = cursor.fetchone()
-        return {
-            "canonical_assignments": canonical,
-            "missing_assignments": missing,
-        }
+    canonical = build_canonical_assignments(**params)
+    missing = select_missing_assignments(canonical)
+    statement = select(
+        count_rows(canonical, "canonical_assignments"),
+        count_rows(missing, "missing_assignments"),
+    )
+    return dict(connection.execute(statement).mappings().one())
 
 
 def apply_team_stint_backfill(
-    connection: PgConnection,
+    connection: Connection,
     *,
     first_season: int | None = None,
     last_season: int | None = None,
 ) -> dict[str, int]:
     params = build_team_stint_params(first_season, last_season)
-    with open_database_cursor(connection) as cursor:
-        cursor.execute(_APPLY_SQL, params)
-        canonical, missing, inserted = cursor.fetchone()
-        return {
-            "canonical_assignments": canonical,
-            "missing_assignments": missing,
-            "inserted_assignments": inserted,
-        }
+    canonical = build_canonical_assignments(**params)
+    missing = select_missing_assignments(canonical)
+    inserted = (
+        insert(PlayerTeamStint)
+        .from_select(
+            [
+                PlayerTeamStint.player_id,
+                PlayerTeamStint.season_start_year,
+                PlayerTeamStint.team_id,
+            ],
+            select(missing).order_by(missing.c.season_start_year, missing.c.player_id),
+        )
+        .on_conflict_do_nothing()
+        .returning(PlayerTeamStint.id)
+        .cte("inserted")
+    )
+    statement = select(
+        count_rows(canonical, "canonical_assignments"),
+        count_rows(missing, "missing_assignments"),
+        count_rows(inserted, "inserted_assignments"),
+    )
+    return dict(connection.execute(statement).mappings().one())

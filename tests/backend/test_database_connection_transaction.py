@@ -46,6 +46,10 @@ class EngineProbe(ResourceProbe):
     def connection(self) -> Self:
         return self
 
+    @property
+    def dbapi_connection(self) -> Self:
+        return self
+
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class OutcomeRecorder:
@@ -406,3 +410,12 @@ class TestConnectionTransactionDatabase:
                 connection.execute(statement, {"value": 5})
         assert "[SQL:" not in str(raised.value)
         assert scenario.values() == []
+
+    def test_dropped_connection_records_the_driver_rollback_error(self, scenario):
+        with pytest.raises(psycopg2.OperationalError) as raised:
+            with open_database_connection_transaction(scenario.settings) as connection:
+                pid = driver_connection(connection).get_backend_pid()
+                scenario.execute_committed(f"SELECT pg_terminate_backend({pid}, 5000)")
+                connection.execute(text("SELECT 1"))
+        cleanup = raised.value.__dict__["tradevalue_cleanup"]
+        assert isinstance(cleanup, psycopg2.InterfaceError)

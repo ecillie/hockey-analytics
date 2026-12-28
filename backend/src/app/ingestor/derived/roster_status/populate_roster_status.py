@@ -12,7 +12,7 @@ from dataclasses import asdict
 from datetime import date
 from functools import partial
 
-from app.db.database import open_database_transaction, init_db
+from app.db.database import open_database_connection_transaction, init_db
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.derived.roster_status.ahl_roster_service import (
     AhlRosterService,
@@ -73,7 +73,7 @@ def sync_roster_status(
             season_id=ahl_settings.season_id,
         )
         ahl_service = AhlRosterService(http_client=JsonHttpClient(), options=options)
-    with open_database_transaction(context=context) as connection:
+    with open_database_connection_transaction(context=context) as connection:
         service = RosterStatusService(
             repository=PostgresRosterRepository(connection=connection),
             nhl_service=nhl_service,
