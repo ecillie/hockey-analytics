@@ -6,6 +6,7 @@ import io
 
 import pytest
 
+from app.ingestor.pipeline.domain import PlayerKind
 from app.ingestor.pipeline.errors import PayloadViolation
 from app.ingestor.pipeline.schemas import MoneyPuckRow, validate_payload
 from app.ingestor.pipeline.tests.fakes import MemorySourceClient
@@ -175,8 +176,11 @@ class TestWholeRun:
             )
             client = MemorySourceClient(
                 csv_files={
-                    options.skater_url: write_csv({**VALID_ROW, field: value}, field),
-                    options.goalie_url: ",".join(VALID_ROW) + "\n",
+                    options.current_urls(PlayerKind.SKATER)[0]: write_csv(
+                        {**VALID_ROW, field: value}, field
+                    ),
+                    options.current_urls(PlayerKind.GOALIE)[0]: ",".join(VALID_ROW)
+                    + "\n",
                 }
             )
             repository = MemoryMoneyPuckRepository()

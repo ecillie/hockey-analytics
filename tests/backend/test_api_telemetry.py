@@ -214,7 +214,7 @@ class TestIngestionTelemetry:
             in_memory_exporters,
         )
 
-        def fail(*, context):
+        def fail(*, context, moneypuck_season):
             raise RuntimeError("ingestion_secret")
 
         monkeypatch.setattr(run_all, "run_all", fail)
@@ -225,6 +225,12 @@ class TestIngestionTelemetry:
         records = [item.log_record for item in logs.get_finished_logs()]
         events = {record.attributes["event"] for record in records}
         assert {"command.started", "command.failed"} <= events
+        (failure,) = [
+            record
+            for record in records
+            if record.attributes["event"] == "command.failed"
+        ]
+        assert failure.attributes["exception.type"] == "RuntimeError"
         assert {
             item.resource.attributes["service.name"]
             for item in logs.get_finished_logs()

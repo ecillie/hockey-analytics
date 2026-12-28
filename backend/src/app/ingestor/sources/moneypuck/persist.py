@@ -97,6 +97,25 @@ def refresh_link_names(
         )
 
 
+def find_players_with_newer_stats(
+    connection: Connection, moneypuck_id: int, seasons: Mapping[int, int]
+) -> frozenset[int]:
+    """Return the players with a stored MoneyPuck row after their given season."""
+    newer: set[int] = set()
+    for kind in PlayerKind:
+        table = Base.metadata.tables[select_stat_layout(kind, advanced=True).table]
+        for page in batched(seasons, STAT_PAGE_SIZE):
+            stored = connection.execute(
+                select(table.c.player_id, func.max(table.c.season_start_year))
+                .where(table.c.source_id == moneypuck_id, table.c.player_id.in_(page))
+                .group_by(table.c.player_id)
+            )
+            newer.update(
+                player_id for player_id, season in stored if season > seasons[player_id]
+            )
+    return frozenset(newer)
+
+
 def resolve_moneypuck_players(
     connection: Connection,
     moneypuck_id: int,
@@ -106,7 +125,8 @@ def resolve_moneypuck_players(
     """Return the player id of each MoneyPuck id, storing players and links.
 
     Works on the whole batch: SQLAlchemy recompiles a PostgreSQL upsert on every
-    execution, so one statement per player is slow.
+    execution, so one statement per player is slow. A player with a stored row
+    newer than the profile keeps the stored name and position.
     """
     if len(profiles) == 0:
         return {}
@@ -147,12 +167,17 @@ def resolve_moneypuck_players(
         )
         for external_id, row in profiles.items()
     }
+    newer = find_players_with_newer_stats(
+        connection,
+        moneypuck_id,
+        {player_id: profiles[key].season for key, player_id in found.items()},
+    )
     update_players(
         connection,
         (
             (found[external_id], player)
             for external_id, player in incoming.items()
-            if external_id in found
+            if external_id in found and found[external_id] not in newer
         ),
     )
     created = insert_linked_players(

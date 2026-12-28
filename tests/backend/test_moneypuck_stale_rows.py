@@ -449,7 +449,8 @@ class TestSkippedRowInARun:
         service = MoneyPuckService(
             client=MemorySourceClient(
                 csv_files={
-                    options.current_url(found): current[found] for found in PlayerKind
+                    options.current_urls(found)[0]: current[found]
+                    for found in PlayerKind
                 }
             ),
             repository=PostgresMoneyPuckRepository(

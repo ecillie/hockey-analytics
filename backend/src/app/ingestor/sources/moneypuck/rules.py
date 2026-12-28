@@ -9,22 +9,39 @@ from app.ingestor.pipeline.domain import (
 )
 
 
+HISTORICAL_FIRST_SEASON: int = 2008
+HISTORICAL_LAST_SEASON: int = 2024
+LIVE_URL = (
+    "https://moneypuck.com/moneypuck/playerData/seasonSummary/"
+    "{season}/regular/{kind}s.csv"
+)
+
+
 @dataclass(slots=True, kw_only=True, frozen=True)
 class MoneyPuckOptions:
     skater_file: Path
     goalie_file: Path
-    expected_seasons: tuple[int, ...] = tuple(range(2008, 2026))
+    latest_season: int = HISTORICAL_LAST_SEASON + 1
+    # None requires every season up to latest_season; an empty tuple requires none.
+    expected_seasons: tuple[int, ...] | None = None
     minimum_rows_per_kind: int = 100
     maximum_duplicate_ratio: float = 0.01
     maximum_skipped_ratio: float = 0.01
-    skater_url: str = "https://moneypuck.com/moneypuck/playerData/seasonSummary/2025/regular/skaters.csv"
-    goalie_url: str = "https://moneypuck.com/moneypuck/playerData/seasonSummary/2025/regular/goalies.csv"
 
     def historical_file(self, kind: PlayerKind) -> Path:
         return self.skater_file if kind == PlayerKind.SKATER else self.goalie_file
 
-    def current_url(self, kind: PlayerKind) -> str:
-        return self.skater_url if kind == PlayerKind.SKATER else self.goalie_url
+    def required_seasons(self) -> tuple[int, ...]:
+        if self.expected_seasons is None:
+            return tuple(range(HISTORICAL_FIRST_SEASON, self.latest_season + 1))
+        return self.expected_seasons
+
+    def current_urls(self, kind: PlayerKind) -> tuple[str, ...]:
+        """Return one live URL per season after the historical files, oldest first."""
+        return tuple(
+            LIVE_URL.format(season=season, kind=kind.value)
+            for season in range(HISTORICAL_LAST_SEASON + 1, self.latest_season + 1)
+        )
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

@@ -19,6 +19,7 @@ from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError as MissingSourceSnapshotError,
 )
 from app.ingestor.pipeline.errors import (
+    MoneyPuckRefreshFailed,
     PlayerKindViolation,
 )
 from app.db.database import (
@@ -48,6 +49,7 @@ from app.ingestor.pipeline.contracts.policy import (
     find_active_option_violation,
 )
 from app.ingestor.pipeline.contracts.util import parse_money_cents
+from app.ingestor.pipeline.tracking.errors import ConcurrentIngestionError
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import build_ingestion_context
@@ -221,7 +223,8 @@ def validate_stat_invariants(
 
 def build_moneypuck_options(
     *,
-    expected_seasons: Iterable[int] = range(2008, 2026),
+    latest_season: int | None = None,
+    expected_seasons: tuple[int, ...] | None = None,
     minimum_rows_per_kind: int = 100,
     maximum_duplicate_ratio: float = 0.01,
 ) -> MoneyPuckOptions:
@@ -234,7 +237,8 @@ def build_moneypuck_options(
     return MoneyPuckOptions(
         skater_file=data_dir.joinpath("skater advanced", "skaters_2008_to_2024.csv"),
         goalie_file=data_dir.joinpath("goalie_advanced", "goalies_2008_to_2024.csv"),
-        expected_seasons=tuple(expected_seasons),
+        latest_season=_season_start_year() if latest_season is None else latest_season,
+        expected_seasons=expected_seasons,
         minimum_rows_per_kind=minimum_rows_per_kind,
         maximum_duplicate_ratio=maximum_duplicate_ratio,
     )
@@ -244,7 +248,8 @@ def build_moneypuck_options(
 def ingest_moneypuck(
     session: SourceSession,
     *,
-    expected_seasons: Iterable[int] = range(2008, 2026),
+    latest_season: int | None = None,
+    expected_seasons: tuple[int, ...] | None = None,
     minimum_rows_per_kind: int = 100,
     maximum_duplicate_ratio: float = 0.01,
     options: MoneyPuckOptions | None = None,
@@ -253,6 +258,7 @@ def ingest_moneypuck(
 ) -> dict[str, int | str | list[str]]:
     options = (
         build_moneypuck_options(
+            latest_season=latest_season,
             expected_seasons=expected_seasons,
             minimum_rows_per_kind=minimum_rows_per_kind,
             maximum_duplicate_ratio=maximum_duplicate_ratio,
@@ -408,10 +414,11 @@ def ingest_schedule(
 def log_source_unavailable(
     exc: BaseException, context: IngestionContext | None
 ) -> None:
-    """Record why a source refresh failed before falling back to its snapshot.
+    """Record why a source refresh failed before the run carries on.
 
-    The fallback can itself fail when no snapshot exists, and that error would
-    otherwise replace this one as the only exception the command reports.
+    A later step, such as a snapshot fallback with no snapshot, can itself fail,
+    and that error would otherwise replace this one as the only exception the
+    command reports.
     """
     fields: dict[str, object] = {"event": "ingestion.source_unavailable"}
     response = getattr(exc, "response", None)
@@ -425,19 +432,32 @@ def log_source_unavailable(
 
 
 def run_all(
-    *, context: InvocationContext | None = None
+    *,
+    context: InvocationContext | None = None,
+    moneypuck_season: int | None = None,
 ) -> dict[str, Mapping[str, object]]:
     init_db()
     session = http_session()
     primary: BaseException | None = None
     try:
         results: dict[str, Mapping[str, object]] = {}
-        results["moneypuck"] = ingest_moneypuck(
-            session,
-            context=build_ingestion_context(
-                context, source="moneypuck", stage="ingest_moneypuck"
-            ),
+        moneypuck_context = build_ingestion_context(
+            context, source="moneypuck", stage="ingest_moneypuck"
         )
+        moneypuck_failure: Exception | None = None
+        try:
+            results["moneypuck"] = ingest_moneypuck(
+                session, latest_season=moneypuck_season, context=moneypuck_context
+            )
+        except ConcurrentIngestionError:
+            raise
+        except (
+            requests.RequestException,
+            RuntimeError,
+            IngestionValidationError,
+        ) as exc:
+            log_source_unavailable(exc, moneypuck_context)
+            moneypuck_failure = exc
         results["nhl_rosters"] = ingest_nhl_rosters(
             session,
             context=build_ingestion_context(
@@ -499,6 +519,8 @@ def run_all(
                 context, source="nhl", stage="ingest_schedule"
             ),
         )
+        if moneypuck_failure is not None:
+            raise MoneyPuckRefreshFailed(results=results) from moneypuck_failure
         return results
     except BaseException as failure:
         primary = failure
