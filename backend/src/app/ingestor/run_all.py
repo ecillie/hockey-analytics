@@ -15,6 +15,8 @@ from app.ingestor.derived.roster_status.errors import (
     IncompleteRosterFeedError,
 )
 from app.ingestor.pipeline.errors import MoneyPuckRefreshFailed
+from app.ingestor.pipeline.util import parse_season_start_year
+from app.ingestor.sources.moneypuck.rules import HISTORICAL_LAST_SEASON
 from app.util.cli import ExitCode, run_command
 from app.util.environment import (
     load_logging_settings,
@@ -35,12 +37,22 @@ logger = logging.getLogger(__name__)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    return argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--season",
+        type=int,
+        help="latest MoneyPuck season to load, as its start year (default: current)",
+    )
+    return parser
 
 
 def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
-    parser.parse_args(argv)
+    season = parser.parse_args(argv).season
+    if season is not None:
+        first, last = HISTORICAL_LAST_SEASON + 1, parse_season_start_year()
+        if not first <= season <= last:
+            parser.error(f"--season must be from {first} to {last}")
     environment = snapshot_environment()
     settings = load_logging_settings(environment)
     telemetry_settings = load_telemetry_settings(environment)
@@ -51,19 +63,19 @@ def run(argv: Sequence[str] | None) -> int:
         settings, telemetry_settings, service_name="tradevalue-ingestion"
     )
     try:
-        return run_ingestion()
+        return run_ingestion(moneypuck_season=season)
     finally:
         if telemetry is not None:
             telemetry.shutdown()
 
 
-def run_ingestion() -> int:
+def run_ingestion(*, moneypuck_season: int | None = None) -> int:
     context = start_command("ingestion")
     configure_command_exceptions(context)
     moneypuck_failure: MoneyPuckRefreshFailed | None = None
     try:
         try:
-            summary = run_all(context=context)
+            summary = run_all(context=context, moneypuck_season=moneypuck_season)
         except MoneyPuckRefreshFailed as error:
             moneypuck_failure = error
             summary = error.results
