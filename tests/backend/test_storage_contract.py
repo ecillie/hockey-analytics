@@ -244,6 +244,7 @@ def test_key_without_an_object_is_not_found(scenario):
         pytest.param("a//b", id="empty-segment"),
         pytest.param("a/", id="trailing-slash"),
         pytest.param("a\\b", id="backslash"),
+        pytest.param("a\ud800", id="unencodable"),
         pytest.param("{outside}/sentinel.txt", id="absolute"),
     ],
 )

@@ -20,6 +20,13 @@ class StorageUnavailableError(RuntimeError):
 
 
 class ObjectStore(Protocol):
+    """Objects stored under "/"-separated keys.
+
+    No key may be a "/"-prefix of another key. Keys must not differ only in
+    case or Unicode normalisation: a case-insensitive local disk treats them
+    as one.
+    """
+
     def read(self, key: str) -> bytes: ...
 
     def write(self, key: str, data: bytes, *, overwrite: bool = False) -> None: ...
@@ -32,3 +39,7 @@ def check_key(key: str) -> None:
     unsafe_segment = any(part in {"", ".", ".."} for part in key.split("/"))
     if unsafe_segment or "\\" in key or "\0" in key:
         raise StorageKeyError(f"unsafe object key: {key!r}")
+    try:
+        key.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise StorageKeyError(f"unsafe object key: {key!r}") from error
