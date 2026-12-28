@@ -20,7 +20,7 @@ behavior: [backend/README.md](../../../README.md). Deployment: [infra/README.md]
   every model, and Alembic uses `Base.metadata` as `target_metadata` (ships in
   the API wheel).
 - `migrations/`: Alembic env and revisions (excluded from the API wheel).
-- `tooling/`: preflight, smoke, verify, catalog diff, stamp and repair scripts
+- `tooling/`: preflight, smoke, verify, catalog diff and repair scripts
   (excluded from the API wheel).
 
 Endpoint and ingestion query logic does not belong here.
@@ -68,7 +68,10 @@ uv run python -m alembic -c backend/alembic.ini upgrade head
 CI checks that an empty database upgrades to head, a second upgrade is a no-op,
 history round-trips, and the migrated schema matches the models.
 
-## Catalog diff and baseline stamp
+The release workflow preflight refuses to migrate application tables that have no
+Alembic revision.
+
+## Catalog diff
 
 `catalog_diff` builds a scratch database from the baseline revision and compares
 it with a target. It only reads the target; it drops and rebuilds the `public`
@@ -93,7 +96,7 @@ owner checks grants and extensions by hand.
 uv run python backend/src/app/db/tooling/catalog_diff.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
 ```
 
-Flags (`catalog_diff.py` and `stamp_baseline.py` share the first three):
+Flags:
 
 - `--target-url`: database to compare. Default: `DATABASE_URL`, or
   `TEST_DATABASE_URL` when that is unset.
@@ -102,66 +105,13 @@ Flags (`catalog_diff.py` and `stamp_baseline.py` share the first three):
 - `--scratch-ok-to-drop`: allow a scratch database whose name does not start
   with `tradevalue_test`. Dangerous: the `public` schema of whatever database
   the scratch URL names is dropped. Never use it with a database you want to keep.
-- `--dry-run` (`stamp_baseline.py` only): diff the target and report the
-  revision it would be stamped to, without stamping.
 
-`stamp_baseline` runs the same diff and, only when there is no difference and the
-target has no `alembic_version` row, stamps the target to `20261220_0001`.
+Exit codes:
 
-Exit codes, both tools:
-
-- `0`: no difference (`catalog_diff`), or stamped or a clean dry run
-  (`stamp_baseline`).
-- `1`: a difference (each is printed), a refusal to stamp (a difference, or an
-  existing `alembic_version` row), or an unexpected failure.
+- `0`: no difference.
+- `1`: a difference (each is printed) or an unexpected failure.
 - `2`: invalid arguments or configuration, including a scratch database that is,
   or cannot be proven not to be, the target.
-
-## Owner runbook: stamping nonprod and prod
-
-Run once per hosted database, after a backup, from the repository root (#268).
-A database created from the old revisions has no matching revision row to
-migrate from; it is stamped, not migrated.
-
-Define the variables first:
-
-```bash
-TARGET_ENV=nonprod   # or prod
-TARGET_URL=...       # the target environment's own database URL, from your secrets
-SCRATCH_URL=...      # a throwaway database such as tradevalue_test_scratch on a
-                     # server where you may create databases; never the target
-```
-
-Precondition: nonprod and prod need a `data_sources` row for `ahl`. The baseline
-seeds it, but the old code inserted it at run time, so a database whose roster
-sync never ran reports a difference. Add the row, then run the steps again.
-
-1. Diff. Stop on any difference and reconcile the drift first.
-
-   ```bash
-   uv run python backend/src/app/db/tooling/catalog_diff.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
-   ```
-
-2. Dry run of the stamp.
-
-   ```bash
-   uv run python backend/src/app/db/tooling/stamp_baseline.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL" --dry-run
-   ```
-
-3. Stamp.
-
-   ```bash
-   uv run python backend/src/app/db/tooling/stamp_baseline.py --target-url "$TARGET_URL" --scratch-url "$SCRATCH_URL"
-   ```
-
-4. Confirm. The output must show `20261220_0001 (head)`.
-
-   ```bash
-   ENV="$TARGET_ENV" DATABASE_URL="$TARGET_URL" uv run python -m alembic -c backend/alembic.ini current
-   ```
-
-The release workflow preflight refuses to migrate application tables that have no
-Alembic revision.
 
 ## Roster status
 

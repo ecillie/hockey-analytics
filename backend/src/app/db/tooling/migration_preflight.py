@@ -109,7 +109,7 @@ def execute_command(
     error = validate_preconditions(tables, versions)
     if error is not None:
         logger.error(
-            "%s. Verify its schema and follow the one-time baseline stamping procedure.",
+            "%s. Verify its schema before migrating.",
             error,
             extra=({} if context is None else context.fields)
             | {
