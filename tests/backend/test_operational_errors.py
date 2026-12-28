@@ -1,9 +1,12 @@
 """Operational failures retain structured details and owned cleanup order."""
 
 import asyncio
+from dataclasses import dataclass
+from typing import Self
 
 import pytest
 
+from app.db import database
 from app.util.config import ConfigurationError
 from app.util.environment import (
     load_api_settings,
@@ -22,6 +25,37 @@ from app.ingestor.derived.team_stints.repository import TeamStintQuery
 from app.db.tooling import backfill_team_stints, container_smoke, migration_smoke
 
 
+@dataclass(slots=True, kw_only=True, frozen=True)
+class TransactionProbe(ResourceProbe):
+    """Also stands in for the engine, its Connection and the pooled connection."""
+
+    def connect(self) -> Self:
+        return self
+
+    def listen(self, target: object, identifier: str, listener: object) -> None:
+        """Accept the engine listener, which a probe never fires."""
+
+    def begin(self) -> None:
+        """Start nothing: the probe records only how a transaction ends."""
+
+    def commit(self) -> None:
+        # SQLAlchemy does not reach the driver once a rollback ended the transaction.
+        if "rollback" not in self.events:
+            self.record_operation("commit")
+
+    def dispose(self) -> None:
+        """Dispose of nothing: the engine holds no pool."""
+
+    @property
+    def connection(self) -> Self:
+        return self
+
+
+def lend_probe(probe: TransactionProbe, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(database, "create_engine", probe.create_resource)
+    monkeypatch.setattr(database, "event", probe)
+
+
 class TestInjectedTeamStintQuery:
     counts = (("canonical_assignments", 4), ("missing_assignments", 2))
 
@@ -38,16 +72,12 @@ class TestInjectedTeamStintQuery:
         self, options, monkeypatch
     ) -> TeamStintQueryScenario[TeamStintQueryProbe]:
         values = self.counts + ((("inserted_assignments", 2),) if options.apply else ())
+        connection = TransactionProbe(failures={})
         scenario = TeamStintQueryScenario(
-            query=TeamStintQueryProbe(values=values),
-            connection=ResourceProbe(failures={}),
+            query=TeamStintQueryProbe(values=values), connection=connection
         )
         monkeypatch.setattr(backfill_team_stints, "init_db", StageOutcome(result=None))
-        monkeypatch.setattr(
-            backfill_team_stints,
-            "connect_database",
-            scenario.connection.create_resource,
-        )
+        lend_probe(connection, monkeypatch)
         rejected = StageOutcome(
             result=None, failure=AssertionError("default query used")
         )
@@ -153,11 +183,9 @@ class TestBackfillCleanup:
         if primary is not None:
             primary.__cause__ = cause
         failures = {stage: RuntimeError(f"{stage} failed") for stage in stages}
-        probe = ResourceProbe(failures=failures)
+        probe = TransactionProbe(failures=failures)
         monkeypatch.setattr(backfill_team_stints, "init_db", StageOutcome(result=None))
-        monkeypatch.setattr(
-            backfill_team_stints, "connect_database", probe.create_resource
-        )
+        lend_probe(probe, monkeypatch)
         monkeypatch.setattr(
             backfill_team_stints,
             "apply_team_stint_backfill",

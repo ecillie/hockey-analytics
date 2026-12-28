@@ -7,7 +7,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from functools import partial
-from itertools import product
 from typing import Self
 
 from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
@@ -20,7 +19,6 @@ from app.util.tests import resources as test_resources
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.util.tests.resources import (
     CursorFailureScenario,
-    CursorProbe,
     ResourceFailureScenario,
     ResourceProbe,
     TeamStintQueryScenario,
@@ -105,87 +103,6 @@ class TestTeamStintRangeBeforeResources:
         assert failure.value.first_season == 2026
         assert failure.value.last_season == 2025
         assert scenario.connection.events == []
-
-
-class TestOwnedCursorQueries:
-    cases = (
-        pytest.param((None, None, False), id="success"),
-        pytest.param((None, None, True), id="close-only"),
-        *(
-            pytest.param(
-                (failure_type, stage, close_fails),
-                id=f"{failure_type.__name__}-{stage}-close-{close_fails}",
-            )
-            for failure_type, stage, close_fails in product(
-                (RuntimeError, asyncio.CancelledError, KeyboardInterrupt),
-                ("execute", "fetchone"),
-                (False, True),
-            )
-        ),
-    )
-    queries = {
-        "plan": team_stints.plan_team_stint_backfill,
-        "apply": team_stints.apply_team_stint_backfill,
-    }
-    rows = {"plan": (4, 2), "apply": (4, 2, 2)}
-    results = {
-        "plan": {"canonical_assignments": 4, "missing_assignments": 2},
-        "apply": {
-            "canonical_assignments": 4,
-            "missing_assignments": 2,
-            "inserted_assignments": 2,
-        },
-    }
-
-    @pytest.fixture(params=[pytest.param(name, id=name) for name in ("plan", "apply")])
-    def operation(self, request):
-        return request.param
-
-    @pytest.fixture(params=cases)
-    def scenario(self, request, operation, monkeypatch):
-        failure_type, stage, close_fails = request.param
-        primary = None if failure_type is None else failure_type("query_secret")
-        cause = ValueError("cause_secret")
-        failures = {}
-        if primary is not None:
-            primary.__cause__ = cause
-            failures[stage] = primary
-        cleanup = OSError("close_secret") if close_fails else None
-        if cleanup is not None:
-            failures["cursor.close"] = cleanup
-        events = []
-        cursor = CursorProbe(row=self.rows[operation], failures=failures, events=events)
-        connection = ResourceProbe(failures={}, events=events, cursor_resource=cursor)
-        monkeypatch.setattr(database, "connect_database", connection.create_resource)
-        return CursorFailureScenario(
-            connection=connection, primary=primary, cleanup=cleanup, cause=cause
-        )
-
-    def run_query(self, operation, connection):
-        return self.queries[operation](connection)
-
-    def test_cursor_ownership_preserves_primary_and_borrowed_connection(
-        self, operation, scenario
-    ):
-        if scenario.expected_failure is None:
-            assert (
-                self.run_query(operation, scenario.connection)
-                == self.results[operation]
-            )
-        if scenario.expected_failure is not None:
-            with pytest.raises(BaseException) as raised:
-                self.run_query(operation, scenario.connection)
-            assert raised.value is scenario.expected_failure
-        events = scenario.connection.events
-        assert events.count("cursor.close") == 1
-        assert events.count("close") == 0
-        assert events.count("commit") == 0
-        if scenario.primary is not None:
-            assert scenario.primary.__cause__ is scenario.cause
-            if scenario.cleanup is not None:
-                assert (
-                    scenario.primary.__dict__["tradevalue_cleanup"] is scenario.cleanup
-                )
 
 
 class TestHostileCleanupAnnotations:
@@ -541,6 +458,11 @@ def run_roster(transaction, method, *arguments):
         method(PostgresRosterRepository(connection=connection), *arguments)
 
 
+def run_team_stints(transaction, query):
+    with transaction() as connection:
+        query(connection)
+
+
 @pytest.mark.integration
 class TestConnectionOwnedCursorFailures:
     @pytest.fixture(
@@ -553,6 +475,8 @@ class TestConnectionOwnedCursorFailures:
             "roster-ltir",
             "roster-statuses",
             "roster-identities",
+            "team-stint-plan",
+            "team-stint-apply",
         ]
     )
     def operation(self, request, disposable_database_url):
@@ -563,6 +487,22 @@ class TestConnectionOwnedCursorFailures:
             ),
         )
         operations = {
+            "team-stint-plan": OwnedOperation(
+                marker="player_team_stints",
+                persist=partial(
+                    run_team_stints,
+                    transaction,
+                    team_stints.plan_team_stint_backfill,
+                ),
+            ),
+            "team-stint-apply": OwnedOperation(
+                marker="INSERT INTO player_team_stints",
+                persist=partial(
+                    run_team_stints,
+                    transaction,
+                    team_stints.apply_team_stint_backfill,
+                ),
+            ),
             "roster-players": OwnedOperation(
                 marker="FROM players",
                 persist=partial(
