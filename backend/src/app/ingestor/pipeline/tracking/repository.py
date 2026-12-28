@@ -5,7 +5,7 @@ from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Protocol, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 
 from app.util.cleanup import complete_cleanup as close_run_resources
 from app.db.database import (
@@ -19,8 +19,10 @@ from app.ingestor.pipeline.tracking.errors import (
     IngestionBatchError,
     UnknownIngestionSourceError,
 )
+from psycopg2.extensions import connection as PgConnection
 from sqlalchemy import create_engine, event, func, insert, select, update
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError, StatementError
 from sqlalchemy.pool import NullPool
 
 
@@ -58,6 +60,7 @@ class IngestionRun(Protocol):
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresIngestionRun:
     connection: Connection
+    driver: PgConnection
     run_id: int
 
     def succeed(self, summary: Mapping[str, object]) -> None:
@@ -83,6 +86,9 @@ class PostgresIngestionRun:
 
     def fail(self, failure: BaseException) -> None:
         with raise_driver_errors():
+            # The driver goes first: after a failed commit Connection.rollback()
+            # never reaches it, and after a disconnect it would let a new one open.
+            self.driver.rollback()
             self.connection.rollback()
         values: dict[object, object] = {
             IngestionRunRecord.status: "failed",
@@ -112,18 +118,25 @@ class PostgresIngestionRun:
 
     def finish(self, values: Mapping[object, object]) -> None:
         with raise_driver_errors():
-            self.connection.execute(
-                update(IngestionRunRecord)
-                .where(IngestionRunRecord.id == self.run_id)
-                .values({IngestionRunRecord.finished_at: func.current_timestamp()})
-                .values(values)
-            )
+            try:
+                self.connection.execute(
+                    update(IngestionRunRecord)
+                    .where(IngestionRunRecord.id == self.run_id)
+                    .values({IngestionRunRecord.finished_at: func.current_timestamp()})
+                    .values(values)
+                )
+            except StatementError as failure:
+                # A value that cannot be bound surfaces as its own error.
+                if isinstance(failure, DBAPIError) or failure.orig is None:
+                    raise
+                raise failure.orig from None
             self.connection.commit()
 
 
 def create_run(
     connection: Connection,
     *,
+    driver: PgConnection,
     source_code: str,
     job_name: str,
     locked: bool,
@@ -155,16 +168,18 @@ def create_run(
             .returning(IngestionRunRecord.id)
         ).scalar_one()
         connection.commit()
-    return PostgresIngestionRun(connection=connection, run_id=run_id)
+    return PostgresIngestionRun(connection=connection, driver=driver, run_id=run_id)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class RunUnlocker:
     connection: Connection
+    driver: PgConnection
     job_name: str
 
     def __call__(self) -> None:
         with raise_driver_errors():
+            self.driver.rollback()
             self.connection.rollback()
             self.connection.execute(
                 select(func.pg_advisory_unlock(build_advisory_lock_key(self.job_name)))
@@ -192,6 +207,7 @@ def open_ingestion_run(
     connection_factory: Callable[[], Connection] = connect_run_database,
 ) -> Generator[IngestionRun]:
     connection = connection_factory()
+    driver: PgConnection | None = None
     locked = False
     primary: BaseException | None = None
     try:
@@ -201,8 +217,12 @@ def open_ingestion_run(
                     select(func.pg_try_advisory_lock(build_advisory_lock_key(job_name)))
                 ).scalar_one()
             )
+            # Read now: once SQLAlchemy drops a dead connection, reading this
+            # attribute opens another one.
+            driver = cast(PgConnection, connection.connection.dbapi_connection)
         run = create_run(
             connection,
+            driver=driver,
             source_code=source_code,
             job_name=job_name,
             locked=locked,
@@ -215,7 +235,9 @@ def open_ingestion_run(
         raise
     finally:
         operations: list[Callable[[], object]] = []
-        if locked:
-            operations.append(RunUnlocker(connection=connection, job_name=job_name))
+        if locked and driver is not None:
+            operations.append(
+                RunUnlocker(connection=connection, driver=driver, job_name=job_name)
+            )
         operations.append(connection.close)
         close_run_resources(tuple(operations), primary)

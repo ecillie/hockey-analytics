@@ -2,15 +2,21 @@
 
 from collections import defaultdict
 from collections.abc import Generator
+from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 import logging
 
+import psycopg2
+import psycopg2.extensions
+from psycopg2.extensions import connection as PgConnection
 import pytest
 from sqlalchemy.engine import Connection
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import (
     open_database_connection_transaction,
     open_database_cursor,
+    connect_database,
     open_driver_cursor,
 )
 from app.ingestor.sources.capspace import client as capspace_client
@@ -40,6 +46,7 @@ from app.ingestor.pipeline.tracking.repository import (
     open_ingestion_run,
     PostgresIngestionRun,
 )
+from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 
 
 @pytest.mark.integration
@@ -415,3 +422,135 @@ class TestActivePlayerIdentity:
             "SELECT count(*) FROM players WHERE first_name='Pat' AND last_name='Doe'"
         )
         assert cursor.fetchone() == (2,)
+
+
+class CommitFailingConnection(psycopg2.extensions.connection):
+    """A driver connection whose chosen commit fails and leaves its transaction open."""
+
+    commits: int = 0
+    failing_commit: int | None = None
+
+    def commit(self) -> None:
+        self.commits += 1
+        if self.commits == self.failing_commit:
+            raise psycopg2.OperationalError("injected commit failure")
+        super().commit()
+
+
+@dataclass(slots=True, kw_only=True)
+class DriverConnections:
+    """Open and record the driver connections that tracking asks for."""
+
+    database_url: str
+    failing_commit: int | None = None
+    opened: list[PgConnection] = field(default_factory=list)
+
+    def __call__(self) -> PgConnection:
+        connection = psycopg2.connect(
+            self.database_url, connection_factory=CommitFailingConnection
+        )
+        connection.failing_commit = self.failing_commit
+        self.opened.append(connection)
+        return connection
+
+
+@pytest.mark.integration
+class TestTrackingFailures:
+    JOB = "phase9-tracking-failure"
+
+    @pytest.fixture
+    def observer(self, disposable_database_url) -> Generator[PgConnection]:
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+        connection = connect_database(settings)
+        connection.autocommit = True
+        with open_database_cursor(connection) as cursor:
+            cursor.execute("DELETE FROM ingestion_runs WHERE job_name=%s", (self.JOB,))
+        yield connection
+        connection.close()
+
+    @pytest.fixture
+    def connections(self, disposable_database_url, monkeypatch) -> DriverConnections:
+        connections = DriverConnections(database_url=disposable_database_url)
+        monkeypatch.setattr(
+            "app.ingestor.pipeline.tracking.repository.connect_database", connections
+        )
+        return connections
+
+    def recorded_runs(self, observer: PgConnection) -> list[tuple[str, int, str]]:
+        with open_database_cursor(observer) as cursor:
+            cursor.execute(
+                """SELECT status,records_created,error_message FROM ingestion_runs
+                   WHERE job_name=%s ORDER BY id""",
+                (self.JOB,),
+            )
+            return cursor.fetchall()
+
+    def terminate(self, observer: PgConnection, connection: PgConnection) -> None:
+        with open_database_cursor(observer) as cursor:
+            cursor.execute(
+                "SELECT pg_terminate_backend(%s, 5000)",
+                (connection.info.backend_pid,),
+            )
+            assert cursor.fetchone() == (True,)
+
+    @pytest.mark.parametrize(
+        ("work_failure", "raised"),
+        [
+            pytest.param(None, psycopg2.OperationalError, id="work-returns"),
+            pytest.param(RuntimeError("work failed"), RuntimeError, id="work-raises"),
+        ],
+    )
+    def test_dropped_connection_is_never_replaced(
+        self, observer, connections, work_failure, raised
+    ):
+        @tracked_ingestion("capspace", self.JOB)
+        def work() -> dict[str, object]:
+            self.terminate(observer, connections.opened[-1])
+            if work_failure is not None:
+                raise work_failure
+            return {"records_created": 3}
+
+        with pytest.raises(raised):
+            work()
+
+        assert self.recorded_runs(observer) == [("running", 0, None)]
+        assert len(connections.opened) == 1
+
+    def test_failed_create_commit_leaves_no_run(self, observer, connections):
+        connections.failing_commit = 1
+
+        with pytest.raises(psycopg2.OperationalError, match="injected commit failure"):
+            with open_ingestion_run(source_code="capspace", job_name=self.JOB):
+                raise AssertionError("uncommitted run entered ingestion")
+
+        assert self.recorded_runs(observer) == []
+        assert len(connections.opened) == 1
+
+    def test_failed_success_commit_records_a_failed_run(self, observer, connections):
+        connections.failing_commit = 2
+
+        @tracked_ingestion("capspace", self.JOB)
+        def work() -> dict[str, object]:
+            return {"records_created": 3}
+
+        with pytest.raises(psycopg2.OperationalError, match="injected commit failure"):
+            work()
+
+        assert self.recorded_runs(observer) == [
+            ("failed", 0, "injected commit failure")
+        ]
+        assert len(connections.opened) == 1
+
+    def test_unserialisable_summary_raises_its_type_error(self, observer, connections):
+        @tracked_ingestion("capspace", self.JOB)
+        def work() -> dict[str, object]:
+            return {"records_created": 3, "as_of": date(2026, 1, 1)}
+
+        with pytest.raises(TypeError) as raised:
+            work()
+
+        assert str(raised.value) == "Object of type date is not JSON serializable"
+        assert self.recorded_runs(observer) == [("failed", 0, str(raised.value))]
+        assert len(connections.opened) == 1
