@@ -11,14 +11,7 @@ import pytest
 from app.ingestor.pipeline.errors import PayloadViolation
 from app.ingestor.pipeline.schemas import validate_payload
 
-pytestmark = [
-    pytest.mark.unit,
-    pytest.mark.xfail(
-        strict=True,
-        raises=ModuleNotFoundError,
-        reason="awaiting implementation: app.ingestor.sources.nhl_edge.parse",
-    ),
-]
+pytestmark = pytest.mark.unit
 
 FIXTURES = Path(__file__).parent.joinpath("fixtures", "ingestion")
 SAMPLES = {
