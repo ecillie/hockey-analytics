@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import IntEnum, StrEnum, auto
 from pathlib import Path
 import re
-from typing import ClassVar
+from typing import ClassVar, Self
 from urllib.parse import quote, urlsplit
 
 from pydantic import (
@@ -35,6 +35,11 @@ class LogLevel(IntEnum):
 class LogFormat(StrEnum):
     JSON = auto()
     TEXT = auto()
+
+
+class StorageBackend(StrEnum):
+    LOCAL = auto()
+    BLOB = auto()
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -386,6 +391,57 @@ class IngestionSettings(SettingsModel):
             ):
                 raise ValueError("must be an https blob container URL")
         return value
+
+
+class StorageSettings(SettingsModel):
+    backend: StorageBackend = Field(
+        default=StorageBackend.LOCAL, validation_alias="TRADEVALUE_STORAGE_BACKEND"
+    )
+    local_root: Path | None = Field(
+        default=None, validation_alias="TRADEVALUE_STORAGE_ROOT"
+    )
+    account_url: str | None = Field(
+        default=None, validation_alias="TRADEVALUE_STORAGE_ACCOUNT_URL"
+    )
+    connection_string: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        validation_alias="TRADEVALUE_STORAGE_CONNECTION_STRING",
+    )
+    ingestion_container: str = Field(
+        default="ingestion-data",
+        validation_alias="TRADEVALUE_STORAGE_INGESTION_CONTAINER",
+    )
+    ml_container: str = Field(
+        default="ml-artifacts", validation_alias="TRADEVALUE_STORAGE_ML_CONTAINER"
+    )
+
+    @field_validator("account_url")
+    @classmethod
+    def validate_account_url(cls, value: str | None) -> str | None:
+        if value is not None:
+            parts = urlsplit(value)
+            if parts.scheme != "https" or parts.netloc == "":
+                raise ValueError("must be an https storage account URL")
+        return value
+
+    @model_validator(mode="after")
+    def require_backend_settings(self) -> Self:
+        if self.backend is StorageBackend.LOCAL:
+            if self.local_root is None:
+                raise configuration_failure(
+                    field="TRADEVALUE_STORAGE_ROOT",
+                    reason="is required for the local storage backend",
+                )
+        elif (self.account_url is None) == (self.connection_string is None):
+            raise configuration_failure(
+                field=(
+                    "TRADEVALUE_STORAGE_ACCOUNT_URL or "
+                    "TRADEVALUE_STORAGE_CONNECTION_STRING"
+                ),
+                reason="must be set, and only one of them, for the blob backend",
+            )
+        return self
 
 
 class AhlFeedSettings(SettingsModel):

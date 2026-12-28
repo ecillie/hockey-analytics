@@ -8,13 +8,6 @@ import pytest
 
 from app.util.config import ConfigurationError
 
-# T1 removes this marker.
-pytestmark = pytest.mark.xfail(
-    strict=True,
-    raises=ImportError,
-    reason="T1: awaiting app.util.environment.load_storage_settings",
-)
-
 BACKEND = "TRADEVALUE_STORAGE_BACKEND"
 ROOT = "TRADEVALUE_STORAGE_ROOT"
 ACCOUNT_URL = "TRADEVALUE_STORAGE_ACCOUNT_URL"
