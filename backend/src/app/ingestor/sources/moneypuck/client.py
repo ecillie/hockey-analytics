@@ -144,7 +144,7 @@ class MoneyPuckService:
             files[origin] = CsvFile(
                 source=f"{source} {origin}",
                 text=text,
-                rows=tuple(parse_csv(text, source=source)),
+                rows=tuple(parse_csv(text, source=f"{source} {origin}")),
             )
         return files
 

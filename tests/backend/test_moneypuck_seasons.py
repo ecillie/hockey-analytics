@@ -2,6 +2,8 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -9,13 +11,17 @@ import requests
 
 from app.ingestor.pipeline.domain import PlayerKind
 from app.ingestor.pipeline.errors import (
+    PayloadViolation,
     SeasonCoverageViolation,
     SkippedRatioViolation,
 )
 from app.ingestor.pipeline.tests.fakes import MemorySourceClient
+from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.sources.moneypuck.client import MoneyPuckService
 from app.ingestor.sources.moneypuck.rules import MoneyPuckOptions
 from app.ingestor.sources.moneypuck.tests.fakes import MemoryMoneyPuckRepository
+from app.util.observability.domain import InvocationContext
+from app.util.observability.formatting import SafeFormatter
 
 pytestmark = pytest.mark.unit
 
@@ -89,6 +95,7 @@ def build_run(tmp_path: Path):
         *,
         latest_season: int,
         expected_seasons: tuple[int, ...] | None = None,
+        context: IngestionContext | None = None,
     ) -> Run:
         options = MoneyPuckOptions(
             skater_file=skaters,
@@ -103,7 +110,10 @@ def build_run(tmp_path: Path):
         repository = MemoryMoneyPuckRepository()
         return Run(
             service=MoneyPuckService(
-                client=client, repository=repository, options=options
+                client=client,
+                repository=repository,
+                options=options,
+                context=context,
             ),
             client=client,
             repository=repository,
@@ -217,20 +227,59 @@ def test_a_live_row_replaces_the_historical_row(build_run):
     assert replaced.metrics[0] == 42
 
 
-def test_a_bad_live_file_is_not_diluted_by_a_good_one(build_run):
+@pytest.mark.parametrize(
+    ("bad_season", "origin"),
+    [
+        pytest.param(2025, "2025", id="bad-2025"),
+        pytest.param(2026, "current", id="bad-2026"),
+    ],
+)
+def test_a_bad_live_file_is_not_diluted_by_a_good_one(
+    build_run, caplog, bad_season, origin
+):
     skaters = PlayerKind.SKATER
+    good_season = 2025 if bad_season == 2026 else 2026
     files = live_files(2025, 2026)
-    files[live_url(2025, skaters)] = HEADER + "".join(
-        row(player_id, 2025) for player_id in range(1, 201)
+    files[live_url(good_season, skaters)] = HEADER + "".join(
+        row(player_id, good_season) for player_id in range(1, 201)
     )
     # Half of this file is bad; over both live files it is under one percent.
-    files[live_url(2026, skaters)] += row(2, 2026, games="x")
-    run = build_run(files, latest_season=2026)
+    files[live_url(bad_season, skaters)] += row(2, bad_season, games="x")
+    context = IngestionContext(
+        invocation=InvocationContext(
+            invocation_id="test", source="moneypuck", started_ns=0
+        ),
+        source="moneypuck",
+        stage="ingest_moneypuck",
+    )
+    run = build_run(files, latest_season=2026, context=context)
 
-    with pytest.raises(SkippedRatioViolation) as failure:
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(SkippedRatioViolation) as failure,
+    ):
         run.service.ingest()
 
     assert failure.value.actual == 0.5
+    assert failure.value.source == f"MoneyPuck skater {origin}"
+    (warning,) = [
+        json.loads(SafeFormatter().format(record).removeprefix("event "))
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+    ]
+    assert warning["file"] == f"skater.{origin}"
+    assert run.repository.snapshots == []
+
+
+def test_a_malformed_earlier_live_file_is_named_by_its_season(build_run):
+    files = live_files(2025, 2026)
+    files[live_url(2025, PlayerKind.SKATER)] = HEADER + '1,2025,"Player\n'
+    run = build_run(files, latest_season=2026)
+
+    with pytest.raises(PayloadViolation) as failure:
+        run.service.ingest()
+
+    assert failure.value.source == "MoneyPuck skater 2025"
     assert run.repository.snapshots == []
 
 
