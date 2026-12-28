@@ -1,6 +1,5 @@
-"""The catalog_diff tool compares a database with the baseline revision."""
+"""The catalog_diff tool compares a database with the latest revision."""
 
-import re
 import subprocess
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -14,13 +13,15 @@ from sqlalchemy.engine import make_url
 
 from app.util.tests.migrations import ROOT, run_command
 from app.db.tooling import catalog_diff
-from app.db.tooling.catalog_diff import BASELINE_REVISION, Catalog, diff_catalogs
+from app.db.tooling.catalog_diff import Catalog, diff_catalogs
 
 pytestmark = pytest.mark.usefixtures("isolate_command_logging")
 
 LEGACY_SCHEMA = ROOT.joinpath("tests", "backend", "fixtures", "legacy_schema")
 ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
 SCRIPT = "backend/src/app/db/tooling/catalog_diff.py"
+# The legacy schema predates every later revision, so it is compared with the baseline.
+BASELINE_REVISION = "20261220_0001"
 
 
 def build_catalog(**overrides: tuple[tuple[str, ...], ...]) -> Catalog:
@@ -60,22 +61,8 @@ class TestDiffCatalogs:
 
 
 @pytest.mark.unit
-class TestBaselineRevision:
-    def test_the_constant_matches_the_baseline_revision_module(self):
-        module = ROOT.joinpath(
-            "backend",
-            "src",
-            "app",
-            "db",
-            "migrations",
-            "versions",
-            f"{BASELINE_REVISION}_baseline.py",
-        )
-        match = re.search(r'^revision: str = "([^"]+)"', module.read_text(), re.M)
-        assert match is not None
-        assert match.group(1) == BASELINE_REVISION
-
-    def test_the_scratch_database_is_built_at_the_baseline_revision(self, monkeypatch):
+class TestScratchMigration:
+    def test_the_scratch_database_is_built_at_head(self, monkeypatch):
         calls: list[list[str]] = []
 
         def record(command: list[str], **_: object) -> subprocess.CompletedProcess:
@@ -84,7 +71,7 @@ class TestBaselineRevision:
 
         monkeypatch.setattr(catalog_diff.subprocess, "run", record)
         catalog_diff.migrate_scratch("postgresql://u:p@localhost/tradevalue_test_x")
-        assert calls[0][-2:] == ["upgrade", BASELINE_REVISION]
+        assert calls[0][-2:] == ["upgrade", "head"]
 
 
 @pytest.mark.unit
@@ -323,27 +310,49 @@ class TestCatalogDiffAgainstDatabases:
             yield url, make_url(url).database or ""
 
     def test_database_built_from_the_old_revisions_matches_the_baseline(
-        self, disposable_database_url, scratch_url
+        self, disposable_database_url
     ):
-        with open_database(disposable_database_url) as target_url:
-            execute_script(target_url, LEGACY_SCHEMA.joinpath("schema.sql"))
-            execute_script(target_url, LEGACY_SCHEMA.joinpath("capspace_seed.sql"))
+        with (
+            open_database(disposable_database_url) as baseline_url,
+            open_database(disposable_database_url) as legacy_url,
+        ):
+            run_command(baseline_url, *ALEMBIC, "upgrade", BASELINE_REVISION)
+            execute_script(legacy_url, LEGACY_SCHEMA.joinpath("schema.sql"))
+            execute_script(legacy_url, LEGACY_SCHEMA.joinpath("capspace_seed.sql"))
             # The roster sync inserted this row at runtime before the baseline seeded it.
             execute_statement(
-                target_url,
+                legacy_url,
                 "INSERT INTO data_sources (code, display_name, base_url) "
                 "VALUES ('ahl', 'AHL', 'https://theahl.com')",
             )
-            result = run_diff(target_url, scratch_url, expect_success=True)
-        assert result.stdout == "no differences\n"
+            differences = diff_catalogs(
+                catalog_diff.read_catalog(baseline_url),
+                catalog_diff.read_catalog(legacy_url),
+            )
+        assert differences == []
 
-    def test_migrated_database_matches_the_baseline(
-        self, disposable_database_url, scratch_url, migrated_source
+    def test_migrated_database_matches_a_fresh_build(
+        self, scratch_url, migrated_source
     ):
         result = run_diff(migrated_source[0], scratch_url, expect_success=True)
         assert result.stdout == "no differences\n"
 
+    def test_downgraded_and_reupgraded_database_matches_a_fresh_build(
+        self, disposable_database_url, scratch_url, migrated_source
+    ):
+        _, template = migrated_source
+        with open_database(disposable_database_url, template=template) as target_url:
+            run_command(target_url, *ALEMBIC, "downgrade", "base")
+            run_command(target_url, *ALEMBIC, "upgrade", "head")
+            result = run_diff(target_url, scratch_url, expect_success=True)
+        assert result.stdout == "no differences\n"
+
     mutations = (
+        pytest.param(
+            "ALTER TABLE players ADD COLUMN added_by_hand text",
+            "added_by_hand",
+            id="added-column",
+        ),
         pytest.param(
             "ALTER TABLE seasons DROP CONSTRAINT seasons_consecutive_years, "
             "ADD CONSTRAINT seasons_consecutive_years CHECK (end_year > start_year)",
