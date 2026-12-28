@@ -5,9 +5,10 @@ from dataclasses import dataclass
 import requests
 from pathlib import Path
 import pytest
-from sqlalchemy import text
+from sqlalchemy import func, select
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import open_database_resources
+from app.db.models import DataSource
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -49,7 +50,7 @@ def database(disposable_database_url):
         with engine.begin() as connection:
             if (
                 connection.execute(
-                    text("SELECT to_regclass('public.players')")
+                    select(func.to_regclass("public.players"))
                 ).scalar_one()
                 is None
             ):
@@ -58,7 +59,7 @@ def database(disposable_database_url):
                 )
             if (
                 connection.execute(
-                    text("SELECT to_regclass('public.source_records')")
+                    select(func.to_regclass("public.source_records"))
                 ).scalar_one()
                 is None
             ):
@@ -66,14 +67,16 @@ def database(disposable_database_url):
                     "the disposable database has not been migrated"
                 )
             has_capspace = connection.execute(
-                text("SELECT count(*) FROM data_sources WHERE code='capspace'")
+                select(func.count())
+                .select_from(DataSource)
+                .where(DataSource.code == "capspace")
             ).scalar_one()
             if has_capspace == 0:
                 raise pytest.skip.Exception(
                     "the disposable database has not been upgraded to the CapSpace migration"
                 )
-            connection.execute(
-                text("TRUNCATE teams, players, ingestion_runs RESTART IDENTITY CASCADE")
+            connection.exec_driver_sql(
+                "TRUNCATE teams, players, ingestion_runs RESTART IDENTITY CASCADE"
             )
 
         yield engine

@@ -149,7 +149,13 @@ def ensure_teams(
     return load_team_ids(connection)
 
 
-def upsert_player(connection: Connection, source_id: int, player: Player) -> int:
+def upsert_player(
+    connection: Connection,
+    source_id: int,
+    player: Player,
+    *,
+    keep_last_name_for_one_word: bool = False,
+) -> int:
     player_id = connection.execute(
         select(PlayerExternalId.player_id).where(
             PlayerExternalId.source_id == source_id,
@@ -157,7 +163,11 @@ def upsert_player(connection: Connection, source_id: int, player: Player) -> int
         )
     ).scalar_one_or_none()
     if player_id is not None:
-        update_players(connection, ((player_id, player),))
+        update_players(
+            connection,
+            ((player_id, player),),
+            keep_last_name_for_one_word=keep_last_name_for_one_word,
+        )
         return player_id
     first_name, last_name = split_known_name(player.name)
     player_id = connection.execute(
@@ -185,12 +195,18 @@ def upsert_player(connection: Connection, source_id: int, player: Player) -> int
 
 
 def update_players(
-    connection: Connection, players: Iterable[tuple[int, Player]]
+    connection: Connection,
+    players: Iterable[tuple[int, Player]],
+    *,
+    keep_last_name_for_one_word: bool = False,
 ) -> None:
     """Update stored players in the given order, keeping values the feed lacks."""
     rows = []
     for player_id, player in players:
         first_name, last_name = split_known_name(player.name)
+        if keep_last_name_for_one_word and is_one_word_name(player.name):
+            # The last name split from one word is only a placeholder.
+            last_name = ""
         rows.append(
             {
                 "stored_id": player_id,
@@ -235,6 +251,11 @@ def split_known_name(name: str) -> tuple[str, str]:
     # An insert fills "Unknown" into the empty parts itself; split_name's placeholder
     # would overwrite a stored last name on update.
     return split_name(name) if name.strip() != "" else ("", "")
+
+
+def is_one_word_name(name: str) -> bool:
+    """Tell a lone word from a "Last, First" form, which may leave a part empty."""
+    return "," not in name and len(name.split()) == 1
 
 
 def resolve_nhl_players(

@@ -1,10 +1,11 @@
 """Scripted profile transport that rejects unexpected requests."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 import json
 from unittest.mock import MagicMock
+from sqlalchemy.sql import Select
 from app.ingestor.pipeline.contracts.domain import ProfileStatus
 from app.ingestor.pipeline.contracts.domain import Candidate, ProfileResult
 
@@ -48,14 +49,12 @@ class ParserCalls:
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
-class CandidateCursor:
+class CandidateConnection:
     rows: tuple[tuple[object, ...], ...] = ()
-    statements: list[tuple[str, Sequence[object] | None]] = field(default_factory=list)
+    statements: list[Select] = field(default_factory=list)
 
-    def execute(self, statement: str, params: Sequence[object] | None = None) -> None:
-        self.statements.append((statement, params))
-
-    def fetchall(self) -> tuple[tuple[object, ...], ...]:
+    def execute(self, statement: Select) -> tuple[tuple[object, ...], ...]:
+        self.statements.append(statement)
         return self.rows
 
 

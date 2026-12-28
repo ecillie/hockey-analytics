@@ -7,9 +7,19 @@ from dataclasses import dataclass, field
 from threading import Lock
 from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from psycopg2.extensions import connection as PgConnection
-from sqlalchemy import text
+from sqlalchemy import func, insert, select
 from app.util.config import DatabaseSettings
 from app.db.database import connect_database, open_database_cursor
+from app.db.models import (
+    Contract,
+    ContractSeason,
+    DataSource,
+    Player,
+    PlayerExternalId,
+    SkaterSeasonStat,
+    SourceRecord,
+    Team,
+)
 from app.util.cleanup import complete_cleanup
 
 
@@ -152,43 +162,53 @@ def seed_player(
 ):
     with engine.begin() as connection:
         connection.execute(
-            text(
-                "INSERT INTO teams (id,abbreviation,name) VALUES (900,'DET','Detroit Red Wings')"
+            insert(Team).values(id=900, abbreviation="DET", name="Detroit Red Wings")
+        )
+        connection.execute(
+            insert(Player).values(
+                id=player_id,
+                first_name="Pavel",
+                last_name="Datsyuk",
+                primary_position="C",
             )
         )
-        connection.execute(
-            text(
-                "INSERT INTO players (id,first_name,last_name,primary_position) VALUES (:id,'Pavel','Datsyuk','C')"
-            ),
-            {"id": player_id},
-        )
         source_id = connection.execute(
-            text("SELECT id FROM data_sources WHERE code='nhl'")
+            select(DataSource.id).where(DataSource.code == "nhl")
         ).scalar_one()
         connection.execute(
-            text(
-                "INSERT INTO player_external_ids (player_id,source_id,external_id) VALUES (:p,:s,:e)"
-            ),
-            {"p": player_id, "s": source_id, "e": with_nhl_id},
+            insert(PlayerExternalId).values(
+                player_id=player_id, source_id=source_id, external_id=with_nhl_id
+            )
         )
         for target_season in (season, season + 1):
             connection.execute(
-                text(
-                    """INSERT INTO skater_season_stats
-                           (player_id,season_start_year,team_id,stat_scope,
-                            game_type,source_id,games_played)
-                       VALUES (:p,:y,NULL,'TOTAL',2,:s,50)"""
-                ),
-                {"p": player_id, "y": target_season, "s": source_id},
+                insert(SkaterSeasonStat).values(
+                    player_id=player_id,
+                    season_start_year=target_season,
+                    team_id=None,
+                    stat_scope="TOTAL",
+                    game_type=2,
+                    source_id=source_id,
+                    games_played=50,
+                )
             )
 
 
 def count_contract_rows(engine):
+    contracts = select(func.count()).select_from(Contract)
+    contract_seasons = select(func.count()).select_from(ContractSeason)
+    profile_records = (
+        select(func.count())
+        .select_from(SourceRecord)
+        .where(SourceRecord.entity_type == "capspace_player_profile")
+    )
     with engine.connect() as connection:
         return tuple(
             connection.execute(
-                text(
-                    "SELECT (SELECT count(*) FROM contracts),(SELECT count(*) FROM contract_seasons),(SELECT count(*) FROM source_records WHERE entity_type='capspace_player_profile')"
+                select(
+                    contracts.scalar_subquery(),
+                    contract_seasons.scalar_subquery(),
+                    profile_records.scalar_subquery(),
                 )
             ).one()
         )

@@ -33,7 +33,9 @@ from app.ingestor.pipeline.contracts.util import (
     parse_optional_text,
 )
 from app.ingestor.pipeline.errors import RowCountViolation
+from app.ingestor.pipeline.schemas import BoundaryModel
 from app.ingestor.pipeline.util import build_player_slug
+from pydantic import ValidationError, field_validator
 
 
 def parse_capwages_birth_date(value: object) -> str | None:
@@ -46,6 +48,52 @@ def parse_capwages_birth_date(value: object) -> str | None:
         return date(year, month, day).isoformat()
     except ValueError:
         return None
+
+
+def require_text_cell(value: object) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise ValueError("cell must be text or empty")
+    return value
+
+
+class ActiveIndexRow(BoundaryModel):
+    """One positional row of the CapWages active-player index."""
+
+    name: str
+    slug: str | None
+    team: str
+    position: str
+    nationality: str | None = None
+    birth_date: str | None = None
+
+    @field_validator("name", "team", "position", mode="before")
+    @classmethod
+    def clean_cell(cls, value: object) -> str:
+        return clean_text(require_text_cell(value))
+
+    @field_validator("slug", "nationality", mode="before")
+    @classmethod
+    def clean_optional_cell(cls, value: object) -> str | None:
+        return parse_optional_text(require_text_cell(value))
+
+    @field_validator("birth_date", mode="before")
+    @classmethod
+    def parse_birth_date_cell(cls, value: object) -> str | None:
+        return parse_capwages_birth_date(require_text_cell(value))
+
+    @classmethod
+    def from_cells(cls, cells: list[object]) -> "ActiveIndexRow":
+        values = {
+            "name": cells[0],
+            "slug": cells[1],
+            "team": cells[2],
+            "position": cells[3],
+        }
+        if len(cells) > 7:
+            values["nationality"] = cells[7]
+        if len(cells) > 30:
+            values["birth_date"] = cells[30]
+        return cls.model_validate(values)
 
 
 def parse_active_index(html: str, *, minimum_rows: int = 500) -> list[list[object]]:
@@ -69,18 +117,23 @@ def parse_active_index(html: str, *, minimum_rows: int = 500) -> list[list[objec
 def parse_active_player(row: list[object]) -> ActivePlayer | None:
     if len(row) < 4 or clean_text(row[0]) == "":
         return None
-    slug = parse_optional_text(row[1])
-    if slug is None:
-        slug = build_player_slug(clean_text(row[0]))
-    if slug == "":
+    try:
+        cells = ActiveIndexRow.from_cells(row)
+    except ValidationError:
         return None
+    slug = cells.slug
+    if slug is None:
+        slug = build_player_slug(cells.name)
+        # "unknown" is the placeholder surname alone: no part of the name survived.
+        if slug in {"", "unknown"}:
+            return None
     return ActivePlayer(
-        name=clean_text(row[0]),
+        name=cells.name,
         slug=slug,
-        team=clean_text(row[2]),
-        position=clean_text(row[3]),
-        nationality=parse_optional_text(row[7]) if len(row) > 7 else None,
-        birth_date=parse_capwages_birth_date(row[30]) if len(row) > 30 else None,
+        team=cells.team,
+        position=cells.position,
+        nationality=cells.nationality,
+        birth_date=cells.birth_date,
     )
 
 

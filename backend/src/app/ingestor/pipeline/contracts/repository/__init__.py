@@ -6,15 +6,17 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from app.db.database import open_database_cursor, open_driver_cursor
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Protocol, runtime_checkable
 
-from app.db.database import (
-    open_database_connection_transaction,
-    open_database_transaction,
-)
+from app.db.database import open_database_connection_transaction
+from app.db.models.contracts import Contract as ContractRecord
+from app.db.models.contracts import ContractSeason as ContractSeasonRecord
+from app.db.models.ingestion import DataSource, Season, SourceRecord
+from app.db.models.players import Player, PlayerExternalId, PlayerTeamStint
+from app.db.models.stats import GoalieSeasonStat, SkaterSeasonStat
+from app.db.models.teams import Team
 from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
@@ -37,6 +39,7 @@ from app.ingestor.pipeline.contracts.policy import (
     are_contracts_compatible,
 )
 from app.ingestor.pipeline.contracts.util import group_source_records
+from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
 from app.ingestor.pipeline.repository import (
     ensure_seasons,
 )
@@ -44,55 +47,84 @@ from app.ingestor.pipeline.contracts.schemas.contracts import (
     normalize_contracts,
 )
 from app.ingestor.pipeline.contracts.util import clean_text as _clean_text
-from psycopg2.extensions import cursor as PgCursor
-from psycopg2.extras import Json, execute_values
+from sqlalchemy import (
+    CTE,
+    Boolean,
+    ColumnElement,
+    Select,
+    case,
+    exists,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    union,
+    update,
+)
+from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import Connection
 
 DEFAULT_FIRST_SEASON = HistoricalContractOptions().first_season
 DEFAULT_LAST_SEASON = HistoricalContractOptions().last_season
 CAPSPACE_SOURCE = ProfileSource.CAPSPACE
-
-STAT_SEASONS_CTE = """stat_seasons AS (
-    SELECT DISTINCT player_id,season_start_year
-      FROM skater_season_stats
-     WHERE game_type=2
-       AND COALESCE(games_played,0)>0
-       AND season_start_year BETWEEN %s AND %s
-    UNION
-    SELECT DISTINCT player_id,season_start_year
-      FROM goalie_season_stats
-     WHERE game_type=2
-       AND COALESCE(games_played,0)>0
-       AND season_start_year BETWEEN %s AND %s
-)"""
-MISSING_CONTRACT_PREDICATE = """NOT EXISTS (
-    SELECT 1
-      FROM contracts c
-      JOIN contract_seasons cs ON cs.contract_id=c.id
-     WHERE c.player_id=s.player_id
-       AND cs.season_start_year=s.season_start_year
-)"""
-
+# Rows per statement for contract season and source record writes.
+INSERT_PAGE_SIZE = 500
 
 type ExistingContractSeason = tuple[int, int]
-type SeasonInsertValues = tuple[
-    int,
-    int,
-    int | None,
-    int | None,
-    int | None,
-    int | None,
-    int | None,
-    int,
-    Decimal | None,
-    bool,
-    Json,
-]
-type SourceRecordValues = tuple[int, str, str, str, Json]
+
+
+def build_played_seasons(
+    record: type[SkaterSeasonStat] | type[GoalieSeasonStat],
+    first_season: int,
+    last_season: int,
+) -> Select:
+    return (
+        select(record.player_id, record.season_start_year)
+        .distinct()
+        .where(
+            record.game_type == 2,
+            func.coalesce(record.games_played, 0) > 0,
+            record.season_start_year.between(first_season, last_season),
+        )
+    )
+
+
+def build_stat_seasons(first_season: int, last_season: int) -> CTE:
+    """Player seasons with a played regular-season game in either stats table."""
+    return union(
+        build_played_seasons(SkaterSeasonStat, first_season, last_season),
+        build_played_seasons(GoalieSeasonStat, first_season, last_season),
+    ).cte("stat_seasons")
+
+
+def build_missing_contract_predicate(stat_seasons: CTE) -> ColumnElement[bool]:
+    """True for a stat season that no stored contract season covers."""
+    return ~exists(
+        select(literal(1))
+        .select_from(ContractRecord)
+        .join(
+            ContractSeasonRecord,
+            ContractSeasonRecord.contract_id == ContractRecord.id,
+        )
+        .where(
+            ContractRecord.player_id == stat_seasons.c.player_id,
+            ContractSeasonRecord.season_start_year == stat_seasons.c.season_start_year,
+        )
+    )
+
+
+def join_nhl_external_id(statement: Select) -> Select:
+    return statement.outerjoin(DataSource, DataSource.code == "nhl").outerjoin(
+        PlayerExternalId,
+        (PlayerExternalId.player_id == Player.id)
+        & (PlayerExternalId.source_id == DataSource.id),
+    )
 
 
 def select_candidates(
-    cursor: PgCursor,
+    connection: Connection,
     *,
     first_season: int = DEFAULT_FIRST_SEASON,
     last_season: int = DEFAULT_LAST_SEASON,
@@ -101,38 +133,34 @@ def select_candidates(
     limit: int | None = None,
     force: bool = False,
 ) -> list[Candidate]:
-    filters = []
-    params: list[int | str] = [
-        first_season,
-        last_season,
-        first_season,
-        last_season,
-    ]
+    stat_seasons = build_stat_seasons(first_season, last_season)
+    season = stat_seasons.c.season_start_year
+    statement = join_nhl_external_id(
+        select(
+            stat_seasons.c.player_id,
+            Player.first_name,
+            Player.last_name,
+            PlayerExternalId.external_id,
+            func.array_agg(aggregate_order_by(season, season.asc())),
+        )
+        .select_from(stat_seasons)
+        .join(Player, Player.id == stat_seasons.c.player_id)
+    )
     if player_id is not None:
-        filters.append("p.id = %s")
-        params.append(player_id)
+        statement = statement.where(Player.id == player_id)
     if nhl_id is not None:
-        filters.append("nhl.external_id = %s")
-        params.append(str(nhl_id))
+        statement = statement.where(PlayerExternalId.external_id == str(nhl_id))
     if not force:
-        filters.append(MISSING_CONTRACT_PREDICATE)
-    where_clause = " AND ".join(filters) if len(filters) > 0 else "TRUE"
-    limit_sql = " LIMIT %s" if limit is not None else ""
-    if limit is not None:
-        params.append(limit)
-    cursor.execute(
-        f"""WITH {STAT_SEASONS_CTE}
-             SELECT s.player_id, p.first_name, p.last_name, nhl.external_id,
-                    array_agg(s.season_start_year ORDER BY s.season_start_year)
-               FROM stat_seasons s
-               JOIN players p ON p.id=s.player_id
-               LEFT JOIN data_sources nhl_src ON nhl_src.code='nhl'
-               LEFT JOIN player_external_ids nhl
-                 ON nhl.player_id=p.id AND nhl.source_id=nhl_src.id
-              WHERE {where_clause}
-              GROUP BY s.player_id,p.first_name,p.last_name,nhl.external_id
-              ORDER BY s.player_id{limit_sql}""",
-        params,
+        statement = statement.where(build_missing_contract_predicate(stat_seasons))
+    statement = (
+        statement.group_by(
+            stat_seasons.c.player_id,
+            Player.first_name,
+            Player.last_name,
+            PlayerExternalId.external_id,
+        )
+        .order_by(stat_seasons.c.player_id)
+        .limit(limit)
     )
     return [
         Candidate(
@@ -142,12 +170,12 @@ def select_candidates(
             nhl_id=str(row[3]) if row[3] not in (None, "") else None,
             missing_seasons=tuple(row[4]),
         )
-        for row in cursor.fetchall()
+        for row in connection.execute(statement)
     ]
 
 
 def select_current_roster_candidates(
-    cursor: PgCursor,
+    connection: Connection,
     *,
     first_season: int,
     last_season: int,
@@ -160,28 +188,22 @@ def select_current_roster_candidates(
     Current and future contract seasons change with signings and trades, so
     these are refreshed every run instead of only when a gap exists.
     """
-    filters = ["stint.season_start_year = %s"]
-    params: list[int | str] = [first_season]
+    statement = join_nhl_external_id(
+        select(
+            Player.id,
+            Player.first_name,
+            Player.last_name,
+            PlayerExternalId.external_id,
+        )
+        .distinct()
+        .select_from(PlayerTeamStint)
+        .join(Player, Player.id == PlayerTeamStint.player_id)
+    ).where(PlayerTeamStint.season_start_year == first_season)
     if player_id is not None:
-        filters.append("p.id = %s")
-        params.append(player_id)
+        statement = statement.where(Player.id == player_id)
     if nhl_id is not None:
-        filters.append("nhl.external_id = %s")
-        params.append(str(nhl_id))
-    limit_sql = " LIMIT %s" if limit is not None else ""
-    if limit is not None:
-        params.append(limit)
-    cursor.execute(
-        f"""SELECT DISTINCT p.id, p.first_name, p.last_name, nhl.external_id
-              FROM player_team_stints stint
-              JOIN players p ON p.id=stint.player_id
-              LEFT JOIN data_sources nhl_src ON nhl_src.code='nhl'
-              LEFT JOIN player_external_ids nhl
-                ON nhl.player_id=p.id AND nhl.source_id=nhl_src.id
-             WHERE {" AND ".join(filters)}
-             ORDER BY p.id{limit_sql}""",
-        params,
-    )
+        statement = statement.where(PlayerExternalId.external_id == str(nhl_id))
+    statement = statement.order_by(Player.id).limit(limit)
     seasons = tuple(range(first_season, last_season + 1))
     return [
         Candidate(
@@ -191,14 +213,14 @@ def select_current_roster_candidates(
             nhl_id=str(row[3]) if row[3] not in (None, "") else None,
             missing_seasons=seasons,
         )
-        for row in cursor.fetchall()
+        for row in connection.execute(statement)
     ]
 
 
-def load_team_lookup(cursor: PgCursor) -> dict[str, int]:
-    cursor.execute("SELECT id,abbreviation,name FROM teams")
+def load_team_lookup(connection: Connection) -> dict[str, int]:
+    rows = connection.execute(select(Team.id, Team.abbreviation, Team.name))
     lookup: dict[str, int] = {}
-    for team_id, abbreviation, name in cursor.fetchall():
+    for team_id, abbreviation, name in rows:
         for value in (abbreviation, name):
             key = _clean_text(value).casefold()
             if key != "":
@@ -213,35 +235,31 @@ class PersistenceContext:
 
 
 def load_persistence_context(
-    cursor: PgCursor,
+    connection: Connection,
     first_season: int,
     last_season: int,
 ) -> PersistenceContext:
-    cursor.execute(
-        """SELECT start_year,salary_cap_cents
-             FROM seasons
-            WHERE start_year BETWEEN %s AND %s""",
-        (first_season - 10, last_season),
+    rows = connection.execute(
+        select(Season.start_year, Season.salary_cap_cents).where(
+            Season.start_year.between(first_season - 10, last_season)
+        )
     )
     return PersistenceContext(
-        season_caps=MappingProxyType(
-            {int(year): cap for year, cap in cursor.fetchall()}
-        ),
-        team_lookup=MappingProxyType(load_team_lookup(cursor)),
+        season_caps=MappingProxyType({int(year): cap for year, cap in rows}),
+        team_lookup=MappingProxyType(load_team_lookup(connection)),
     )
 
 
 def load_player_stint_teams(
-    cursor: PgCursor, player_id: int
+    connection: Connection, player_id: int
 ) -> dict[int, tuple[int, ...]]:
-    cursor.execute(
-        """SELECT DISTINCT season_start_year,team_id
-             FROM player_team_stints
-            WHERE player_id=%s""",
-        (player_id,),
+    rows = connection.execute(
+        select(PlayerTeamStint.season_start_year, PlayerTeamStint.team_id)
+        .distinct()
+        .where(PlayerTeamStint.player_id == player_id)
     )
     teams_by_season: dict[int, list[int]] = {}
-    for season, team_id in cursor.fetchall():
+    for season, team_id in rows:
         teams_by_season.setdefault(int(season), []).append(int(team_id))
     return {season: tuple(team_ids) for season, team_ids in teams_by_season.items()}
 
@@ -259,21 +277,22 @@ def resolve_team_id(
     return teams[0] if len(teams) == 1 else None
 
 
-def build_contract_row(cursor: PgCursor, contract_id: int) -> StoredContract:
-    cursor.execute(
-        """SELECT id,player_id,signing_team_id,total_value_cents
-             FROM contracts
-            WHERE id=%s""",
-        (contract_id,),
-    )
-    row = cursor.fetchone()
+def build_contract_row(connection: Connection, contract_id: int) -> StoredContract:
+    row = connection.execute(
+        select(
+            ContractRecord.id,
+            ContractRecord.player_id,
+            ContractRecord.signing_team_id,
+            ContractRecord.total_value_cents,
+        ).where(ContractRecord.id == contract_id)
+    ).one_or_none()
     if row is None:
         raise MissingContractError(contract_id=contract_id)
     return StoredContract(
-        contract_id=row[0],
-        player_id=row[1],
-        signing_team_id=row[2],
-        total_value_cents=row[3],
+        contract_id=row.id,
+        player_id=row.player_id,
+        signing_team_id=row.signing_team_id,
+        total_value_cents=row.total_value_cents,
     )
 
 
@@ -313,75 +332,85 @@ class ContractWriteContext:
 
 
 def find_matching_contract_id(
-    cursor: PgCursor,
+    connection: Connection,
     context: ContractWriteContext,
 ) -> tuple[int | None, bool]:
-    cursor.execute(
-        "SELECT id FROM contracts WHERE source_id=%s AND external_id=%s",
-        (context.source_id, context.contract.external_id),
-    )
-    source_match = cursor.fetchone()
+    # literal() keeps a missing external id as "= NULL", which matches nothing;
+    # comparing with None would render "IS NULL".
+    source_match = connection.execute(
+        select(ContractRecord.id).where(
+            ContractRecord.source_id == context.source_id,
+            ContractRecord.external_id == literal(context.contract.external_id),
+        )
+    ).one_or_none()
     policy = ContractReconciliationPolicy(
         player_id=context.player_id,
         incoming=context.contract,
         signing_team_id=context.signing_team_id,
     )
     if source_match is not None:
-        existing = build_contract_row(cursor, int(source_match[0]))
+        existing = build_contract_row(connection, int(source_match.id))
         return existing.contract_id, policy.find_violation((existing,)) is not None
 
-    cursor.execute(
-        """SELECT id
-             FROM contracts
-            WHERE player_id=%s AND start_season=%s AND end_season=%s
-              AND term_years=%s""",
-        (context.player_id, context.start, context.end, context.contract.term_years),
-    )
+    contract_ids = connection.execute(
+        select(ContractRecord.id).where(
+            ContractRecord.player_id == context.player_id,
+            ContractRecord.start_season == context.start,
+            ContractRecord.end_season == context.end,
+            ContractRecord.term_years == context.contract.term_years,
+        )
+    ).scalars()
     matches = tuple(
-        build_contract_row(cursor, int(row[0])) for row in cursor.fetchall()
+        build_contract_row(connection, int(contract_id))
+        for contract_id in contract_ids.all()
     )
     conflict = policy.find_violation(matches) is not None
     return (matches[0].contract_id if len(matches) == 1 else None), conflict
 
 
 def load_contract_seasons(
-    cursor: PgCursor,
+    connection: Connection,
     contract_id: int,
     seasons: Iterable[ContractSeason],
 ) -> dict[int, ExistingContractSeason]:
-    cursor.execute(
-        """SELECT id,season_start_year,cap_hit_cents
-             FROM contract_seasons
-            WHERE contract_id=%s AND season_start_year = ANY(%s)""",
-        (contract_id, [row.season_start_year for row in seasons]),
+    rows = connection.execute(
+        select(
+            ContractSeasonRecord.id,
+            ContractSeasonRecord.season_start_year,
+            ContractSeasonRecord.cap_hit_cents,
+        ).where(
+            ContractSeasonRecord.contract_id == contract_id,
+            ContractSeasonRecord.season_start_year.in_(
+                [row.season_start_year for row in seasons]
+            ),
+        )
     )
     return {
-        int(season): (int(season_id), cap_hit)
-        for season_id, season, cap_hit in cursor.fetchall()
+        int(season): (int(season_id), cap_hit) for season_id, season, cap_hit in rows
     }
 
 
 def resolve_contract(
-    cursor: PgCursor,
+    connection: Connection,
     context: ContractWriteContext,
     *,
     summary: Counter[str],
     preview: bool,
 ) -> ResolvedContract | None:
     contract = context.contract
-    contract_id, conflict = find_matching_contract_id(cursor, context)
+    contract_id, conflict = find_matching_contract_id(connection, context)
     if conflict:
         record_conflict(summary)
         return None
 
     existing_seasons: dict[int, ExistingContractSeason] = {}
     if contract_id is not None:
-        existing = build_contract_row(cursor, contract_id)
+        existing = build_contract_row(connection, contract_id)
         if not are_contracts_compatible(existing, contract, context.signing_team_id):
             record_conflict(summary)
             return None
         existing_seasons = load_contract_seasons(
-            cursor, contract_id, context.seasons_to_write
+            connection, contract_id, context.seasons_to_write
         )
         if any(
             existing_seasons.get(row.season_start_year, (0, None))[1]
@@ -392,70 +421,102 @@ def resolve_contract(
             return None
         summary["contracts_matched"] += 1
         if not preview:
-            cursor.execute(
-                """UPDATE contracts
-                      SET signed_on=COALESCE(signed_on,%s),
-                          signing_team_id=COALESCE(signing_team_id,%s),
-                          contract_type=COALESCE(contract_type,%s),
-                          expiry_status=COALESCE(expiry_status,%s),
-                          total_value_cents=COALESCE(total_value_cents,%s),
-                          average_value_cents=COALESCE(average_value_cents,%s),
-                          source_payload=CASE
-                              WHEN source_payload='{}'::jsonb THEN %s
-                              ELSE source_payload END,
-                          updated_at=CURRENT_TIMESTAMP
-                    WHERE id=%s""",
-                (
-                    contract.signed_on,
-                    context.signing_team_id,
-                    contract.contract_type,
-                    contract.expiry_status,
-                    contract.total_value_cents,
-                    calculate_average_value(contract),
-                    Json(
-                        payload
-                        if (payload := contract.source_payload) is not None
-                        else {}
-                    ),
-                    contract_id,
-                ),
-            )
+            fill_missing_contract_values(connection, contract_id, context)
         return ResolvedContract(
             contract_id=contract_id, existing_seasons=MappingProxyType(existing_seasons)
         )
 
     summary["contracts_created"] += 1
     if not preview:
-        cursor.execute(
-            """INSERT INTO contracts
-                   (player_id,signing_team_id,source_id,external_id,signed_on,
-                    start_season,end_season,term_years,contract_type,
-                    expiry_status,total_value_cents,average_value_cents,
-                    is_entry_level,source_payload)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            RETURNING id""",
-            (
-                context.player_id,
-                context.signing_team_id,
-                context.source_id,
-                contract.external_id,
-                contract.signed_on,
-                context.start,
-                context.end,
-                contract.term_years,
-                contract.contract_type,
-                contract.expiry_status,
-                contract.total_value_cents,
-                calculate_average_value(contract),
-                contract.is_entry_level,
-                Json(
-                    payload if (payload := contract.source_payload) is not None else {}
-                ),
-            ),
-        )
-        contract_id = int(cursor.fetchone()[0])
+        contract_id = insert_contract(connection, context)
     return ResolvedContract(
         contract_id=contract_id, existing_seasons=MappingProxyType(existing_seasons)
+    )
+
+
+def fill_missing_contract_values(
+    connection: Connection, contract_id: int, context: ContractWriteContext
+) -> None:
+    contract = context.contract
+    payload = contract.source_payload
+    values = {
+        "signed_on": func.coalesce(ContractRecord.signed_on, contract.signed_on),
+        "signing_team_id": func.coalesce(
+            ContractRecord.signing_team_id, context.signing_team_id
+        ),
+        "contract_type": func.coalesce(
+            ContractRecord.contract_type, contract.contract_type
+        ),
+        "expiry_status": func.coalesce(
+            ContractRecord.expiry_status, contract.expiry_status
+        ),
+        "total_value_cents": func.coalesce(
+            ContractRecord.total_value_cents, contract.total_value_cents
+        ),
+        "average_value_cents": func.coalesce(
+            ContractRecord.average_value_cents, calculate_average_value(contract)
+        ),
+        "is_entry_level": or_(
+            ContractRecord.is_entry_level,
+            literal(contract.is_entry_level, Boolean),
+        ),
+        "source_payload": case(
+            (
+                ContractRecord.source_payload == {},
+                literal(
+                    payload if payload is not None else {},
+                    ContractRecord.source_payload.type,
+                ),
+            ),
+            else_=ContractRecord.source_payload,
+        ),
+    }
+    connection.execute(
+        update(ContractRecord)
+        .where(ContractRecord.id == contract_id)
+        .values(stamp_update_time(ContractRecord, values))
+    )
+
+
+def stamp_update_time(
+    record: type[ContractRecord] | type[ContractSeasonRecord],
+    values: Mapping[str, object],
+) -> dict[str, object]:
+    """Add an ``updated_at`` that moves only when one of ``values`` differs."""
+    changed = or_(
+        *(
+            getattr(record, name).is_distinct_from(value)
+            for name, value in values.items()
+        )
+    )
+    updated_at = case((changed, func.current_timestamp()), else_=record.updated_at)
+    return {**values, "updated_at": updated_at}
+
+
+def insert_contract(connection: Connection, context: ContractWriteContext) -> int:
+    contract = context.contract
+    payload = contract.source_payload
+    return int(
+        connection.execute(
+            insert(ContractRecord)
+            .values(
+                player_id=context.player_id,
+                signing_team_id=context.signing_team_id,
+                source_id=context.source_id,
+                external_id=contract.external_id,
+                signed_on=contract.signed_on,
+                start_season=context.start,
+                end_season=context.end,
+                term_years=contract.term_years,
+                contract_type=contract.contract_type,
+                expiry_status=contract.expiry_status,
+                total_value_cents=contract.total_value_cents,
+                average_value_cents=calculate_average_value(contract),
+                is_entry_level=contract.is_entry_level,
+                source_payload=payload if payload is not None else {},
+            )
+            .returning(ContractRecord.id)
+        ).scalar_one()
     )
 
 
@@ -474,38 +535,36 @@ class SeasonWrite:
         return base + bonus if base is not None and bonus is not None else base
 
     @property
-    def clauses(self) -> Json:
-        return Json(
-            {
-                "clause": self.season.clause,
-                "minors_salary_cents": self.season.minors_salary_cents,
-                "source": self.source_code,
-            }
-        )
+    def clauses(self) -> dict[str, object]:
+        return {
+            "clause": self.season.clause,
+            "minors_salary_cents": self.season.minors_salary_cents,
+            "source": self.source_code,
+        }
 
     @property
-    def insert_values(self) -> SeasonInsertValues:
-        return (
-            self.contract_id,
-            self.season.season_start_year,
-            self.owning_team_id,
-            self.season.base_salary_cents,
-            self.season.signing_bonus_cents,
-            self.season.performance_bonus_cents,
-            self.total_cash,
-            self.season.cap_hit_cents,
-            self.cap_percentage,
-            self.season.is_slide,
-            self.clauses,
-        )
+    def insert_values(self) -> dict[str, object]:
+        return {
+            "contract_id": self.contract_id,
+            "season_start_year": self.season.season_start_year,
+            "owning_team_id": self.owning_team_id,
+            "base_salary_cents": self.season.base_salary_cents,
+            "signing_bonus_cents": self.season.signing_bonus_cents,
+            "performance_bonus_cents": self.season.performance_bonus_cents,
+            "total_cash_cents": self.total_cash,
+            "cap_hit_cents": self.season.cap_hit_cents,
+            "cap_percentage": self.cap_percentage,
+            "is_slide": self.season.is_slide,
+            "clauses": self.clauses,
+        }
 
 
 def persist_season_write(
-    cursor: PgCursor,
+    connection: Connection,
     write: SeasonWrite,
     existing: ExistingContractSeason | None,
     summary: Counter[str],
-    pending: list[SeasonInsertValues],
+    pending: list[dict[str, object]],
 ) -> None:
     if existing is None:
         pending.append(write.insert_values)
@@ -514,25 +573,37 @@ def persist_season_write(
     if cap_hit != write.season.cap_hit_cents:
         summary["reconciliation_conflicts"] += 1
         return
-    cursor.execute(
-        """UPDATE contract_seasons SET owning_team_id=COALESCE(owning_team_id,%s), base_salary_cents=COALESCE(base_salary_cents,%s), signing_bonus_cents=COALESCE(signing_bonus_cents,%s), performance_bonus_cents=COALESCE(performance_bonus_cents,%s), total_cash_cents=COALESCE(total_cash_cents,%s), cap_percentage=COALESCE(cap_percentage,%s), clauses=CASE WHEN clauses='{}'::jsonb THEN %s ELSE clauses END, is_slide=is_slide OR %s, updated_at=CURRENT_TIMESTAMP WHERE id=%s""",
-        (
-            write.owning_team_id,
-            write.season.base_salary_cents,
-            write.season.signing_bonus_cents,
-            write.season.performance_bonus_cents,
-            write.total_cash,
-            write.cap_percentage,
-            write.clauses,
-            write.season.is_slide,
-            season_id,
+    record = ContractSeasonRecord
+    values = {
+        "owning_team_id": func.coalesce(record.owning_team_id, write.owning_team_id),
+        "base_salary_cents": func.coalesce(
+            record.base_salary_cents, write.season.base_salary_cents
         ),
+        "signing_bonus_cents": func.coalesce(
+            record.signing_bonus_cents, write.season.signing_bonus_cents
+        ),
+        "performance_bonus_cents": func.coalesce(
+            record.performance_bonus_cents, write.season.performance_bonus_cents
+        ),
+        "total_cash_cents": func.coalesce(record.total_cash_cents, write.total_cash),
+        "cap_percentage": func.coalesce(record.cap_percentage, write.cap_percentage),
+        "clauses": case(
+            (record.clauses == {}, literal(write.clauses, record.clauses.type)),
+            else_=record.clauses,
+        ),
+        # A bound literal stops or_() folding a Python bool out of the SQL.
+        "is_slide": or_(record.is_slide, literal(write.season.is_slide, Boolean)),
+    }
+    connection.execute(
+        update(record)
+        .where(record.id == season_id)
+        .values(stamp_update_time(record, values))
     )
     summary["contract_seasons_updated"] += 1
 
 
 def persist_contracts(
-    cursor: PgCursor,
+    connection: Connection,
     result: ProfileResult,
     options: HistoricalContractOptions,
     source_id: int,
@@ -552,9 +623,9 @@ def persist_contracts(
     season_caps = persistence.season_caps
     available = set(season_caps)
     team_lookup = persistence.team_lookup
-    stint_teams = {} if preview else load_player_stint_teams(cursor, player_id)
+    stint_teams = {} if preview else load_player_stint_teams(connection, player_id)
     targets = frozenset(result.candidate.missing_seasons)
-    pending_seasons: list[SeasonInsertValues] = []
+    pending_seasons: list[dict[str, object]] = []
     for contract in normalize_contracts(contracts, nhl_id, source_code):
         seasons = tuple(
             row
@@ -572,7 +643,7 @@ def persist_contracts(
             continue
         signing_team_id = team_lookup.get(_clean_text(contract.signing_team).casefold())
         resolved = resolve_contract(
-            cursor,
+            connection,
             ContractWriteContext(
                 player_id=player_id,
                 source_id=source_id,
@@ -612,77 +683,84 @@ def persist_contracts(
                 source_code=source_code,
             )
             persist_season_write(
-                cursor,
+                connection,
                 write,
                 existing_seasons.get(row.season_start_year),
                 summary,
                 pending_seasons,
             )
     if len(pending_seasons) > 0:
-        execute_values(
-            cursor,
-            """INSERT INTO contract_seasons (contract_id,season_start_year,owning_team_id,base_salary_cents,signing_bonus_cents,performance_bonus_cents,total_cash_cents,cap_hit_cents,cap_percentage,is_slide,clauses)
-            VALUES %s""",
+        connection.execute(
+            insert(ContractSeasonRecord),
             pending_seasons,
-            page_size=500,
+            execution_options={"insertmanyvalues_page_size": INSERT_PAGE_SIZE},
         )
         summary["contract_seasons_created"] += len(pending_seasons)
 
 
 def build_source_record_values(
     source_id: int, source_code: str, candidate: Candidate, payload: dict[str, object]
-) -> SourceRecordValues:
+) -> dict[str, object]:
     encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
     safe_payload = json.loads(encoded)
-    return (
-        source_id,
-        f"{source_code}_player_profile",
-        candidate.nhl_id if candidate.nhl_id is not None else str(candidate.player_id),
-        hashlib.sha256(encoded.encode()).hexdigest(),
-        Json(safe_payload),
-    )
+    return {
+        "source_id": source_id,
+        "entity_type": f"{source_code}_player_profile",
+        "external_key": candidate.nhl_id
+        if candidate.nhl_id is not None
+        else str(candidate.player_id),
+        "payload_hash": hashlib.sha256(encoded.encode()).hexdigest(),
+        "payload": safe_payload,
+    }
 
 
 def save_source_records_bulk(
-    cursor: PgCursor,
+    connection: Connection,
     source_id: int,
     source_code: str,
     records: Iterable[tuple[Candidate, dict[str, object]]],
 ) -> None:
+    run_id = current_run_id.get()
     values = [
         build_source_record_values(source_id, source_code, candidate, payload)
+        | {"ingestion_run_id": run_id}
         for candidate, payload in records
     ]
     if len(values) == 0:
         return
-    execute_values(
-        cursor,
-        """INSERT INTO source_records (source_id,entity_type,external_key,payload_hash,payload)
-        VALUES %s ON CONFLICT (source_id,entity_type,external_key,payload_hash) DO NOTHING""",
+    connection.execute(
+        postgresql_insert(SourceRecord).on_conflict_do_nothing(
+            index_elements=[
+                SourceRecord.source_id,
+                SourceRecord.entity_type,
+                SourceRecord.external_key,
+                SourceRecord.payload_hash,
+            ]
+        ),
         values,
-        page_size=500,
+        execution_options={"insertmanyvalues_page_size": INSERT_PAGE_SIZE},
     )
 
 
-def load_source_id(cursor: PgCursor, source_code: str = CAPSPACE_SOURCE) -> int:
-    cursor.execute("SELECT id FROM data_sources WHERE code=%s", (source_code,))
-    row = cursor.fetchone()
-    if row is None:
+def load_source_id(connection: Connection, source_code: str = CAPSPACE_SOURCE) -> int:
+    source_id = connection.execute(
+        select(DataSource.id).where(DataSource.code == source_code)
+    ).scalar_one_or_none()
+    if source_id is None:
         raise MissingContractSourceError(source_code=source_code)
-    return int(row[0])
+    return int(source_id)
 
 
 def count_contract_coverage(
-    cursor: PgCursor, first_season: int, last_season: int
+    connection: Connection, first_season: int, last_season: int
 ) -> dict[str, object]:
-    cursor.execute(
-        f"""WITH {STAT_SEASONS_CTE}
-            SELECT count(*),
-                   count(*) FILTER (WHERE NOT ({MISSING_CONTRACT_PREDICATE}))
-              FROM stat_seasons s""",
-        (first_season, last_season, first_season, last_season),
-    )
-    total, covered = cursor.fetchone()
+    stat_seasons = build_stat_seasons(first_season, last_season)
+    covered_season = ~build_missing_contract_predicate(stat_seasons)
+    total, covered = connection.execute(
+        select(func.count(), func.count().filter(covered_season)).select_from(
+            stat_seasons
+        )
+    ).one()
     return {
         "total_player_seasons": total,
         "covered_player_seasons": covered,
@@ -693,24 +771,83 @@ def count_contract_coverage(
 
 def load_current_contract_summary(*, season: int) -> dict[str, int]:
     """Stored contract seasons from ``season`` on, the last-good current snapshot."""
-    with (
-        open_database_transaction() as connection,
-        open_database_cursor(connection) as cursor,
-    ):
-        cursor.execute(
-            """SELECT count(DISTINCT c.player_id), count(DISTINCT c.id), count(*)
-                 FROM contracts c
-                 JOIN contract_seasons cs ON cs.contract_id=c.id
-                WHERE cs.season_start_year >= %s""",
-            (season,),
+    statement = (
+        select(
+            func.count(ContractRecord.player_id.distinct()),
+            func.count(ContractRecord.id.distinct()),
+            func.count(),
         )
-        players, contracts, contract_seasons = cursor.fetchone()
+        .select_from(ContractRecord)
+        .join(
+            ContractSeasonRecord,
+            ContractSeasonRecord.contract_id == ContractRecord.id,
+        )
+        .where(ContractSeasonRecord.season_start_year >= season)
+    )
+    with open_database_connection_transaction() as connection:
+        players, contracts, contract_seasons = connection.execute(statement).one()
     return {
         "players": players,
         "contracts": contracts,
         "contract_seasons": contract_seasons,
         "cached": 1,
     }
+
+
+def count_missing_by_season(
+    connection: Connection, first_season: int, last_season: int
+) -> dict[int, int]:
+    stat_seasons = build_stat_seasons(first_season, last_season)
+    season = stat_seasons.c.season_start_year
+    rows = connection.execute(
+        select(season, func.count())
+        .where(build_missing_contract_predicate(stat_seasons))
+        .group_by(season)
+        .order_by(season)
+    )
+    return {year: count for year, count in rows}
+
+
+def count_missing_by_player(
+    connection: Connection, first_season: int, last_season: int
+) -> list[dict[str, object]]:
+    stat_seasons = build_stat_seasons(first_season, last_season)
+    rows = connection.execute(
+        select(Player.id, Player.first_name + " " + Player.last_name, func.count())
+        .select_from(stat_seasons)
+        .join(Player, Player.id == stat_seasons.c.player_id)
+        .where(build_missing_contract_predicate(stat_seasons))
+        .group_by(Player.id, Player.first_name, Player.last_name)
+        .order_by(func.count().desc(), Player.id)
+    )
+    return [
+        {"player_id": player_id, "player": player, "count": count}
+        for player_id, player, count in rows
+    ]
+
+
+def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
+    # One labelled expression: a second "status" key would be a second bound
+    # parameter, and PostgreSQL would reject the grouping.
+    status = SourceRecord.payload["status"].astext.label("status")
+    rows = connection.execute(
+        select(DataSource.code, status, func.count())
+        .select_from(SourceRecord)
+        .join(DataSource, DataSource.id == SourceRecord.source_id)
+        .where(
+            or_(
+                (DataSource.code == ProfileSource.CAPSPACE)
+                & (SourceRecord.entity_type == "capspace_player_profile"),
+                (DataSource.code == ProfileSource.CAPWAGES)
+                & (SourceRecord.entity_type == "capwages_player_profile"),
+            )
+        )
+        .group_by(DataSource.code, status)
+    )
+    outcomes: dict[str, dict[str, int]] = {}
+    for source_code, outcome, count in rows:
+        outcomes.setdefault(source_code, {})[outcome] = count
+    return outcomes
 
 
 def load_coverage_report(
@@ -720,45 +857,15 @@ def load_coverage_report(
         HistoricalContractOptions(first_season=first_season, last_season=last_season)
     ):
         raise violation
-    with (
-        open_database_transaction() as connection,
-        open_database_cursor(connection) as cursor,
-    ):
-        report = count_contract_coverage(cursor, first_season, last_season)
-        range_params = (first_season, last_season, first_season, last_season)
-        cursor.execute(
-            f"""WITH {STAT_SEASONS_CTE}
-                SELECT season_start_year,count(*)
-                  FROM stat_seasons s
-                 WHERE {MISSING_CONTRACT_PREDICATE}
-                 GROUP BY season_start_year
-                 ORDER BY season_start_year""",
-            range_params,
+    with open_database_connection_transaction() as connection:
+        report = count_contract_coverage(connection, first_season, last_season)
+        report["missing_by_season"] = count_missing_by_season(
+            connection, first_season, last_season
         )
-        report["missing_by_season"] = {row[0]: row[1] for row in cursor.fetchall()}
-        cursor.execute(
-            f"""WITH {STAT_SEASONS_CTE}
-                SELECT p.id,p.first_name || ' ' || p.last_name,count(*)
-                  FROM stat_seasons s
-                  JOIN players p ON p.id=s.player_id
-                 WHERE {MISSING_CONTRACT_PREDICATE}
-                 GROUP BY p.id,p.first_name,p.last_name
-                 ORDER BY count(*) DESC,p.id""",
-            range_params,
+        report["missing_by_player"] = count_missing_by_player(
+            connection, first_season, last_season
         )
-        report["missing_by_player"] = [
-            {"player_id": row[0], "player": row[1], "count": row[2]}
-            for row in cursor.fetchall()
-        ]
-        cursor.execute("""SELECT ds.code,payload->>'status',count(*)
-            FROM source_records sr JOIN data_sources ds ON ds.id=sr.source_id
-            WHERE (ds.code='capspace' AND sr.entity_type='capspace_player_profile')
-               OR (ds.code='capwages' AND sr.entity_type='capwages_player_profile')
-            GROUP BY ds.code,payload->>'status'""")
-        source_outcomes: dict[str, dict[str, int]] = {}
-        for source_code, status, count in cursor.fetchall():
-            source_outcomes.setdefault(source_code, {})[status] = count
-        report["source_outcomes"] = source_outcomes
+        report["source_outcomes"] = count_source_outcomes(connection)
     return report
 
 
@@ -785,7 +892,6 @@ class ContractRepository(Protocol):
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresContractRepository:
     connection: Connection
-    cursor: PgCursor
 
     def select_candidates(
         self, options: HistoricalContractOptions
@@ -793,7 +899,7 @@ class PostgresContractRepository:
         if options.selection is CandidateSelection.CURRENT_ROSTER:
             return tuple(
                 select_current_roster_candidates(
-                    self.cursor,
+                    self.connection,
                     first_season=options.first_season,
                     last_season=options.last_season,
                     limit=options.limit,
@@ -803,7 +909,7 @@ class PostgresContractRepository:
             )
         return tuple(
             select_candidates(
-                self.cursor,
+                self.connection,
                 first_season=options.first_season,
                 last_season=options.last_season,
                 limit=options.limit,
@@ -823,12 +929,14 @@ class PostgresContractRepository:
     ) -> Mapping[str, int]:
         summary: Counter[str] = Counter()
         source_ids: dict[str, int] = {
-            code: load_source_id(self.cursor, code)
+            code: load_source_id(self.connection, code)
             for code in {result.source_code for result in results} | {CAPSPACE_SOURCE}
         }
         if not dry_run:
             for code, records in group_source_records(candidates, results).items():
-                save_source_records_bulk(self.cursor, source_ids[code], code, records)
+                save_source_records_bulk(
+                    self.connection, source_ids[code], code, records
+                )
         successful = tuple(
             result for result in results if result.status is ProfileStatus.SUCCEEDED
         )
@@ -839,11 +947,11 @@ class PostgresContractRepository:
                 self.connection, range(options.first_season, options.last_season + 1)
             )
         context = load_persistence_context(
-            self.cursor, options.first_season, options.last_season
+            self.connection, options.first_season, options.last_season
         )
         for result in successful:
             persist_contracts(
-                self.cursor,
+                self.connection,
                 result,
                 options,
                 source_ids[result.source_code],
@@ -857,7 +965,7 @@ class PostgresContractRepository:
         self, options: HistoricalContractOptions
     ) -> Mapping[str, object]:
         return count_contract_coverage(
-            self.cursor, options.first_season, options.last_season
+            self.connection, options.first_season, options.last_season
         )
 
 
@@ -870,11 +978,8 @@ type ContractRepositoryFactory = Callable[
 def open_contract_repository(
     *, context: DiagnosticContext | None = None
 ) -> Generator[ContractRepository]:
-    with (
-        open_database_connection_transaction(context=context) as connection,
-        open_driver_cursor(connection) as cursor,
-    ):
-        yield PostgresContractRepository(connection=connection, cursor=cursor)
+    with open_database_connection_transaction(context=context) as connection:
+        yield PostgresContractRepository(connection=connection)
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
