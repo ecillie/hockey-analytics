@@ -30,14 +30,11 @@ def awaiting(task: str, missing: str) -> pytest.MarkDecorator:
 
 
 # The named task removes each marker.
-AWAITING_LOCAL = awaiting("T2", "app.util.storage.local.LocalStore")
-AWAITING_PACKAGE = awaiting("T2", "the app.util.storage package")
-AWAITING_ERRORS = awaiting("T2", "app.util.storage.base")
 AWAITING_OPEN = awaiting("T3", "app.util.storage.open_store")
 AWAITING_BLOB = awaiting("T3", "app.util.storage.blob.BlobStore")
 
 LOCAL_BACKENDS = [
-    pytest.param("local_store", marks=AWAITING_LOCAL, id="local-store"),
+    pytest.param("local_store", id="local-store"),
     pytest.param("opened_local", marks=AWAITING_OPEN, id="local"),
 ]
 ALL_BACKENDS = [
@@ -244,6 +241,8 @@ def test_key_without_an_object_is_not_found(scenario):
         pytest.param("../../sentinel.txt", id="climbs-out"),
         pytest.param("a/../b", id="inner-dot-dot"),
         pytest.param("a/./b", id="inner-dot"),
+        pytest.param("a//b", id="empty-segment"),
+        pytest.param("a/", id="trailing-slash"),
         pytest.param("a\\b", id="backslash"),
         pytest.param("{outside}/sentinel.txt", id="absolute"),
     ],
@@ -322,7 +321,6 @@ def test_unreadable_disk_is_unavailable_rather_than_missing(local_scenario, tmp_
     assert list(local_scenario.files().values()) == [b"kept"]
 
 
-@AWAITING_ERRORS
 @pytest.mark.parametrize(
     ("name", "base"),
     [
@@ -347,7 +345,6 @@ def test_storage_errors_are_distinct_and_keep_their_bases(name, base):
     ]
 
 
-@AWAITING_PACKAGE
 def test_importing_the_package_loads_neither_blob_nor_azure():
     modules = ("app.util.storage", "app.util.storage.base", "app.util.storage.local")
     for module in modules:
