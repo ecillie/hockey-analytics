@@ -114,6 +114,47 @@ def test_connection_string_is_absent_from_settings_text(load):
             id="bad-url-beside-secret",
         ),
         pytest.param(
+            {BACKEND: "blob", ACCOUNT_URL: "https://:443"},
+            (ACCOUNT_URL,),
+            id="account-url-port-without-host",
+        ),
+        pytest.param(
+            {BACKEND: "blob", ACCOUNT_URL: "https://@"},
+            (ACCOUNT_URL,),
+            id="account-url-empty-userinfo-without-host",
+        ),
+        pytest.param(
+            {
+                BACKEND: "blob",
+                ACCOUNT_URL: f"{HTTPS_URL}?sv=2024-11-04&sig={SECRET_MARKER}",
+            },
+            (ACCOUNT_URL,),
+            id="account-url-with-sas-query",
+        ),
+        pytest.param(
+            {BACKEND: "blob", ACCOUNT_URL: f"{HTTPS_URL}#{SECRET_MARKER}"},
+            (ACCOUNT_URL,),
+            id="account-url-with-fragment",
+        ),
+        pytest.param(
+            {
+                BACKEND: "blob",
+                ACCOUNT_URL: f"https://user:{SECRET_MARKER}@account.blob.core.windows.net",
+            },
+            (ACCOUNT_URL,),
+            id="account-url-with-userinfo",
+        ),
+        pytest.param(
+            {BACKEND: "blob", ACCOUNT_URL: f"https://[{SECRET_MARKER}]"},
+            (ACCOUNT_URL,),
+            id="account-url-with-bad-bracketed-host",
+        ),
+        pytest.param(
+            {BACKEND: "blob", ACCOUNT_URL: SECRET},
+            (ACCOUNT_URL,),
+            id="connection-string-as-account-url",
+        ),
+        pytest.param(
             {BACKEND: "s3", ROOT: "/unused", CONNECTION_STRING: SECRET},
             (BACKEND,),
             id="unknown-backend",

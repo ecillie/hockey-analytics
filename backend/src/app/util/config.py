@@ -419,10 +419,21 @@ class StorageSettings(SettingsModel):
     @field_validator("account_url")
     @classmethod
     def validate_account_url(cls, value: str | None) -> str | None:
-        if value is not None:
+        if value is None:
+            return value
+        message = "must be an https storage account URL"
+        try:
             parts = urlsplit(value)
-            if parts.scheme != "https" or parts.netloc == "":
-                raise ValueError("must be an https storage account URL")
+        except ValueError:
+            raise ValueError(message) from None
+        if (
+            parts.scheme != "https"
+            or parts.hostname is None
+            or "@" in parts.netloc
+            or parts.query != ""
+            or parts.fragment != ""
+        ):
+            raise ValueError(message)
         return value
 
     @model_validator(mode="after")
