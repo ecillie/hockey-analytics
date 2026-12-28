@@ -1,9 +1,9 @@
 """Database URL resolution reads only the mapping it is given, and every tool sees the env file.
 
 The resolvers take the values mapping as a required argument and never read the process
-environment. The migration tools (preflight, catalog diff, stamp baseline and the Alembic
+environment. The migration tools (preflight, catalog diff and the Alembic
 entry) resolve the URL from the entrypoint snapshot, so a URL held only in the env file
-named by TRADEVALUE_ENV_FILE is found by all four.
+named by TRADEVALUE_ENV_FILE is found by all three.
 """
 
 from contextlib import AbstractContextManager, nullcontext
@@ -15,7 +15,7 @@ import pytest
 from app.util import environment
 from app.util.config import ConfigurationError
 from app.util.environment import resolve_database_url, resolve_migration_database_url
-from app.db.tooling import catalog_diff, migration_preflight, stamp_baseline
+from app.db.tooling import catalog_diff, migration_preflight
 from app.db.tooling.catalog_diff import Catalog
 from app.db.tooling.migrations import services
 
@@ -165,10 +165,6 @@ class UrlBoundary:
         self.urls.append(url)
         return empty_catalog()
 
-    def read_stamped_revisions(self, url: str) -> list[str]:
-        self.urls.append(url)
-        return []
-
     def build_scratch_catalog(self, scratch_url: str) -> Catalog:
         return empty_catalog()
 
@@ -192,25 +188,6 @@ class TestEnvFileOnlyUrlReachesEveryTool:
         assert catalog_diff.main(("--scratch-url", SCRATCH_URL)) == 0
         assert boundary.urls == [env_file_only]
         assert "no differences" in capsys.readouterr().out
-
-    def test_stamp_baseline_reads_the_env_file_url(
-        self, env_file_only, monkeypatch, capsys
-    ):
-        boundary = UrlBoundary()
-        monkeypatch.setattr(
-            stamp_baseline, "scratch_is_target", boundary.scratch_is_not_target
-        )
-        monkeypatch.setattr(
-            stamp_baseline, "build_scratch_catalog", boundary.build_scratch_catalog
-        )
-        monkeypatch.setattr(stamp_baseline, "read_catalog", boundary.read_catalog)
-        monkeypatch.setattr(
-            stamp_baseline, "read_stamped_revisions", boundary.read_stamped_revisions
-        )
-
-        assert stamp_baseline.main(("--scratch-url", SCRATCH_URL, "--dry-run")) == 0
-        assert boundary.urls == [env_file_only, env_file_only]
-        assert "dry run: would stamp" in capsys.readouterr().out
 
     def test_migration_preflight_connects_to_the_env_file_url(
         self, env_file_only, monkeypatch, capsys
@@ -308,22 +285,3 @@ class FakeAlembicContext:
 
     def run_migrations(self) -> None:
         self.migrations_run += 1
-
-
-class TestStampBaselineWithoutTargetUrl:
-    def test_missing_target_exits_two_naming_both_variables(
-        self, no_url_anywhere, monkeypatch, capsys
-    ):
-        boundary = UrlBoundary()
-        monkeypatch.setattr(
-            stamp_baseline, "build_scratch_catalog", boundary.build_scratch_catalog
-        )
-        monkeypatch.setattr(stamp_baseline, "read_catalog", boundary.read_catalog)
-
-        assert stamp_baseline.main(("--scratch-url", SCRATCH_URL, "--dry-run")) == 2
-
-        error = capsys.readouterr().err
-        assert "DATABASE_URL" in error
-        assert "TEST_DATABASE_URL" in error
-        assert "Traceback" not in error
-        assert boundary.urls == []
