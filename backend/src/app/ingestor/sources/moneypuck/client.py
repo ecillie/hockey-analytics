@@ -22,6 +22,7 @@ from app.ingestor.pipeline.repository.http import (
 from app.ingestor.pipeline.domain import select_stat_layout
 from app.ingestor.sources.moneypuck.parse import normalize_row
 from app.ingestor.sources.moneypuck.rules import (
+    HISTORICAL_LAST_SEASON,
     MoneyPuckOptions,
     MoneyPuckSnapshot,
     build_report_source,
@@ -79,12 +80,7 @@ class MoneyPuckService:
             historical = read_historical_file(
                 self.options.historical_file(kind), source=f"{source} historical"
             )
-            current_text = self.client.get_csv(self.options.current_url(kind))
-            current = CsvFile(
-                source=f"{source} current",
-                text=current_text,
-                rows=tuple(parse_csv(current_text, source=source)),
-            )
+            files = {"historical": historical} | self.fetch_current_files(kind)
             policy = RowPolicy(
                 source=source,
                 required_fields=(
@@ -96,13 +92,12 @@ class MoneyPuckService:
                     "icetime",
                 ),
                 grain_fields=("playerId", "season", "team", "situation"),
-                expected_seasons=self.options.expected_seasons,
+                expected_seasons=self.options.required_seasons(),
                 integer_fields=frozenset({"playerId", "season", "games_played"}),
             )
             valid, report = validate_model_rows(
-                (historical, current), policy, MoneyPuckRow
+                tuple(files.values()), policy, MoneyPuckRow
             )
-            files = {"historical": historical, "current": current}
             for origin, file in files.items():
                 self.report_skips(report, file, kind=kind, origin=origin)
             report_ingestion_progress(
@@ -134,6 +129,24 @@ class MoneyPuckService:
         return self.repository.persist(
             MoneyPuckSnapshot(rows=tuple(rows), quality=tuple(reports))
         )
+
+    def fetch_current_files(self, kind: PlayerKind) -> dict[str, CsvFile]:
+        """Fetch one live file per season, oldest first, keyed by its origin.
+
+        The newest is "current"; each earlier one is named by its season.
+        """
+        source = build_report_source(kind)
+        urls = self.options.current_urls(kind)
+        files = {}
+        for season, url in enumerate(urls, start=HISTORICAL_LAST_SEASON + 1):
+            origin = "current" if url == urls[-1] else str(season)
+            text = self.client.get_csv(url)
+            files[origin] = CsvFile(
+                source=f"{source} {origin}",
+                text=text,
+                rows=tuple(parse_csv(text, source=source)),
+            )
+        return files
 
     def report_skips(
         self,

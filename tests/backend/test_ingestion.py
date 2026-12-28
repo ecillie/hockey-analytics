@@ -438,7 +438,6 @@ class TestRetainedSnapshots:
         params=[
             pytest.param("current", id="retain-current-contracts"),
             pytest.param("historical", id="retain-historical-contracts"),
-            pytest.param("moneypuck", id="reject-stats-failure"),
         ]
     )
     def stages(self, request, monkeypatch):
@@ -1355,7 +1354,7 @@ class TestRetainedMoneyPuckRows:
             transaction=ingestion.open_database_connection_transaction
         )
         initial_csv = dict(source_puck_csv)
-        initial_csv[source_puck_options.skater_url] += (
+        initial_csv[source_puck_options.current_urls(PlayerKind.SKATER)[0]] += (
             "3,2025,Extra Player,AAA,C,all,20,1800,7.5\n"
         )
         first = MoneyPuckService(

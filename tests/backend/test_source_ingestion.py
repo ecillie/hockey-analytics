@@ -174,7 +174,7 @@ class TestMoneyPuckBoundary:
     )
     def bad_row_stage(self, request, source_puck_options, source_puck_csv):
         options = replace(source_puck_options, maximum_skipped_ratio=0.5)
-        url = options.skater_url
+        url = options.current_urls(PlayerKind.SKATER)[0]
         source_puck_csv[url] = source_puck_csv[url].replace(*request.param)
         repository = MemoryMoneyPuckRepository()
         return RepositoryStage(
