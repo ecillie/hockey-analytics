@@ -23,25 +23,13 @@ from uuid import uuid4
 import pytest
 
 
-def awaiting(task: str, missing: str) -> pytest.MarkDecorator:
-    return pytest.mark.xfail(
-        strict=True, raises=ImportError, reason=f"{task}: awaiting {missing}"
-    )
-
-
-# The named task removes each marker.
-AWAITING_OPEN = awaiting("T3", "app.util.storage.open_store")
-AWAITING_BLOB = awaiting("T3", "app.util.storage.blob.BlobStore")
-
 LOCAL_BACKENDS = [
     pytest.param("local_store", id="local-store"),
-    pytest.param("opened_local", marks=AWAITING_OPEN, id="local"),
+    pytest.param("opened_local", id="local"),
 ]
 ALL_BACKENDS = [
     *LOCAL_BACKENDS,
-    pytest.param(
-        "opened_blob", marks=[AWAITING_OPEN, pytest.mark.integration], id="blob"
-    ),
+    pytest.param("opened_blob", marks=pytest.mark.integration, id="blob"),
 ]
 
 
@@ -376,14 +364,13 @@ def test_importing_the_package_loads_neither_blob_nor_azure():
             "opened_local",
             "app.util.storage.local",
             "LocalStore",
-            marks=AWAITING_OPEN,
             id="local",
         ),
         pytest.param(
             "opened_blob",
             "app.util.storage.blob",
             "BlobStore",
-            marks=[AWAITING_OPEN, pytest.mark.integration],
+            marks=pytest.mark.integration,
             id="blob",
         ),
     ],
@@ -396,7 +383,6 @@ def test_open_store_returns_the_backend_the_settings_name(
     assert isinstance(scenario.store, require(module, name))
 
 
-@AWAITING_OPEN
 def test_open_store_binds_each_local_store_to_its_container(local_settings):
     open_store = require("app.util.storage", "open_store")
     with (
@@ -410,7 +396,102 @@ def test_open_store_binds_each_local_store_to_its_container(local_settings):
         assert ingestion.read("shared/key") == b"ingestion"
 
 
-@AWAITING_BLOB
+def test_opening_a_local_store_loads_neither_blob_nor_azure(tmp_path):
+    program = (
+        "import sys\n"
+        "from app.util.environment import load_storage_settings\n"
+        "from app.util.storage import open_store\n"
+        "settings = load_storage_settings({'TRADEVALUE_STORAGE_ROOT': sys.argv[1]})\n"
+        "with open_store(settings, settings.ingestion_container) as store:\n"
+        "    store.write('a/key', b'data')\n"
+        "    assert store.read('a/key') == b'data'\n"
+        "print([name for name in sys.modules "
+        "if name == 'app.util.storage.blob' or name.split('.')[0] == 'azure'])\n"
+    )
+
+    completed = subprocess.run(
+        [sys.executable, "-c", program, str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "[]"
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        pytest.param("mistyped", id="missing"),
+        pytest.param("a-file", id="not-a-directory"),
+    ],
+)
+def test_local_root_that_is_not_a_directory_is_unavailable(tmp_path, root):
+    tmp_path.joinpath("a-file").write_bytes(b"")
+    load = require("app.util.environment", "load_storage_settings")
+    open_store = require("app.util.storage", "open_store")
+    unavailable = storage_error("StorageUnavailableError")
+    settings = load({"TRADEVALUE_STORAGE_ROOT": str(tmp_path / root)})
+    before = read_tree(tmp_path)
+
+    with (
+        pytest.raises(unavailable),
+        open_store(settings, settings.ingestion_container),
+    ):
+        pass
+
+    assert read_tree(tmp_path) == before
+
+
+def test_container_folder_is_created_on_first_write(tmp_path):
+    load = require("app.util.environment", "load_storage_settings")
+    open_store = require("app.util.storage", "open_store")
+    settings = load({"TRADEVALUE_STORAGE_ROOT": str(tmp_path)})
+
+    with open_store(settings, settings.ingestion_container) as store:
+        assert store.exists("a/key") is False
+        assert read_tree(tmp_path) == {}
+        store.write("a/key", b"data")
+
+    assert tmp_path.joinpath("ingestion-data", "a", "key").read_bytes() == b"data"
+
+
+@pytest.mark.integration
+def test_missing_blob_container_is_unavailable_and_is_not_created(
+    blob_connection_string,
+):
+    from azure.storage.blob import ContainerClient
+
+    load = require("app.util.environment", "load_storage_settings")
+    open_store = require("app.util.storage", "open_store")
+    unavailable = storage_error("StorageUnavailableError")
+    container = f"contract-{uuid4().hex}"
+    settings = load(
+        {
+            "TRADEVALUE_STORAGE_BACKEND": "blob",
+            "TRADEVALUE_STORAGE_CONNECTION_STRING": blob_connection_string,
+        }
+    )
+
+    with open_store(settings, container) as store:
+        operations = (
+            partial(store.read, "a/key"),
+            partial(store.exists, "a/key"),
+            partial(store.write, "a/key", b"data"),
+            partial(store.write, "a/key", b"data", overwrite=True),
+        )
+        for operation in operations:
+            with pytest.raises(unavailable):
+                operation()
+
+    with ContainerClient.from_connection_string(
+        blob_connection_string, container
+    ) as client:
+        assert client.exists() is False
+
+
 @pytest.mark.integration
 @pytest.mark.usefixtures("blob_connection_string")
 def test_unreachable_blob_service_is_unavailable_rather_than_missing():
