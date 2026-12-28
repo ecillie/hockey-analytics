@@ -15,7 +15,11 @@ from app.ingestor.pipeline.tests.responses import (
 import pytest
 import requests
 from app.util.config import AppEnvironment, DatabaseSettings
-from app.db.database import open_database_cursor, open_database_transaction
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_cursor,
+    open_database_transaction,
+)
 from psycopg2.errors import lookup
 from app.ingestor.pipeline.tracking import ingestion_tracking
 from app.ingestor.pipeline.tracking.repository import count_summary_records
@@ -705,7 +709,7 @@ class TestSetBasedTeamStintBackfillIsIdempotent:
         settings = DatabaseSettings(
             environment=AppEnvironment.DEV, database_url=disposable_database_url
         )
-        with open_database_transaction(settings) as connection:
+        with open_database_connection_transaction(settings) as connection:
             yield connection
 
     @pytest.mark.integration

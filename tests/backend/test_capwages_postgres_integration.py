@@ -1,7 +1,7 @@
 """Every row the CapWages snapshot writes, and every condition that picks one."""
 
 from collections.abc import Generator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 import json
@@ -974,7 +974,7 @@ FILLED_SEASON = season_row(
 )
 
 
-class TestUpdateOverwritesEveryStoredValue:
+class TestUpdateKeepsTheStoredValuesTheRunLacks:
     @pytest.fixture
     def filled_rows(self, season_table, database):
         with database.begin() as connection:
@@ -1002,7 +1002,7 @@ class TestUpdateOverwritesEveryStoredValue:
             )
             add_season(connection, contract_id, FILLED_SEASON)
 
-    def test_updatable_columns_take_empty_values_and_the_rest_stay(
+    def test_omitted_values_stay_and_the_rest_take_the_snapshot(
         self, filled_rows, database
     ):
         started = read_clock(database)
@@ -1018,16 +1018,19 @@ class TestUpdateOverwritesEveryStoredValue:
 
         assert summary == summary_of(players=1, contracts=1, seasons=1, created=0)
         stored = read_stored_rows(database, started)
-        # is_entry_level is turned off by an update as well as on.
         assert stored.contracts == {
             ("capwages", "ann-alpha:2009:2009:0"): contract_row(
                 20001,
                 "ann-alpha:2009:2009:0",
-                signing_team=None,
+                signing_team="BOS",
                 start=2009,
                 end=2009,
                 term=1,
                 average=70000000,
+                kind="ELC",
+                expiry="UFA",
+                total=5,
+                entry=True,
                 signed_on=date(2001, 2, 3),
             )
             | UPDATED_ROW
@@ -1035,9 +1038,7 @@ class TestUpdateOverwritesEveryStoredValue:
         assert stored.seasons == {
             ("capwages", "ann-alpha:2009:2009:0", 2009): FILLED_SEASON
             | {
-                "owning_team": None,
                 "cap_hit_cents": 70000000,
-                "cap_percentage": None,
                 "is_slide": False,
                 "clauses": {"kept": True} | clauses_of(),
             }
@@ -1237,6 +1238,212 @@ class TestNewerSigningDateReplacesTheStoredOne:
         row = stored.contracts[("capwages", "ann-alpha:2009:2009:0")]
         assert row["signed_on"] == date(2010, 8, 2)
         assert row["updated_at"] == UPDATED_ROW["updated_at"]
+
+
+# Values a later run does not give, saved over an earlier run.
+
+RERUN_ID = "ann-alpha:2009:2009:0"
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class OneSeasonPage:
+    """A one-contract, one-season profile that gives every value by default."""
+
+    team: str = "DET"
+    signing_team: str | None = "BOS"
+    kind: str | None = "Entry Level"
+    expiry: str | None = "RFA"
+    total: int | None = 170000000
+    cap_hit: int = 80000000
+
+    def build_snapshot(self):
+        return snapshot(
+            (
+                active_player("Ann Alpha", "ann-alpha", team=self.team),
+                contract(
+                    season(2009, self.cap_hit),
+                    kind=self.kind,
+                    total=self.total,
+                    expiry=self.expiry,
+                    signing_team=self.signing_team,
+                ),
+            )
+        )
+
+
+FULL_PAGE = OneSeasonPage()
+
+
+def remove_salary_cap(engine):
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE seasons SET salary_cap_cents=NULL WHERE start_year=2009")
+        )
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class OmissionCase:
+    page: OneSeasonPage = FULL_PAGE
+    cap_removed: bool = False
+
+
+# Without a signing team on the page, the player's own team is used, so a run has
+# no signing team only when neither maps to a team.
+OMISSION_CASES = [
+    pytest.param(
+        OmissionCase(page=replace(FULL_PAGE, kind=None)),
+        id="contract-type-and-entry-flag",
+    ),
+    pytest.param(
+        OmissionCase(page=replace(FULL_PAGE, expiry=None)), id="expiry-status"
+    ),
+    pytest.param(OmissionCase(page=replace(FULL_PAGE, total=None)), id="total-value"),
+    pytest.param(
+        OmissionCase(page=replace(FULL_PAGE, signing_team="Anaheim Ducks")),
+        id="unmapped-signing-team",
+    ),
+    pytest.param(
+        OmissionCase(page=replace(FULL_PAGE, signing_team=None, team="ALL")),
+        id="no-signing-team-and-no-player-team",
+    ),
+    pytest.param(OmissionCase(page=replace(FULL_PAGE, team="ALL")), id="owning-team"),
+    pytest.param(OmissionCase(cap_removed=True), id="cap-percentage"),
+]
+
+
+class TestRerunWithoutAValueLeavesTheRowsUnchanged:
+    @pytest.mark.parametrize("case", OMISSION_CASES)
+    def test_contract_and_season_rows_keep_values_and_update_times(
+        self, season_table, database, case
+    ):
+        save(FULL_PAGE.build_snapshot())
+        if case.cap_removed:
+            remove_salary_cap(database)
+        before = read_raw_rows(database)
+
+        save(case.page.build_snapshot())
+
+        after = read_raw_rows(database)
+        assert after["contracts"] == before["contracts"]
+        assert after["contract_seasons"] == before["contract_seasons"]
+
+
+class TestRerunWithoutASigningTeamAfterATrade:
+    def test_the_stored_signing_team_beats_the_players_current_team(self, database):
+        save(FULL_PAGE.build_snapshot())
+        started = read_clock(database)
+
+        save(replace(FULL_PAGE, signing_team=None, team="NYR").build_snapshot())
+
+        row = read_stored_rows(database, started).contracts["capwages", RERUN_ID]
+        assert row["signing_team"] == "BOS"
+
+    def test_an_empty_stored_signing_team_takes_the_players_current_team(
+        self, database
+    ):
+        save(replace(FULL_PAGE, signing_team=None, team="ALL").build_snapshot())
+        first = read_stored_rows(database, SEEDED_AT).contracts["capwages", RERUN_ID]
+        assert first["signing_team"] is None
+        started = read_clock(database)
+
+        save(replace(FULL_PAGE, signing_team=None, team="DET").build_snapshot())
+
+        row = read_stored_rows(database, started).contracts["capwages", RERUN_ID]
+        assert (row["signing_team"], row["updated_at"]) == ("DET", "run")
+
+
+class TestRerunAppliesNewValuesBesideOmittedOnes:
+    def test_given_values_replace_while_omitted_ones_stay(self, database):
+        save(FULL_PAGE.build_snapshot())
+        started = read_clock(database)
+
+        save(
+            OneSeasonPage(
+                team="ALL",
+                signing_team="NYR",
+                kind=None,
+                expiry="UFA",
+                total=90000000,
+                cap_hit=90000000,
+            ).build_snapshot()
+        )
+
+        stored = read_stored_rows(database, started)
+        row = stored.contracts["capwages", RERUN_ID]
+        assert (
+            row["signing_team"],
+            row["contract_type"],
+            row["is_entry_level"],
+            row["expiry_status"],
+            row["total_value_cents"],
+            row["updated_at"],
+        ) == ("NYR", "Entry Level", True, "UFA", 90000000, "run")
+        row = stored.seasons["capwages", RERUN_ID, 2009]
+        assert (row["owning_team"], row["cap_percentage"], row["updated_at"]) == (
+            "DET",
+            Decimal("0.01584507"),
+            "run",
+        )
+
+
+class TestRerunWithNewValuesReplacesTheStoredOnes:
+    def test_every_new_value_is_stored_even_when_zero(self, database):
+        save(FULL_PAGE.build_snapshot())
+        started = read_clock(database)
+
+        save(
+            OneSeasonPage(
+                team="NYR",
+                signing_team="NYR",
+                kind="Standard",
+                expiry="UFA",
+                total=0,
+                cap_hit=0,
+            ).build_snapshot()
+        )
+
+        stored = read_stored_rows(database, started)
+        row = stored.contracts["capwages", RERUN_ID]
+        assert (
+            row["signing_team"],
+            row["contract_type"],
+            row["is_entry_level"],
+            row["expiry_status"],
+            row["total_value_cents"],
+            row["updated_at"],
+        ) == ("NYR", "Standard", False, "UFA", 0, "run")
+        row = stored.seasons["capwages", RERUN_ID, 2009]
+        assert (row["owning_team"], row["cap_percentage"], row["updated_at"]) == (
+            "NYR",
+            Decimal("0"),
+            "run",
+        )
+
+
+class TestRerunWithoutATypeKeepsTheStoredEntryFlag:
+    def test_a_flag_stored_without_a_type_stays_on(self, database):
+        with database.begin() as connection:
+            add_team(connection, 902, "DET")
+            add_player(connection, 20001, "Ann", "Alpha")
+            contract_id = add_contract(
+                connection,
+                20001,
+                RERUN_ID,
+                signing_team_id=902,
+                start=2009,
+                end=2009,
+                term=1,
+                average=80000000,
+                entry=True,
+            )
+            add_season(connection, contract_id, STORED_PAY)
+
+        save(replace(FULL_PAGE, kind=None).build_snapshot())
+
+        rows = read_table(
+            database, "SELECT contract_type,is_entry_level FROM contracts"
+        )
+        assert rows == [{"contract_type": None, "is_entry_level": True}]
 
 
 # Contract term.

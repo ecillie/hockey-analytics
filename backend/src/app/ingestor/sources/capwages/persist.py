@@ -119,9 +119,13 @@ def upsert_active_season(connection: Connection, write: ActiveSeasonWrite) -> in
             set_=stamp_update_time(
                 ContractSeasonRecord,
                 {
-                    "owning_team_id": incoming.owning_team_id,
+                    "owning_team_id": func.coalesce(
+                        incoming.owning_team_id, stored.owning_team_id
+                    ),
                     "cap_hit_cents": incoming.cap_hit_cents,
-                    "cap_percentage": incoming.cap_percentage,
+                    "cap_percentage": func.coalesce(
+                        incoming.cap_percentage, stored.cap_percentage
+                    ),
                     "is_slide": incoming.is_slide,
                     "base_salary_cents": base_salary,
                     "signing_bonus_cents": signing_bonus,
@@ -177,6 +181,17 @@ def upsert_active_contract(
         source_payload=write.contract.source_payload,
     )
     incoming = statement.excluded
+    stored = ContractRecord
+    # A value the page no longer gives keeps the stored one. Without a signing
+    # team on the page, the player's current team only fills an empty column.
+    signing_team_id = (
+        func.coalesce(stored.signing_team_id, incoming.signing_team_id)
+        if write.contract.signing_team is None
+        else func.coalesce(incoming.signing_team_id, stored.signing_team_id)
+    )
+    entry_level = (
+        stored.is_entry_level if contract_type is None else incoming.is_entry_level
+    )
     contract_id = connection.execute(
         statement.on_conflict_do_update(
             index_elements=[ContractRecord.source_id, ContractRecord.external_id],
@@ -186,18 +201,22 @@ def upsert_active_contract(
                 ContractRecord,
                 {
                     "player_id": incoming.player_id,
-                    "signed_on": func.coalesce(
-                        incoming.signed_on, ContractRecord.signed_on
-                    ),
-                    "signing_team_id": incoming.signing_team_id,
+                    "signed_on": func.coalesce(incoming.signed_on, stored.signed_on),
+                    "signing_team_id": signing_team_id,
                     "start_season": incoming.start_season,
                     "end_season": incoming.end_season,
                     "term_years": incoming.term_years,
-                    "contract_type": incoming.contract_type,
-                    "expiry_status": incoming.expiry_status,
-                    "total_value_cents": incoming.total_value_cents,
+                    "contract_type": func.coalesce(
+                        incoming.contract_type, stored.contract_type
+                    ),
+                    "expiry_status": func.coalesce(
+                        incoming.expiry_status, stored.expiry_status
+                    ),
+                    "total_value_cents": func.coalesce(
+                        incoming.total_value_cents, stored.total_value_cents
+                    ),
                     "average_value_cents": incoming.average_value_cents,
-                    "is_entry_level": incoming.is_entry_level,
+                    "is_entry_level": entry_level,
                     "source_payload": incoming.source_payload,
                 },
             ),

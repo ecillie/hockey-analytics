@@ -10,6 +10,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from pathlib import Path
+from typing import Self
+from dataclasses import dataclass
 import pytest
 from unittest.mock import Mock
 from app.ingestor.sources.capspace import capspace
@@ -27,6 +29,7 @@ from ml.pipelines import (
 )
 from ml.training import train_skater_value
 from backend import export_openapi
+from app.db import database
 from app.db.tooling import (
     backfill_team_stints,
     catalog_diff,
@@ -45,6 +48,7 @@ from app.util.tests.fakes import (
     RepairConnection,
     CommandInvocation,
     CommandModeScenario,
+    StageOutcome,
 )
 
 
@@ -519,6 +523,37 @@ class TestHistoricalModes:
         assert json.loads(capsys.readouterr().out) == {mode.expected_mode: 1}
 
 
+@dataclass(slots=True, kw_only=True, frozen=True)
+class LentRepairConnection(RepairConnection):
+    """Also stands in for the engine, its Connection and the pooled connection."""
+
+    def connect(self) -> Self:
+        self.events.write("connect\n")
+        return self
+
+    def listen(self, target: object, identifier: str, listener: object) -> None:
+        """Accept the engine listener, which this connection never fires."""
+
+    def begin(self) -> None:
+        """Start nothing: the events record only how a transaction ends."""
+
+    def commit(self) -> None:
+        # SQLAlchemy does not reach the driver once a rollback ended the transaction.
+        if "rollback" not in self.events.getvalue():
+            RepairConnection.commit(self)
+
+    def dispose(self) -> None:
+        """Dispose of nothing: the engine holds no pool."""
+
+    @property
+    def connection(self) -> Self:
+        return self
+
+    @property
+    def dbapi_connection(self) -> Self:
+        return self
+
+
 class TestRepairTransaction:
     @pytest.fixture
     def events(self, monkeypatch) -> Generator[StringIO]:
@@ -528,15 +563,11 @@ class TestRepairTransaction:
                 "init_db",
                 RecordingAction(events=events, name="init"),
             )
+            connection = LentRepairConnection(events=events)
             monkeypatch.setattr(
-                backfill_team_stints,
-                "connect_database",
-                RecordingAction(
-                    events=events,
-                    name="connect",
-                    result=RepairConnection(events=events),
-                ),
+                database, "create_engine", StageOutcome(result=connection)
             )
+            monkeypatch.setattr(database, "event", connection)
             monkeypatch.setattr(
                 backfill_team_stints,
                 "apply_team_stint_backfill",

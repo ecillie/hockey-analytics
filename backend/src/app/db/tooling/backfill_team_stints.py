@@ -7,13 +7,12 @@ from collections.abc import Sequence
 from functools import partial
 from dataclasses import dataclass
 
-from app.db.database import connect_database, init_db
+from app.db.database import init_db, open_database_connection_transaction
 from app.ingestor.derived.team_stints import (
     apply_team_stint_backfill,
     plan_team_stint_backfill,
 )
 from app.ingestor.derived.team_stints.repository import TeamStintQuery
-from app.util.cleanup import complete_cleanup
 from app.util.cli import CommandOptionError, ExitCode, run_command
 from app.util.environment import load_logging_settings
 from app.util.observability.domain import CommandOutcome
@@ -87,32 +86,17 @@ def repair_team_stints(
         else query
     )
     init_db()
-    connection = connect_database()
-    primary: BaseException | None = None
-    try:
-        if options.apply:
-            result = query(
-                connection,
-                first_season=options.first_season,
-                last_season=options.last_season,
-            )
-            connection.commit()
-            result["applied"] = True
-            return result
+    with open_database_connection_transaction() as connection:
         result = query(
             connection,
             first_season=options.first_season,
             last_season=options.last_season,
         )
-        connection.rollback()
-        result["applied"] = False
-        return result
-    except BaseException as failure:
-        primary = failure
-        complete_cleanup((connection.rollback,), primary)
-        raise
-    finally:
-        complete_cleanup((connection.close,), primary)
+        if not options.apply:
+            # The commit on leaving the block then has nothing to commit.
+            connection.rollback()
+    result["applied"] = options.apply
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:
