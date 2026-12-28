@@ -49,6 +49,7 @@ from app.ingestor.pipeline.contracts.policy import (
     find_active_option_violation,
 )
 from app.ingestor.pipeline.contracts.util import parse_money_cents
+from app.ingestor.pipeline.tracking.errors import ConcurrentIngestionError
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import build_ingestion_context
@@ -440,6 +441,8 @@ def run_all(
         moneypuck_failure: Exception | None = None
         try:
             results["moneypuck"] = ingest_moneypuck(session, context=moneypuck_context)
+        except ConcurrentIngestionError:
+            raise
         except (
             requests.RequestException,
             RuntimeError,

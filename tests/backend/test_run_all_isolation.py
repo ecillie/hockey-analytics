@@ -11,6 +11,7 @@ from app.ingestor import ingestion, run_all
 from app.ingestor.pipeline import errors
 from app.ingestor.pipeline.errors import SeasonCoverageViolation
 from app.ingestor.pipeline.tests.responses import SessionLifecycle
+from app.ingestor.pipeline.tracking.errors import ConcurrentIngestionError
 from app.ingestor.sources.capspace import client as capspace_client
 from app.util.cli import ExitCode
 from app.util.tests.fakes import StageOutcome
@@ -126,8 +127,9 @@ def unrelated_failure(request):
 
 class TestRunAllIsolation:
     def test_moneypuck_failure_runs_later_sources_and_carries_their_results(
-        self, recoverable_failure, monkeypatch
+        self, recoverable_failure, monkeypatch, caplog
     ):
+        caplog.set_level(logging.WARNING, logger="app")
         stages = install_stages(
             monkeypatch, failing_stage="moneypuck", failure=recoverable_failure
         )
@@ -139,6 +141,45 @@ class TestRunAllIsolation:
         assert raised.value.results == build_later_results()
         assert raised.value.__cause__ is recoverable_failure
         assert stages.session.closures == [True]
+        (warning,) = select_events(caplog, "ingestion.source_unavailable")
+        assert warning.exc_info is not None
+        assert warning.exc_info[1] is recoverable_failure
+
+    def test_lock_refusal_stops_later_sources(self, monkeypatch):
+        failure = ConcurrentIngestionError(job_name="ingest_moneypuck")
+        stages = install_stages(monkeypatch, failing_stage="moneypuck", failure=failure)
+        with pytest.raises(Exception) as raised:
+            ingestion.run_all()
+        assert raised.value is failure
+        assert stages.events == list(STAGES_THROUGH_MONEYPUCK)
+        assert stages.session.closures == [True]
+
+    def test_roster_failure_after_moneypuck_failure_keeps_the_warning(
+        self, monkeypatch, caplog
+    ):
+        caplog.set_level(logging.WARNING, logger="app")
+        moneypuck_failure = RuntimeError("bad stats")
+        roster_failure = RuntimeError("roster feed down")
+        stages = install_stages(
+            monkeypatch, failing_stage="moneypuck", failure=moneypuck_failure
+        )
+        monkeypatch.setattr(
+            ingestion,
+            "ingest_nhl_rosters",
+            StageOutcome(
+                result=None,
+                failure=roster_failure,
+                name="rosters",
+                events=stages.events,
+            ),
+        )
+        with pytest.raises(Exception) as raised:
+            ingestion.run_all()
+        assert raised.value is roster_failure
+        assert stages.events == [*STAGES_THROUGH_MONEYPUCK, "rosters"]
+        (warning,) = select_events(caplog, "ingestion.source_unavailable")
+        assert warning.exc_info is not None
+        assert warning.exc_info[1] is moneypuck_failure
 
     def test_unrelated_moneypuck_error_stops_later_sources(
         self, unrelated_failure, monkeypatch
