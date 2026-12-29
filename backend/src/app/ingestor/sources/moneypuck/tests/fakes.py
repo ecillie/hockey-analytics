@@ -1,14 +1,21 @@
-"""In-memory MoneyPuck repository for stage behavior tests."""
+"""In-memory MoneyPuck repository and landing for stage behavior tests."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from app.ingestor.pipeline.domain import (
     MoneyPuckSummary,
     WriteCounts,
 )
+from app.ingestor.pipeline.landing import RawPayload
 from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
+
+
+def land_as_new(source_code: str, payloads: Sequence[RawPayload]) -> bool:
+    """Stand in for land_source without storage: nothing is ever unchanged."""
+    return False
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

@@ -23,7 +23,10 @@ from app.ingestor.pipeline.tests.responses import CsvResponse
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.sources.moneypuck.client import MoneyPuckService
 from app.ingestor.sources.moneypuck.rules import MoneyPuckOptions
-from app.ingestor.sources.moneypuck.tests.fakes import MemoryMoneyPuckRepository
+from app.ingestor.sources.moneypuck.tests.fakes import (
+    MemoryMoneyPuckRepository,
+    land_as_new,
+)
 from app.util.observability.domain import InvocationContext
 from app.util.observability.formatting import SafeFormatter
 
@@ -90,6 +93,7 @@ def build_run(tmp_path):
                 repository=repository,
                 options=options,
                 context=context,
+                land=land_as_new,
             ),
             repository=repository,
         )
