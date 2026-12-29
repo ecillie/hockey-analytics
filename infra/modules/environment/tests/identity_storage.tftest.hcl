@@ -7,10 +7,29 @@ mock_provider "azurerm" {
   }
 
   override_resource {
+    target          = azurerm_user_assigned_identity.app
+    override_during = plan
+    values = {
+      id           = "/subscriptions/s/resourceGroups/rg-test/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-test"
+      principal_id = "00000000-0000-0000-0000-000000000005"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_user_assigned_identity.ingestion
+    override_during = plan
+    values = {
+      id           = "/subscriptions/s/resourceGroups/rg-test/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ingest-test"
+      principal_id = "00000000-0000-0000-0000-000000000006"
+    }
+  }
+
+  override_resource {
     target          = azurerm_key_vault.this
     override_during = plan
     values = {
-      id = "/subscriptions/s/resourceGroups/rg-test/providers/Microsoft.KeyVault/vaults/kv-test-nonprod"
+      id        = "/subscriptions/s/resourceGroups/rg-test/providers/Microsoft.KeyVault/vaults/kv-test-nonprod"
+      vault_uri = "https://kv-test-nonprod.vault.azure.net/"
     }
   }
 
@@ -46,6 +65,11 @@ run "identity" {
   assert {
     condition     = azurerm_user_assigned_identity.app.name == "hockey-analytics-nonprod-id"
     error_message = "Managed identity must use the name_prefix-environment- prefix."
+  }
+
+  assert {
+    condition     = azurerm_user_assigned_identity.ingestion.name == "hockey-analytics-nonprod-ingest-id"
+    error_message = "The ingestion job must have its own identity."
   }
 }
 
@@ -107,8 +131,23 @@ run "role_scopes" {
   }
 
   assert {
-    condition     = azurerm_role_assignment.app_ingestion_data_contributor.role_definition_name == "Storage Blob Data Contributor" && azurerm_role_assignment.app_ingestion_data_contributor.scope == azurerm_storage_container.ingestion_data.id
-    error_message = "Identity must write blobs in the ingestion-data container only."
+    condition     = azurerm_role_assignment.ingestion_secrets_user.role_definition_name == "Key Vault Secrets User" && azurerm_role_assignment.ingestion_secrets_user.scope == azurerm_key_vault.this.id && azurerm_role_assignment.ingestion_secrets_user.principal_id == azurerm_user_assigned_identity.ingestion.principal_id
+    error_message = "The ingestion identity must read secrets from the Key Vault."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.ingestion_blob_reader.role_definition_name == "Storage Blob Data Reader" && azurerm_role_assignment.ingestion_blob_reader.scope == azurerm_storage_account.this.id && azurerm_role_assignment.ingestion_blob_reader.principal_id == azurerm_user_assigned_identity.ingestion.principal_id
+    error_message = "The ingestion identity must read blobs in this storage account."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.ingestion_data_contributor.role_definition_name == "Storage Blob Data Contributor" && azurerm_role_assignment.ingestion_data_contributor.scope == azurerm_storage_container.ingestion_data.id && azurerm_role_assignment.ingestion_data_contributor.principal_id == azurerm_user_assigned_identity.ingestion.principal_id
+    error_message = "Only the ingestion identity writes blobs, and only in the ingestion-data container."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.app_secrets_user.principal_id == azurerm_user_assigned_identity.app.principal_id && azurerm_role_assignment.app_blob_reader.principal_id == azurerm_user_assigned_identity.app.principal_id
+    error_message = "The API identity's roles must stay on the API identity."
   }
 }
 
