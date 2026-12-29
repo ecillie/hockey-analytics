@@ -212,16 +212,22 @@ def committed_source(monkeypatch, tmp_path, disposable_database_url) -> Generato
         engine.dispose()
 
 
-def load_page(source: str, *, batch: bool = False) -> bool:
-    """One tracked run that lands the page and reports whether it can skip."""
+def load_pages(
+    source: str, payloads: tuple[RawPayload, ...], *, batch: bool = False
+) -> bool:
+    """One tracked run that lands the payloads and reports whether it can skip."""
     skipped: list[bool] = []
 
     def load() -> dict[str, int]:
-        skipped.append(land_source(source, (PAGE,), batch=batch))
+        skipped.append(land_source(source, payloads, batch=batch))
         return {}
 
     tracked_ingestion(source, f"load_{source}")(load)()
     return skipped[0]
+
+
+def load_page(source: str, *, batch: bool = False) -> bool:
+    return load_pages(source, (PAGE,), batch=batch)
 
 
 def fail_after_landing(source: str) -> None:
@@ -259,3 +265,14 @@ class TestLandSource:
         with force_reload(True):
             assert load() is False
         assert load() is True
+
+    def test_only_a_batch_can_skip_part_of_the_last_run(self, committed_source):
+        second = RawPayload(
+            external_key="other", content=b"two", content_type="text/plain"
+        )
+
+        assert load_pages(committed_source, (PAGE, second)) is False
+
+        assert load_pages(committed_source, (PAGE,), batch=True) is True
+        assert load_pages(committed_source, (PAGE, second)) is False
+        assert load_pages(committed_source, (PAGE,), batch=False) is False

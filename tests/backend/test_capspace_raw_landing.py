@@ -1,0 +1,473 @@
+"""CapSpace lands every page it fetches and skips a commit batch it has processed.
+
+Database cases need TEST_DATABASE_URL.
+"""
+
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+from threading import current_thread, main_thread
+
+import pytest
+import requests
+from sqlalchemy import create_engine, text
+
+from app.ingestor.pipeline.contracts.domain import (
+    Candidate,
+    HistoricalContractOptions,
+    ProfileHttpOptions,
+    ProfileResult,
+)
+from app.ingestor.pipeline.contracts.repository.http import (
+    BorrowedProfileSessionFactory,
+)
+from app.ingestor.pipeline.contracts.services import (
+    HistoricalContractService,
+    ProfileFetcher,
+)
+from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
+from app.ingestor.pipeline.contracts.tests.postgres import seed_player
+from app.ingestor.pipeline.landing import RawPayload, force_reload_enabled
+from app.ingestor.sources.capspace import capspace as capspace_command
+from app.ingestor.sources.capspace import client as capspace_client
+
+
+FIXTURE = Path(__file__).parent.joinpath(
+    "fixtures", "ingestion", "capspace_datsyuk.html"
+)
+# The line two fetches of one live page differed in.
+TOKEN_LINE = "<script>const CSRF_TOKEN = '{token}'</script>"
+
+
+def profile_url(nhl_id: str) -> str:
+    return f"https://cap-space.com/person/nhl:{nhl_id}"
+
+
+def profile_page(nhl_id: str, *, token: str = "first.fetch") -> str:
+    body = FIXTURE.read_text(encoding="utf-8")
+    body = body.replace("8467514", nhl_id).replace("datsyuk-2007", f"c-{nhl_id}")
+    return body + TOKEN_LINE.format(token=token)
+
+
+def candidate(player_id: int, *seasons: int) -> Candidate:
+    return Candidate(
+        player_id=player_id,
+        first_name="Fixture",
+        last_name=f"Player {player_id}",
+        nhl_id=str(8_100_000 + player_id),
+        missing_seasons=seasons or (2008, 2009),
+    )
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class Site:
+    """Serves saved pages by URL; an unknown URL is a 404."""
+
+    pages: Mapping[str, str]
+    statuses: dict[str, list[int]] = field(default_factory=dict)
+
+    def get(self, url: str, *, timeout: float) -> SavedResponse:
+        queued = self.statuses.get(url)
+        status = queued.pop(0) if queued else 200 if url in self.pages else 404
+        if status == 0:
+            raise requests.ConnectionError("down")
+        body = self.pages.get(url, "gone") if status == 200 else f"error {status}"
+        return SavedResponse(status_code=status, headers={}, text=body, url=url)
+
+
+@dataclass(slots=True, kw_only=True)
+class Lander:
+    unchanged: bool = False
+    events: list[str] = field(default_factory=list)
+    calls: list[tuple[str, tuple[RawPayload, ...], bool, bool]] = field(
+        default_factory=list
+    )
+
+    def __call__(
+        self, source_code: str, payloads: Sequence[RawPayload], *, batch: bool = False
+    ) -> bool:
+        self.events.append("land")
+        self.calls.append(
+            (source_code, tuple(payloads), batch, current_thread() is main_thread())
+        )
+        return self.unchanged
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class Repository:
+    candidates: tuple[Candidate, ...]
+    events: list[str]
+
+    def select_candidates(
+        self, options: HistoricalContractOptions
+    ) -> tuple[Candidate, ...]:
+        return self.candidates
+
+    def persist_batch(
+        self,
+        candidates: tuple[Candidate, ...],
+        results: tuple[ProfileResult, ...],
+        options: HistoricalContractOptions,
+        *,
+        dry_run: bool,
+    ) -> Mapping[str, int]:
+        self.events.append("persist")
+        return {}
+
+    def coverage_counts(
+        self, options: HistoricalContractOptions
+    ) -> Mapping[str, object]:
+        return {"missing_player_seasons": 0}
+
+    @contextmanager
+    def open(self) -> Generator["Repository"]:
+        yield self
+
+
+def run_service(
+    site: Site,
+    lander: Lander,
+    *candidates: Candidate,
+    dry_run: bool = False,
+    batch_size: int = 100,
+    http: ProfileHttpOptions | None = None,
+) -> dict[str, int]:
+    service = HistoricalContractService(
+        repository_factory=Repository(candidates=candidates, events=lander.events).open,
+        fetcher=ProfileFetcher(
+            session_factory=BorrowedProfileSessionFactory(session=site),
+            options=ProfileHttpOptions() if http is None else http,
+        ),
+        land=lander,
+    )
+    return service.run(
+        HistoricalContractOptions(batch_size=batch_size), dry_run=dry_run
+    )
+
+
+def site_for(*candidates: Candidate, token: str = "first.fetch") -> Site:
+    return Site(
+        pages={
+            profile_url(str(item.nhl_id)): profile_page(str(item.nhl_id), token=token)
+            for item in candidates
+        }
+    )
+
+
+def landed(lander: Lander) -> list[RawPayload]:
+    return [payload for _, payloads, _, _ in lander.calls for payload in payloads]
+
+
+class TestPagesAreLandedBeforeSaving:
+    def test_each_commit_batch_lands_once_on_the_run_thread_before_it_saves(self):
+        players = (candidate(1), candidate(2), candidate(3))
+        lander = Lander()
+
+        run_service(site_for(*players), lander, *players, batch_size=2)
+
+        assert lander.events == ["land", "persist", "land", "persist"]
+        assert [
+            (source, len(payloads), batch, on_main_thread)
+            for source, payloads, batch, on_main_thread in lander.calls
+        ] == [("capspace", 2, True, True), ("capspace", 1, True, True)]
+        assert {payload.content_type for payload in landed(lander)} == {"text/html"}
+
+    def test_a_preview_never_lands(self):
+        lander = Lander()
+
+        run_service(site_for(candidate(1)), lander, candidate(1), dry_run=True)
+
+        assert lander.calls == []
+
+    def test_an_unchanged_batch_is_not_saved_and_counts_as_skipped(self):
+        players = (candidate(1), candidate(2))
+        lander = Lander(unchanged=True)
+
+        summary = run_service(site_for(*players), lander, *players)
+
+        assert lander.events == ["land"]
+        assert summary["records_skipped"] == 2
+        assert (summary["records_created"], summary["records_updated"]) == (0, 0)
+
+    def test_an_unchanged_batch_counts_each_missing_page_once(self):
+        players = (candidate(1), candidate(2))
+
+        summary = run_service(site_for(players[0]), Lander(unchanged=True), *players)
+
+        assert summary["records_skipped"] == 2
+
+    @pytest.mark.parametrize("status", (404, 403))
+    def test_a_page_that_is_only_a_status_is_landed(self, status):
+        url = profile_url("8100001")
+        lander = Lander()
+
+        run_service(Site(pages={}, statuses={url: [status]}), lander, candidate(1))
+
+        assert [payload.content for payload in landed(lander)] == [
+            f"error {status}".encode()
+        ]
+
+    def test_only_the_final_answer_of_a_retried_address_lands(self):
+        url = profile_url("8100001")
+        site = Site(pages={url: "no profile"}, statuses={url: [503]})
+        lander = Lander()
+
+        run_service(
+            site, lander, candidate(1), http=ProfileHttpOptions(maximum_backoff=0)
+        )
+
+        assert [payload.content for payload in landed(lander)] == [b"no profile"]
+
+    def test_an_address_that_ends_without_an_answer_lands_nothing(self):
+        url = profile_url("8100001")
+        site = Site(pages={}, statuses={url: [503, 0]})
+        lander = Lander()
+
+        run_service(
+            site,
+            lander,
+            candidate(1),
+            http=ProfileHttpOptions(max_attempts=2, maximum_backoff=0),
+        )
+
+        assert landed(lander) == []
+
+    def test_every_fallback_address_is_landed(self):
+        base = "https://capwages.com/players/fixture-player-1"
+        lander = Lander()
+
+        run_service(
+            Site(pages={base: "not a profile"}),
+            lander,
+            candidate(1),
+            http=ProfileHttpOptions(capwages_fallback=True),
+        )
+
+        assert [payload.external_key.split()[0] for payload in landed(lander)] == [
+            profile_url("8100001"),
+            base,
+            f"{base}-1",
+            f"{base}-2",
+            f"{base}-3",
+        ]
+
+
+class TestLandedIdentity:
+    def land_one(self, item: Candidate, *, token: str = "first.fetch") -> RawPayload:
+        lander = Lander()
+        run_service(site_for(item, token=token), lander, item)
+        (payload,) = landed(lander)
+        return payload
+
+    def test_two_fetches_of_unchanged_data_are_the_same_bytes(self):
+        first = self.land_one(candidate(1))
+        second = self.land_one(candidate(1), token="second.fetch")
+
+        assert first == second
+        assert b"fetch" not in first.content
+        assert TOKEN_LINE.format(token="").encode() in first.content
+
+    def test_the_key_names_the_address_and_the_target_seasons(self):
+        first = self.land_one(candidate(1, 2008, 2009))
+        second = self.land_one(candidate(1, 2009))
+
+        assert first.external_key.startswith(f"{profile_url('8100001')} ")
+        assert first.external_key != second.external_key
+        assert first.content == second.content
+
+
+class TestForceFlag:
+    @pytest.mark.parametrize("forced", (False, True))
+    def test_force_also_reloads_unchanged_pages(self, forced, monkeypatch):
+        seen: list[bool] = []
+
+        def track(*args: object, **kwargs: object) -> dict[str, int]:
+            seen.append(force_reload_enabled.get())
+            return {}
+
+        def skip_database() -> None:
+            return None
+
+        monkeypatch.setattr(capspace_command, "init_db", skip_database)
+        monkeypatch.setattr(capspace_command, "track_historical_contracts", track)
+
+        capspace_command.execute_historical_command(
+            capspace_command.HistoricalCommandOptions(
+                ingestion=HistoricalContractOptions(force=forced),
+                mode=capspace_command.HistoricalCommandMode.APPLY,
+            )
+        )
+
+        assert seen == [forced]
+        assert force_reload_enabled.get() is False
+
+
+SELECT_LANDED = text(
+    "SELECT r.ingestion_run_id, r.external_key, r.payload_hash, r.raw_uri "
+    "FROM source_records r JOIN data_sources d ON d.id = r.source_id "
+    "WHERE d.code = 'capspace' AND r.entity_type = 'raw_payload' "
+    "ORDER BY r.ingestion_run_id, r.external_key"
+)
+CLEAN_TABLES = ("contracts", "contract_seasons")
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class Landing:
+    url: str
+    store_root: Path
+
+    def read(self, statement) -> list[tuple]:
+        engine = create_engine(self.url)
+        try:
+            with engine.connect() as connection:
+                return [tuple(row) for row in connection.execute(statement)]
+        finally:
+            engine.dispose()
+
+    def write(self, statement: str) -> None:
+        engine = create_engine(self.url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(statement))
+        finally:
+            engine.dispose()
+
+    def read_clean_rows(self) -> dict[str, list[tuple]]:
+        return {
+            table: self.read(text(f"SELECT * FROM {table} ORDER BY id"))
+            for table in CLEAN_TABLES
+        }
+
+    def count_profile_records(self) -> int:
+        ((count,),) = self.read(
+            text(
+                "SELECT count(*) FROM source_records "
+                "WHERE entity_type = 'capspace_player_profile'"
+            )
+        )
+        return count
+
+    def stored_files(self) -> list[Path]:
+        return [path for path in self.store_root.rglob("*") if path.is_file()]
+
+
+@pytest.fixture
+def landing(
+    monkeypatch, raw_storage, database, disposable_database_url
+) -> Generator[Landing]:
+    for name in ("DATABASE_URL", "DEV_DATABASE_URL"):
+        monkeypatch.setenv(name, disposable_database_url)
+    monkeypatch.setenv("ENV", "dev")
+    monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+    with database.begin() as connection:
+        connection.execute(text("TRUNCATE source_records"))
+    seed_player(database, 8001)
+    yield Landing(
+        url=disposable_database_url, store_root=raw_storage / "ingestion-data"
+    )
+
+
+def datsyuk_site(*, token: str = "first.fetch", body: str | None = None) -> Site:
+    page = profile_page("8467514", token=token) if body is None else body
+    return Site(pages={profile_url("8467514"): page})
+
+
+def ingest(site: Site, *, force: bool = True, batch_size: int = 100) -> dict[str, int]:
+    return capspace_client.ingest_historical_contracts(
+        site,
+        first_season=2008,
+        last_season=2009,
+        workers=1,
+        batch_size=batch_size,
+        force=force,
+    )
+
+
+SELECT_LAST_RUN = text(
+    "SELECT status, records_skipped, records_created, records_updated "
+    "FROM ingestion_runs ORDER BY id DESC LIMIT 1"
+)
+
+
+@pytest.mark.integration
+class TestRepeatedRuns:
+    def test_identical_pages_change_nothing_and_count_as_skipped(self, landing):
+        ingest(datsyuk_site())
+        stored = landing.read_clean_rows()
+        profile_records = landing.count_profile_records()
+
+        second = ingest(datsyuk_site(token="second.fetch"))
+
+        assert landing.read_clean_rows() == stored
+        assert landing.count_profile_records() == profile_records
+        assert second["records_skipped"] == 1
+        assert landing.read(SELECT_LAST_RUN) == [("succeeded", 1, 0, 0)]
+
+    def test_each_batch_is_skipped_on_its_own(self, landing, database):
+        with database.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO players (id, first_name, last_name, "
+                    "primary_position) VALUES (8002, 'Fixture', 'Second', 'C')"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO player_external_ids "
+                    "(player_id, source_id, external_id) "
+                    "SELECT 8002, id, '8100002' FROM data_sources WHERE code = 'nhl'"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO skater_season_stats (player_id, season_start_year, "
+                    "stat_scope, game_type, source_id, games_played) "
+                    "SELECT 8002, 2008, 'TOTAL', 2, id, 1 "
+                    "FROM data_sources WHERE code = 'nhl'"
+                )
+            )
+        first_page = datsyuk_site().pages
+        second_url = profile_url("8100002")
+        ingest(
+            Site(pages={**first_page, second_url: profile_page("8100002")}),
+            batch_size=1,
+        )
+
+        summary = ingest(
+            Site(pages={**first_page, second_url: profile_page("8100002") + " "}),
+            batch_size=1,
+        )
+
+        assert summary["records_skipped"] == 1
+        assert summary["contracts_matched"] == 1
+
+    def test_every_fetched_page_has_a_record_that_resolves(self, landing):
+        ingest(datsyuk_site())
+        ingest(datsyuk_site())
+
+        first, second = landing.read(SELECT_LANDED)
+        assert first[1:] == second[1:]
+        stored = (landing.store_root / first[3]).read_bytes()
+        assert stored == profile_page("8467514", token="").encode()
+
+    def test_a_change_of_missing_seasons_processes_the_same_page(self, landing):
+        ingest(datsyuk_site(), force=False)
+        landing.write("DELETE FROM contract_seasons WHERE season_start_year = 2009")
+
+        summary = ingest(datsyuk_site(), force=False)
+
+        assert summary["records_skipped"] == 0
+        assert summary["contract_seasons_created"] == 1
+
+    def test_a_preview_writes_no_object_and_no_row(self, landing):
+        summary = capspace_client.preview_historical_contracts(
+            datsyuk_site(), first_season=2008, last_season=2009, workers=1
+        )
+
+        assert summary["proposed_contracts"] == 1
+        assert landing.stored_files() == []
+        assert landing.read(text("SELECT count(*) FROM source_records")) == [(0,)]
+        assert landing.read(text("SELECT count(*) FROM ingestion_runs")) == [(0,)]
+        assert landing.read_clean_rows() == {"contracts": [], "contract_seasons": []}

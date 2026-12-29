@@ -125,6 +125,14 @@ type ProfileOutcome = ContractsFound | ContractsAbsent | ProfileFailure
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
+class FetchedPage:
+    """One profile response as received, for raw landing."""
+
+    url: str
+    content: bytes
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
 class ProfileResult:
     candidate: Candidate
     url: str
@@ -134,6 +142,7 @@ class ProfileResult:
     fallback_attempted: bool = False
     primary_status: ProfileStatus | None = None
     fallback_status: ProfileStatus | None = None
+    pages: tuple[FetchedPage, ...] = ()
 
     @property
     def contracts(self) -> tuple[ParsedContract, ...]:

@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Iterable
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
+    HistoricalContractOptions,
     ProfileResult,
     ProfileSource,
     ProfileStatus,
@@ -22,7 +23,42 @@ from app.ingestor.pipeline.contracts.errors import (
     SeasonParseError,
     SigningDateParseError,
 )
+from app.ingestor.pipeline.landing.domain import RawPayload
 from dateutil.parser import parse as parse_date
+
+
+# CapSpace writes a new token into every page it serves. It is blanked before
+# hashing and storing, and is the only part of a page that is changed.
+SESSION_TOKEN = re.compile(rb"(const CSRF_TOKEN = ')[^']*'")
+
+
+def normalize_page(content: bytes) -> bytes:
+    return SESSION_TOKEN.sub(rb"\1'", content)
+
+
+def build_batch_payloads(
+    results: Iterable[ProfileResult], options: HistoricalContractOptions
+) -> tuple[RawPayload, ...]:
+    """One payload for each page, keyed by every input to what it persists."""
+    return tuple(
+        RawPayload(
+            external_key=build_page_key(page.url, result.candidate, options),
+            content=normalize_page(page.content),
+            content_type="text/html",
+        )
+        for result in results
+        for page in result.pages
+    )
+
+
+def build_page_key(
+    url: str, candidate: Candidate, options: HistoricalContractOptions
+) -> str:
+    targets = ",".join(map(str, sorted(candidate.missing_seasons)))
+    return (
+        f"{url} player={candidate.player_id} targets={targets} "
+        f"range={options.first_season}-{options.last_season}"
+    )
 
 
 def parse_money_cents(value: object, *, rounding: str = ROUND_HALF_UP) -> int | None:
@@ -200,6 +236,16 @@ def calculate_profile_metrics(results: Iterable[ProfileResult]) -> Counter[str]:
             "contracts_parsed": sum(len(result.contracts) for result in materialized),
         }
     )
+
+
+def count_skipped_profiles(results: Iterable[ProfileResult]) -> int:
+    """Profiles of an unchanged batch that no failure count already covers."""
+    counted = (
+        ProfileStatus.FAILED,
+        ProfileStatus.PARSE_FAILED,
+        ProfileStatus.NOT_FOUND,
+    )
+    return sum(result.status not in counted for result in results)
 
 
 def count_unprocessed_records(summary: dict[str, int]) -> int:

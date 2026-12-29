@@ -20,6 +20,7 @@ from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.ingestor.pipeline.contracts.errors import ProfileFailureRatioError
 from app.ingestor.pipeline.errors import MissingSourceSnapshotError
+from app.ingestor.pipeline.landing import force_reload
 from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
 from app.ingestor.pipeline.contracts import repository as persistence
 from sqlalchemy import text
@@ -36,6 +37,7 @@ from app.ingestor.pipeline.contracts.tests.postgres import (
 FIXTURE = Path(__file__).parent.joinpath(
     "fixtures", "ingestion", "capspace_datsyuk.html"
 )
+pytestmark = pytest.mark.usefixtures("raw_storage")
 
 
 class TestFirstApplySecondRunIsIdempotentAndGapDriven:
@@ -334,15 +336,9 @@ class TestCurrentContractsComeFromTheRosterNotStats:
         assert first["contract_seasons_created"] == 2
         assert second.get("contracts_created", 0) == 0
         assert second.get("contract_seasons_created", 0) == 0
-        assert second["contracts_matched"] == 1
-        assert count_contract_rows(database) == (
-            *first_counts[:2],
-            first_counts[2] + 1,
-        )
-        records = read_raw_rows(database)[2]
-        assert records[:1] == first_records
-        assert drop_record_identity(records[1:]) == drop_record_identity(first_records)
-        assert [row["ingestion_run_id"] for row in records] == read_run_ids(database)
+        assert second["records_skipped"] == 1
+        assert count_contract_rows(database) == first_counts
+        assert read_raw_rows(database)[2] == first_records
         assert (
             capspace_client.load_current_contract_summary(season=2008)["contracts"] == 1
         )
@@ -585,7 +581,7 @@ def read_raw_rows(engine):
     statements = (
         "SELECT * FROM contracts ORDER BY id",
         "SELECT * FROM contract_seasons ORDER BY id",
-        "SELECT * FROM source_records ORDER BY id",
+        "SELECT * FROM source_records WHERE entity_type <> 'raw_payload' ORDER BY id",
     )
     with engine.connect() as connection:
         return tuple(
@@ -1447,7 +1443,7 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
             ),
         }
 
-    def test_a_second_run_adds_its_own_records_and_keeps_the_first_runs(
+    def test_a_reloading_run_adds_its_own_records_and_keeps_the_first_runs(
         self, session, database
     ):
         def ingest():
@@ -1457,7 +1453,8 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
             return read_raw_rows(database)[2]
 
         first_records = ingest()
-        records = ingest()
+        with force_reload(True):
+            records = ingest()
 
         first_run, second_run = read_run_ids(database)
         assert first_run != second_run

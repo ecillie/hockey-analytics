@@ -19,6 +19,7 @@ from app.ingestor.pipeline.contracts.policy import find_option_violation
 from app.ingestor.pipeline.contracts.repository import (
     load_coverage_report as coverage_report,
 )
+from app.ingestor.pipeline.landing import force_reload
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import build_ingestion_context
 from app.ingestor.sources.capspace.client import (
@@ -91,7 +92,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=defaults.batch_size,
         help=f"players fetched and committed per batch (1-{defaults.limits.maximum_batch_size})",
     )
-    parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="include players with no missing season and reload unchanged pages",
+    )
     return parser
 
 
@@ -152,7 +157,8 @@ def execute_historical_command(
             last_season=options.ingestion.last_season,
         )
     if options.mode is HistoricalCommandMode.APPLY:
-        return track_historical_contracts(None, options.ingestion, context=context)
+        with force_reload(options.ingestion.force):
+            return track_historical_contracts(None, options.ingestion, context=context)
     return run_historical_contracts(
         None, options=options.ingestion, dry_run=True, context=context
     )

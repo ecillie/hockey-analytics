@@ -1,10 +1,11 @@
 """Bounded profile fetching and independently committed contract batches."""
 
 from collections import Counter
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Protocol
 
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
@@ -13,9 +14,11 @@ from app.ingestor.pipeline.contracts.domain import (
     HistoricalContractOptions,
     HistoricalContractLimits,
     ProfileHttpOptions,
+    ProfileSource,
 )
 from app.ingestor.pipeline.contracts.repository.http import (
     ProfileSessionFactory,
+    RecordingProfileSession,
     fetch_profile_with_fallback,
 )
 from app.ingestor.pipeline.contracts.policy import (
@@ -24,12 +27,15 @@ from app.ingestor.pipeline.contracts.policy import (
     WorkerLimitPolicy,
 )
 from app.ingestor.pipeline.contracts.util import (
+    build_batch_payloads,
     calculate_profile_metrics,
+    count_skipped_profiles,
     count_unprocessed_records,
 )
 from app.ingestor.pipeline.contracts.repository import (
     ContractRepositoryFactory,
 )
+from app.ingestor.pipeline.landing import RawPayload, land_source
 from app.ingestor.pipeline.tracking.errors import IngestionBatchError
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
@@ -37,6 +43,18 @@ from app.ingestor.pipeline.tracking.services import (
 )
 from app.ingestor.pipeline.tracking.util import collect_ingestion_counts
 from app.util.observability.domain import LogLevel
+
+
+class SourceLander(Protocol):
+    """Stores one source's payloads; says whether they can be skipped."""
+
+    def __call__(
+        self,
+        source_code: str,
+        payloads: Sequence[RawPayload],
+        *,
+        batch: bool = False,
+    ) -> bool: ...
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -49,9 +67,11 @@ class ProfileFetcher:
         if violation := find_profile_http_violation(self.options):
             raise violation
         with self.session_factory() as session:
-            return fetch_profile_with_fallback(
-                session, candidate, options=self.options, context=self.context
+            recorder = RecordingProfileSession(session=session)
+            result = fetch_profile_with_fallback(
+                recorder, candidate, options=self.options, context=self.context
             )
+        return replace(result, pages=tuple(recorder.pages.values()))
 
     def fetch_profiles(
         self,
@@ -116,6 +136,7 @@ class HistoricalContractService:
     repository_factory: ContractRepositoryFactory
     fetcher: ProfileFetcher
     context: IngestionContext | None = None
+    land: SourceLander = land_source
 
     def run(
         self, options: HistoricalContractOptions, *, dry_run: bool
@@ -170,11 +191,23 @@ class HistoricalContractService:
                     },
                     level=LogLevel.WARNING,
                 )
-            with report_batch_failure("persist", committed, dry_run=dry_run):
-                with self.repository_factory() as repository:
-                    batch_summary = repository.persist_batch(
-                        batch, results, options, dry_run=dry_run
+            unchanged = False
+            if not dry_run:
+                # CapWages fallback pages land with the run that fetched them.
+                with report_batch_failure("landing", committed, dry_run=dry_run):
+                    unchanged = self.land(
+                        ProfileSource.CAPSPACE,
+                        build_batch_payloads(results, options),
+                        batch=True,
                     )
+            if unchanged:
+                batch_summary = {"records_skipped": count_skipped_profiles(results)}
+            else:
+                with report_batch_failure("persist", committed, dry_run=dry_run):
+                    with self.repository_factory() as repository:
+                        batch_summary = repository.persist_batch(
+                            batch, results, options, dry_run=dry_run
+                        )
             committed.update(batch_summary)
             committed.update(profile_metrics)
             committed["processed_player_seasons"] += sum(
