@@ -1,5 +1,6 @@
 """In-memory source clients and repositories for stage behavior tests."""
 
+import json
 from collections.abc import Mapping, Generator
 from contextlib import contextmanager
 from threading import Barrier, Lock
@@ -35,7 +36,9 @@ class MemorySourceClient:
         return self.csv_files[url]
 
     def get_bytes(self, url: str, *, timeout=60, params=None) -> bytes:
-        return self.get_csv(url, timeout=timeout).encode()
+        if params is None:
+            return self.get_csv(url, timeout=timeout).encode()
+        return json.dumps(self.get_json(url, timeout=timeout, params=params)).encode()
 
     def __len__(self) -> int:
         return len(self.calls)

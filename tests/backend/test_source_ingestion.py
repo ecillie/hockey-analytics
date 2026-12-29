@@ -316,6 +316,7 @@ class TestNhlOptionsBeforeResources:
                 client_factory=factory,
                 repository=repository,
                 options=options,
+                land=land_as_new,
             ),
             factory=factory,
             repository=repository,
@@ -352,6 +353,7 @@ class TestNhlWorkerOwnership:
             client_factory=factory,
             repository=repository,
             options=NhlStatsOptions(first_season=2025, last_season=2025, workers=2),
+            land=land_as_new,
         )
         return WorkerStage(
             service=service,

@@ -245,7 +245,9 @@ class FixtureStatsClient:
         return self.csv_text
 
     def get_bytes(self, url, *, timeout=60, params=None):
-        return self.csv_text.encode()
+        if params is None:
+            return self.csv_text.encode()
+        return json.dumps(self.get_json(url, timeout=timeout, params=params)).encode()
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

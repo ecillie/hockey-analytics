@@ -32,6 +32,7 @@ from sqlalchemy import Connection, Engine, MetaData, Table, text
 from app.db.database import open_database_resources
 from app.ingestor import ingestion
 from app.ingestor.pipeline.domain import PlayerKind, select_stat_layout
+from app.ingestor.pipeline.landing import force_reload
 from app.ingestor.pipeline.tests.responses import CsvResponse, build_json_response
 from app.util.config import AppEnvironment, DatabaseSettings
 
@@ -768,7 +769,13 @@ def seed_stats(connection: Connection) -> None:
 
 
 def ingest_stats(session: StatsSession) -> Ingest:
-    return partial(ingestion.ingest_nhl_stats, session, 2024, 2025)
+    """Persist every run: an unchanged set would otherwise be skipped."""
+
+    def ingest() -> Mapping[str, object]:
+        with force_reload(True):
+            return ingestion.ingest_nhl_stats(session, 2024, 2025)
+
+    return ingest
 
 
 SCENARIOS = (
@@ -804,8 +811,14 @@ SCENARIOS = (
 
 
 @pytest.fixture
-def nhl_database(disposable_database_url, monkeypatch) -> Generator[Engine]:
+def nhl_database(disposable_database_url, monkeypatch, tmp_path) -> Generator[Engine]:
     """Empty application tables and no NEW_SEASON; both are cleared again after."""
+    # Stats runs land their responses through their own connection and store.
+    for name in ("DATABASE_URL", "DEV_DATABASE_URL"):
+        monkeypatch.setenv(name, disposable_database_url)
+    monkeypatch.setenv("ENV", "dev")
+    monkeypatch.delenv("TRADEVALUE_STORAGE_BACKEND", raising=False)
+    monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
     # Without index scans an unordered lookup returns the row seeded first, so a
     # query that loses its ORDER BY picks the MoneyPuck link over the NHL one.
     monkeypatch.setenv(
@@ -973,7 +986,8 @@ def test_stats_beyond_one_write_batch_are_all_stored(nhl_database):
     )
     ingest = partial(ingestion.ingest_nhl_stats, session, 2025, 2025)
     for created, updated in ((1004, 0), (0, 1004)):
-        summary = ingest()
+        with force_reload(True):
+            summary = ingest()
         assert (summary["records_created"], summary["records_updated"]) == (
             created,
             updated,

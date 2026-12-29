@@ -1,6 +1,7 @@
-"""Bounded NHL stats fetching and validation before writes."""
+"""Bounded NHL stats fetching, landing and validation before writes."""
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -17,13 +18,16 @@ from app.ingestor.pipeline.domain import (
     NhlStatsSummary,
     PlayerKind,
     StatRow,
+    WriteCounts,
 )
 from app.ingestor.pipeline.errors import (
     PaginationViolation,
     PayloadViolation,
 )
+from app.ingestor.pipeline.landing import RawPayload, land_source
 from app.ingestor.pipeline.repository.http import (
     SourceClient,
+    SourceHttpOptions,
 )
 from app.ingestor.pipeline.domain import select_stat_layout
 from app.ingestor.sources.nhl.stats.parse import (
@@ -56,11 +60,12 @@ class NhlStatsService:
     repository: NhlStatsRepository
     options: NhlStatsOptions
     context: IngestionContext | None = None
+    land: Callable[[str, Sequence[RawPayload]], bool] = land_source
 
     def ingest(self) -> NhlStatsSummary:
         if violation := NhlStatsOptionsPolicy(options=self.options).find_violation():
             raise violation
-        jobs = (
+        jobs = tuple(
             StatsJob(kind=kind, season=season, game_type=game_type)
             for kind, season, game_type in product(
                 PlayerKind,
@@ -68,24 +73,52 @@ class NhlStatsService:
                 (2, 3),
             )
         )
-        rows: list[StatRow] = []
+        received: dict[StatsJob, list[RawPayload]] = {job: [] for job in jobs}
+        fetched: dict[StatsJob, tuple[dict[str, object], ...]] = {}
+        failures: list[Exception] = []
         with ThreadPoolExecutor(max_workers=self.options.workers) as executor:
-            futures = {executor.submit(self.fetch_job, job): job for job in jobs}
+            futures = {
+                executor.submit(self.fetch_job, job, received[job]): job for job in jobs
+            }
             for future in as_completed(futures):
-                rows.extend(future.result())
+                try:
+                    fetched[futures[future]] = future.result()
+                except Exception as error:
+                    failures.append(error)
+        # Landed on this thread, which carries the run, and before a failed job
+        # is raised, so that a refused response is in storage too.
+        payloads = tuple(payload for job in jobs for payload in received[job])
+        unchanged = self.land("nhl", payloads)
+        if len(failures) > 0:
+            raise failures[0]
+        if unchanged:
+            return NhlStatsSummary(
+                skater=0,
+                goalie=0,
+                team_stints=0,
+                counts=WriteCounts(
+                    records_read=0,
+                    records_created=0,
+                    records_updated=0,
+                    records_skipped=len(payloads),
+                ),
+            )
+        rows = tuple(row for job in jobs for row in self.parse_job(job, fetched[job]))
         report_ingestion_progress(
             self.context, event="ingestion.validated", values={"validated": len(rows)}
         )
-        return self.repository.persist(NhlStatsSnapshot(rows=tuple(rows)))
+        return self.repository.persist(NhlStatsSnapshot(rows=rows))
 
-    def fetch_job(self, job: StatsJob) -> tuple[StatRow, ...]:
-        context = (
-            replace(self.context, stage="nhl_stats_fetch")
-            if self.context is not None
-            else None
-        )
+    def build_job_context(self) -> IngestionContext | None:
+        if self.context is None:
+            return None
+        return replace(self.context, stage="nhl_stats_fetch")
+
+    def fetch_job(
+        self, job: StatsJob, received: list[RawPayload]
+    ) -> tuple[dict[str, object], ...]:
         report_ingestion_progress(
-            context,
+            self.build_job_context(),
             event="ingestion.worker_started",
             values={
                 "season": job.season,
@@ -95,9 +128,18 @@ class NhlStatsService:
             level=LogLevel.DEBUG,
         )
         with self.client_factory() as client:
-            raw = fetch_stats_pages(
-                client, job, self.options.page_size, self.options.maximum_pages
+            return fetch_stats_pages(
+                client,
+                job,
+                self.options.page_size,
+                self.options.maximum_pages,
+                received=received,
             )
+
+    def parse_job(
+        self, job: StatsJob, raw: tuple[dict[str, object], ...]
+    ) -> tuple[StatRow, ...]:
+        context = self.build_job_context()
         if len(raw) == 0:
             raise PayloadViolation(
                 source=f"NHL {job.kind} stats",
@@ -152,9 +194,33 @@ def stats_page_params(
     }
 
 
+def build_page_payload(job: StatsJob, start: int, content: bytes) -> RawPayload:
+    # Landed and hashed as received, with no normalising: two fetches of one
+    # finished season return byte-identical bodies. The key carries what decides
+    # where the rows are persisted: kind, report, season, game type and page.
+    return RawPayload(
+        external_key=f"{job.kind.value}/summary/{job.season}/{job.game_type}/{start}",
+        content=content,
+        content_type="application/json",
+    )
+
+
+def decode_page(content: bytes, *, source: str) -> object:
+    try:
+        return json.loads(content)
+    except ValueError as error:
+        raise PayloadViolation(source=source, reason="response is not JSON") from error
+
+
 def fetch_stats_pages(
-    client: SourceClient, job: StatsJob, page_size: int = 100, maximum_pages: int = 1000
+    client: SourceClient,
+    job: StatsJob,
+    page_size: int = 100,
+    maximum_pages: int = 1000,
+    *,
+    received: list[RawPayload] | None = None,
 ) -> tuple[dict[str, object], ...]:
+    """Page through one job, adding each body to `received` before reading it."""
     source = f"NHL {job.kind} {job.season}/{job.game_type}"
     rows: list[dict[str, object]] = []
     start = 0
@@ -163,10 +229,14 @@ def fetch_stats_pages(
     page_count = 0
     while more and page_count < maximum_pages:
         page_count += 1
-        raw = client.get_json(
+        content = client.get_bytes(
             f"https://api.nhle.com/stats/rest/en/{job.kind}/summary",
+            timeout=SourceHttpOptions().json_timeout,
             params=stats_page_params(job, start, page_size),
         )
+        if received is not None:
+            received.append(build_page_payload(job, start, content))
+        raw = decode_page(content, source=source)
         if not isinstance(raw, dict) or not isinstance(raw.get("data"), list):
             raise PayloadViolation(source=source, reason="data must be a list")
         page = validate_payload(raw, StatsPage, source=source)
