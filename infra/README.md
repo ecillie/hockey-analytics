@@ -368,10 +368,17 @@ az containerapp job execution list --name hockey-analytics-<env>-ingest \
 Each run downloads every blob in the environment's private `ingestion-data`
 container (the `backend/data` layout, for example
 `skater advanced/skaters_2008_to_2024.csv`) into a temporary folder, sets
-`TRADEVALUE_DATA_DIR` to it, and runs `run_all`. It reads storage as the
-environment's managed identity (`AZURE_CLIENT_ID`), which holds Storage Blob
-Data Reader; the account has shared keys disabled. `terraform output
-ingestion_data_container_url` gives the container URL.
+`TRADEVALUE_DATA_DIR` to it, and runs `run_all`. It uses storage as the
+environment's managed identity (`AZURE_CLIENT_ID`); the account has shared keys
+disabled. `terraform output ingestion_data_container_url` gives the container
+URL.
+
+The job also gets `TRADEVALUE_STORAGE_BACKEND=blob` and
+`TRADEVALUE_STORAGE_ACCOUNT_URL` (the account's blob endpoint) so it can land
+raw files. The identity holds Storage Blob Data Reader on the account and
+Storage Blob Data Contributor on the `ingestion-data` container only. The API
+Container App runs as the same identity, so it can write to that container too.
+Apply the environment before running a job image that lands raw files.
 
 A run that exits nonzero, including a failed download or an empty container,
 fails the execution and fires the ingestion failure alert. The replica timeout

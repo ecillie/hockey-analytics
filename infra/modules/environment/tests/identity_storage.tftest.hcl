@@ -21,6 +21,14 @@ mock_provider "azurerm" {
       id = "/subscriptions/s/resourceGroups/rg-test/providers/Microsoft.Storage/storageAccounts/sttestnonprod"
     }
   }
+
+  override_resource {
+    target          = azurerm_storage_container.ingestion_data
+    override_during = plan
+    values = {
+      id = "/subscriptions/s/resourceGroups/rg-test/providers/Microsoft.Storage/storageAccounts/sttestnonprod/blobServices/default/containers/ingestion-data"
+    }
+  }
 }
 
 variables {
@@ -96,6 +104,11 @@ run "role_scopes" {
   assert {
     condition     = strcontains(azurerm_role_assignment.app_blob_reader.scope, "/providers/Microsoft.Storage/storageAccounts/")
     error_message = "Storage role must not be at resource-group scope."
+  }
+
+  assert {
+    condition     = azurerm_role_assignment.app_ingestion_data_contributor.role_definition_name == "Storage Blob Data Contributor" && azurerm_role_assignment.app_ingestion_data_contributor.scope == azurerm_storage_container.ingestion_data.id
+    error_message = "Identity must write blobs in the ingestion-data container only."
   }
 }
 

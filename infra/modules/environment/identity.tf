@@ -19,6 +19,14 @@ resource "azurerm_role_assignment" "app_blob_reader" {
   principal_type       = "ServicePrincipal"
 }
 
+# The ingestion job lands raw files here. The API shares this identity, so it can write too.
+resource "azurerm_role_assignment" "app_ingestion_data_contributor" {
+  scope                = azurerm_storage_container.ingestion_data.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.app.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
 output "managed_identity_id" {
   description = "User-assigned managed identity resource ID."
   value       = azurerm_user_assigned_identity.app.id

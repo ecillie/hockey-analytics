@@ -87,8 +87,24 @@ run "compute_without_database_secret" {
   }
 
   assert {
-    condition     = length(azurerm_container_app_job.ingestion.secret) == 1 && length(azurerm_container_app_job.ingestion.template[0].container[0].env) == 4
+    condition     = length(azurerm_container_app_job.ingestion.secret) == 1 && length(azurerm_container_app_job.ingestion.template[0].container[0].env) == 6
     error_message = "Job must omit DATABASE_URL when database_secret_ready is false."
+  }
+
+  assert {
+    condition = anytrue([
+      for env in azurerm_container_app_job.ingestion.template[0].container[0].env :
+      env.name == "TRADEVALUE_STORAGE_BACKEND" && env.value == "blob"
+    ])
+    error_message = "Job must use the blob storage backend."
+  }
+
+  assert {
+    condition = anytrue([
+      for env in azurerm_container_app_job.ingestion.template[0].container[0].env :
+      env.name == "TRADEVALUE_STORAGE_ACCOUNT_URL" && env.value == "https://sttestnonprod.blob.core.windows.net/"
+    ])
+    error_message = "Job must point storage at the environment's blob endpoint."
   }
 
   assert {
@@ -146,7 +162,7 @@ run "compute_with_database_secret" {
       length(azurerm_container_app.api.secret) == 2 &&
       length(azurerm_container_app.api.template[0].container[0].env) == 5 &&
       length(azurerm_container_app_job.ingestion.secret) == 2 &&
-      length(azurerm_container_app_job.ingestion.template[0].container[0].env) == 5
+      length(azurerm_container_app_job.ingestion.template[0].container[0].env) == 7
     )
     error_message = "DATABASE_URL secret and env must be added when database_secret_ready is true."
   }

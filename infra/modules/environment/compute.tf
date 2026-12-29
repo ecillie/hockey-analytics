@@ -180,7 +180,7 @@ resource "azurerm_container_app_job" "ingestion" {
         secret_name = "appinsights-connection-string"
       }
 
-      # The job reads blob storage as the user-assigned identity, so no storage keys.
+      # The job uses blob storage as the user-assigned identity, so no storage keys.
       env {
         name  = "AZURE_CLIENT_ID"
         value = azurerm_user_assigned_identity.app.client_id
@@ -189,6 +189,16 @@ resource "azurerm_container_app_job" "ingestion" {
       env {
         name  = "TRADEVALUE_DATA_BLOB_URL"
         value = local.ingestion_data_url
+      }
+
+      env {
+        name  = "TRADEVALUE_STORAGE_BACKEND"
+        value = "blob"
+      }
+
+      env {
+        name  = "TRADEVALUE_STORAGE_ACCOUNT_URL"
+        value = azurerm_storage_account.this.primary_blob_endpoint
       }
 
       dynamic "env" {
