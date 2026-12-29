@@ -289,6 +289,8 @@ class TestOperationalFailureLogging:
             "LOG_FORMAT": "json",
             "ENV": "",
             "TRADEVALUE_ENV_FILE": os.devnull,
+            # The ingestion command requires a location before it does anything.
+            "TRADEVALUE_STORAGE_ROOT": os.curdir,
             "PYTHONWARNINGS": "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
             **overrides,
         }

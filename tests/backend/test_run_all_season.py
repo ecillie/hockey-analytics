@@ -32,10 +32,11 @@ class RecordedCommand:
 
 
 @pytest.fixture
-def command(monkeypatch) -> RecordedCommand:
+def command(monkeypatch, tmp_path) -> RecordedCommand:
     """Run the real command without a database, a feed or telemetry."""
     recorded = RecordedCommand()
     monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+    monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
     monkeypatch.setattr(run_all, "configure_telemetry", StageOutcome(result=None))
     monkeypatch.setattr(run_all, "run_all", recorded.ingest)
     for attribute in ("init_db", "sync_roster_status"):

@@ -1,25 +1,32 @@
 """Land fetched payloads in storage under their hash and record them."""
 
 import hashlib
-from collections.abc import Sequence
-from contextlib import suppress
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from datetime import UTC, datetime
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import aliased
 
+from app.db.database import open_database_connection_transaction
 from app.db.models.ingestion import IngestionRun, SourceRecord
 from app.ingestor.pipeline.landing.domain import (
     RAW_PREFIX as RAW_PREFIX,
     RawPayload as RawPayload,
 )
-from app.ingestor.pipeline.landing.errors import RawLandingError as RawLandingError
+from app.ingestor.pipeline.landing.errors import (
+    RawLandingError as RawLandingError,
+    RawLandingIncomplete as RawLandingIncomplete,
+)
 from app.ingestor.pipeline.landing.schemas import RawLanding as RawLanding
 from app.ingestor.pipeline.repository import load_source_ids
 from app.ingestor.pipeline.tracking.errors import UnknownIngestionSourceError
 from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
+from app.util.environment import load_storage_settings
+from app.util.storage import open_store
 from app.util.storage.base import (
     ObjectExistsError,
     ObjectStore,
@@ -28,6 +35,48 @@ from app.util.storage.base import (
 
 
 ENTITY_TYPE = "raw_payload"
+
+# Set for one command run, so no source needs a parameter to be reloaded.
+force_reload_enabled: ContextVar[bool] = ContextVar(
+    "force_reload_enabled", default=False
+)
+
+
+@contextmanager
+def force_reload(enabled: bool) -> Generator[None]:
+    """Make is_unchanged skip nothing inside the block, when enabled."""
+    token = force_reload_enabled.set(enabled)
+    try:
+        yield
+    finally:
+        force_reload_enabled.reset(token)
+
+
+def land_source(
+    source_code: str, payloads: Sequence[RawPayload], *, batch: bool = False
+) -> bool:
+    """Land and commit one source's payloads; say whether it can skip them.
+
+    Each external_key must capture every input that changes what gets persisted,
+    such as the season or the target seasons, not only the URL. Otherwise the
+    same bytes fetched for different inputs are wrongly skipped.
+    """
+    settings = load_storage_settings()
+    try:
+        with (
+            open_store(settings, settings.ingestion_container) as store,
+            open_database_connection_transaction() as connection,
+        ):
+            landings = land_raw(
+                store,
+                connection,
+                source_code=source_code,
+                payloads=payloads,
+                fetched_at=datetime.now(UTC),
+            )
+            return is_unchanged(connection, landings=landings, batch=batch)
+    except StorageUnavailableError as error:
+        raise RawLandingError(source=source_code) from error
 
 
 def land_raw(
@@ -63,26 +112,38 @@ def is_unchanged(
     """Whether these landings repeat the job's last successful run.
 
     The landed (external_key, payload_hash) pairs must equal that run's, or with
-    batch=True all be among them. This only reads. A dry run does not call
-    land_raw, so it has no landings to ask about.
+    batch=True all be among them with no later run, whatever its status, having
+    recorded one of those keys with another hash. Each external_key must capture
+    every input that changes what gets persisted (season, target seasons), not
+    only the URL. force or force_reload skips nothing. This only reads. A dry
+    run does not call land_raw, so it has no landings to ask about.
     """
     run_id = current_run_id.get()
-    if force or len(landings) == 0 or run_id is None:
+    forced = force or force_reload_enabled.get()
+    if forced or len(landings) == 0 or run_id is None:
         return False
-    previous = load_last_successful_set(connection, run_id)
+    previous_run_id = find_last_successful_run(connection, run_id)
+    if previous_run_id is None:
+        return False
+    previous = load_run_set(connection, previous_run_id)
     landed = {(landing.external_key, landing.payload_hash) for landing in landings}
-    return landed <= previous if batch else landed == previous
+    if not batch:
+        return landed == previous
+    # A later run that stopped part way may still have persisted a changed batch.
+    return landed <= previous and (
+        load_pairs_recorded_since(
+            connection,
+            previous_run_id,
+            external_keys={external_key for external_key, _ in landed},
+        )
+        <= landed
+    )
 
 
-def load_last_successful_set(
-    connection: Connection, run_id: int
-) -> set[tuple[str, str]]:
-    """Every payload the newest successful run of this run's job landed.
-
-    Records are matched by run, not source: a run may land another source's pages.
-    """
+def find_last_successful_run(connection: Connection, run_id: int) -> int | None:
+    """The newest successful run of this run's job that landed payloads."""
     current = aliased(IngestionRun)
-    previous = (
+    return connection.execute(
         select(IngestionRun.id)
         .join(
             current,
@@ -100,12 +161,42 @@ def load_last_successful_set(
         )
         .order_by(IngestionRun.started_at.desc(), IngestionRun.id.desc())
         .limit(1)
-        .scalar_subquery()
-    )
+    ).scalar_one_or_none()
+
+
+def load_run_set(connection: Connection, run_id: int) -> set[tuple[str, str]]:
+    """Every payload the run landed.
+
+    Records are matched by run, not source: a run may land another source's pages.
+    """
     rows = connection.execute(
         select(SourceRecord.external_key, SourceRecord.payload_hash).where(
-            SourceRecord.ingestion_run_id == previous,
+            SourceRecord.ingestion_run_id == run_id,
             SourceRecord.entity_type == ENTITY_TYPE,
+        )
+    )
+    return {(external_key, payload_hash) for external_key, payload_hash in rows}
+
+
+def load_pairs_recorded_since(
+    connection: Connection, run_id: int, *, external_keys: set[str]
+) -> set[tuple[str, str]]:
+    """What later runs of the run's job recorded under these keys."""
+    earlier = aliased(IngestionRun)
+    rows = connection.execute(
+        select(SourceRecord.external_key, SourceRecord.payload_hash)
+        .join(IngestionRun, IngestionRun.id == SourceRecord.ingestion_run_id)
+        .join(
+            earlier,
+            (earlier.source_id == IngestionRun.source_id)
+            & (earlier.job_name == IngestionRun.job_name),
+        )
+        .where(
+            earlier.id == run_id,
+            tuple_(IngestionRun.started_at, IngestionRun.id)
+            > tuple_(earlier.started_at, earlier.id),
+            SourceRecord.entity_type == ENTITY_TYPE,
+            SourceRecord.external_key.in_(external_keys),
         )
     )
     return {(external_key, payload_hash) for external_key, payload_hash in rows}

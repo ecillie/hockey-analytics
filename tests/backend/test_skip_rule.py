@@ -11,6 +11,7 @@ from sqlalchemy import Connection, create_engine, text
 from app.ingestor.pipeline.landing import (
     RawLanding,
     RawPayload,
+    force_reload,
     is_unchanged,
     land_raw,
 )
@@ -242,6 +243,41 @@ def test_a_batch_with_a_new_pair_is_not_skipped(loads, pages):
     loads.load(A)
 
     assert loads.next_skips(pages, batch=True) is False
+
+
+@pytest.mark.parametrize("status", ("running", "failed", "cancelled"))
+def test_a_batch_changed_since_the_last_successful_run_is_not_skipped(loads, status):
+    loads.load(A)
+    loads.load({"players?page=2": b"changed"}, status=status)
+
+    assert loads.next_skips({"players?page=2": b"two"}, batch=True) is False
+    assert loads.next_skips({"players?page=1": b"one"}, batch=True) is True
+
+
+def test_a_newer_run_of_the_same_payload_keeps_the_batch_skipped(loads):
+    loads.load(A)
+    loads.load(A, status="failed")
+
+    assert loads.next_skips(A, batch=True) is True
+
+
+def test_an_older_or_unrelated_change_does_not_stop_a_batch(loads):
+    loads.load(B, status="failed")
+    loads.load(A)
+    loads.load(B, status="failed", job="another-job")
+
+    assert loads.next_skips(A, batch=True) is True
+
+
+@pytest.mark.parametrize("batch", (False, True), ids=("whole", "batch"))
+def test_a_forced_reload_skips_nothing_until_it_ends(loads, batch):
+    loads.load(A)
+    run_id = loads.start()
+    landings = loads.land(run_id, A)
+
+    with force_reload(True):
+        assert loads.decide(run_id, landings, batch=batch) is False
+    assert loads.decide(run_id, landings, batch=batch) is True
 
 
 @pytest.mark.parametrize("batch", (False, True), ids=("whole", "batch"))
