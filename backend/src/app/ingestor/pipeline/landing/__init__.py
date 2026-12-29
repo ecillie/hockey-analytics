@@ -5,10 +5,12 @@ from collections.abc import Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 
+from sqlalchemy import exists, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.orm import aliased
 
-from app.db.models.ingestion import SourceRecord
+from app.db.models.ingestion import IngestionRun, SourceRecord
 from app.ingestor.pipeline.landing.domain import (
     RAW_PREFIX as RAW_PREFIX,
     RawPayload as RawPayload,
@@ -49,6 +51,64 @@ def land_raw(
         write_payload(store, landing, payload.content)
     record_landings(connection, source_id, landings)
     return landings
+
+
+def is_unchanged(
+    connection: Connection,
+    *,
+    landings: Sequence[RawLanding],
+    force: bool = False,
+    batch: bool = False,
+) -> bool:
+    """Whether these landings repeat the job's last successful run.
+
+    The landed (external_key, payload_hash) pairs must equal that run's, or with
+    batch=True all be among them. This only reads. A dry run does not call
+    land_raw, so it has no landings to ask about.
+    """
+    run_id = current_run_id.get()
+    if force or len(landings) == 0 or run_id is None:
+        return False
+    previous = load_last_successful_set(connection, run_id)
+    landed = {(landing.external_key, landing.payload_hash) for landing in landings}
+    return landed <= previous if batch else landed == previous
+
+
+def load_last_successful_set(
+    connection: Connection, run_id: int
+) -> set[tuple[str, str]]:
+    """Every payload the newest successful run of this run's job landed.
+
+    Records are matched by run, not source: a run may land another source's pages.
+    """
+    current = aliased(IngestionRun)
+    previous = (
+        select(IngestionRun.id)
+        .join(
+            current,
+            (current.source_id == IngestionRun.source_id)
+            & (current.job_name == IngestionRun.job_name),
+        )
+        .where(
+            current.id == run_id,
+            IngestionRun.id != run_id,
+            IngestionRun.status == "succeeded",
+            exists().where(
+                SourceRecord.ingestion_run_id == IngestionRun.id,
+                SourceRecord.entity_type == ENTITY_TYPE,
+            ),
+        )
+        .order_by(IngestionRun.started_at.desc(), IngestionRun.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    rows = connection.execute(
+        select(SourceRecord.external_key, SourceRecord.payload_hash).where(
+            SourceRecord.ingestion_run_id == previous,
+            SourceRecord.entity_type == ENTITY_TYPE,
+        )
+    )
+    return {(external_key, payload_hash) for external_key, payload_hash in rows}
 
 
 def describe_payload(
