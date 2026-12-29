@@ -12,6 +12,10 @@ class CsvResponse:
     text: str
     status_code: int = 200
 
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
+
     def raise_for_status(self):
         if self.status_code >= 400:
             raise requests.HTTPError(f"HTTP {self.status_code}")
@@ -239,6 +243,9 @@ class FixtureStatsClient:
 
     def get_csv(self, url, *, timeout=60):
         return self.csv_text
+
+    def get_bytes(self, url, *, timeout=60, params=None):
+        return self.csv_text.encode()
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

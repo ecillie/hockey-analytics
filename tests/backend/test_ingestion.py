@@ -72,6 +72,13 @@ from app.ingestor.sources.tests.scenarios import (
 FIXTURES = Path(__file__).parent.joinpath("fixtures", "ingestion")
 
 
+@pytest.fixture(autouse=True)
+def raw_storage_root(monkeypatch, tmp_path) -> None:
+    """Give the sources that land raw payloads a local store."""
+    monkeypatch.delenv("TRADEVALUE_STORAGE_BACKEND", raising=False)
+    monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
+
+
 class TestDurableRunCounts:
     cases = (
         pytest.param(True, 7, id="true-is-not-a-count"),
