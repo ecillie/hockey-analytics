@@ -34,6 +34,9 @@ class MemorySourceClient:
         self.calls.append((url, 0))
         return self.csv_files[url]
 
+    def get_bytes(self, url: str, *, timeout=60, params=None) -> bytes:
+        return self.get_csv(url, timeout=timeout).encode()
+
     def __len__(self) -> int:
         return len(self.calls)
 
@@ -67,6 +70,10 @@ class ManagedResponse:
     text: str = "csv-content"
     payload: object = None
     failure: Exception | None = None
+
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
 
     def raise_for_status(self) -> None:
         if self.failure is not None:

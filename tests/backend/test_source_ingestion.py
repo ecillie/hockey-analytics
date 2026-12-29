@@ -89,6 +89,7 @@ from app.ingestor.pipeline.tests.fakes import (
 )
 from app.ingestor.sources.moneypuck.tests.fakes import (
     MemoryMoneyPuckRepository,
+    land_as_new,
 )
 from app.ingestor.sources.nhl.tests.fakes import (
     MemoryNhlStatsRepository,
@@ -104,7 +105,10 @@ class TestMoneyPuckBoundary:
         client = MemorySourceClient(csv_files=source_puck_csv)
         return ClientStage(
             service=MoneyPuckService(
-                client=client, repository=repository, options=source_puck_options
+                client=client,
+                repository=repository,
+                options=source_puck_options,
+                land=land_as_new,
             ),
             repository=repository,
             client=client,
@@ -156,6 +160,7 @@ class TestMoneyPuckBoundary:
                 client=MemorySourceClient(csv_files=source_puck_csv),
                 repository=repository,
                 options=options,
+                land=land_as_new,
             ),
             repository=repository,
         )
@@ -182,6 +187,7 @@ class TestMoneyPuckBoundary:
                 client=MemorySourceClient(csv_files=source_puck_csv),
                 repository=repository,
                 options=options,
+                land=land_as_new,
             ),
             repository=repository,
         )
@@ -307,7 +313,9 @@ class TestNhlOptionsBeforeResources:
         repository = MemoryNhlStatsRepository()
         return WorkerStage(
             service=NhlStatsService(
-                client_factory=factory, repository=repository, options=options
+                client_factory=factory,
+                repository=repository,
+                options=options,
             ),
             factory=factory,
             repository=repository,
@@ -426,7 +434,9 @@ class TestScheduleValidation:
         )
         return RepositoryStage(
             service=ScheduleService(
-                client=client, repository=repository, options=options
+                client=client,
+                repository=repository,
+                options=options,
             ),
             repository=repository,
         )
@@ -699,7 +709,10 @@ class TestInvalidQualityOptions:
         repository = MemoryMoneyPuckRepository()
         return ClientStage(
             service=MoneyPuckService(
-                client=client, repository=repository, options=options
+                client=client,
+                repository=repository,
+                options=options,
+                land=land_as_new,
             ),
             repository=repository,
             client=client,
@@ -820,7 +833,10 @@ class TestInvalidMinimumRows:
         repository = MemoryMoneyPuckRepository()
         return ClientStage(
             service=MoneyPuckService(
-                client=client, repository=repository, options=options
+                client=client,
+                repository=repository,
+                options=options,
+                land=land_as_new,
             ),
             repository=repository,
             client=client,

@@ -59,4 +59,11 @@ def migrated_database(monkeypatch, tmp_path, disposable_database_url):
                 .read_text()
             )
         monkeypatch.setenv("TRADEVALUE_DATA_DIR", str(tmp_path))
+        # Sources land raw payloads through their own environment-built
+        # database connection and store.
+        for name in ("DATABASE_URL", "DEV_DATABASE_URL"):
+            monkeypatch.setenv(name, disposable_database_url)
+        monkeypatch.setenv("ENV", "dev")
+        monkeypatch.delenv("TRADEVALUE_STORAGE_BACKEND", raising=False)
+        monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         yield engine
