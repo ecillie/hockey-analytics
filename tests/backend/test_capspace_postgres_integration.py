@@ -323,6 +323,7 @@ class TestCurrentContractsComeFromTheRosterNotStats:
             scenario, season=2008, horizon_years=3, workers=1
         )
         first_counts = count_contract_rows(database)
+        first_records = read_raw_rows(database)[2]
         second = capspace_client.ingest_current_contracts(
             scenario, season=2008, horizon_years=3, workers=1
         )
@@ -334,7 +335,14 @@ class TestCurrentContractsComeFromTheRosterNotStats:
         assert second.get("contracts_created", 0) == 0
         assert second.get("contract_seasons_created", 0) == 0
         assert second["contracts_matched"] == 1
-        assert count_contract_rows(database) == first_counts
+        assert count_contract_rows(database) == (
+            *first_counts[:2],
+            first_counts[2] + 1,
+        )
+        records = read_raw_rows(database)[2]
+        assert records[:1] == first_records
+        assert drop_record_identity(records[1:]) == drop_record_identity(first_records)
+        assert [row["ingestion_run_id"] for row in records] == read_run_ids(database)
         assert (
             capspace_client.load_current_contract_summary(season=2008)["contracts"] == 1
         )
@@ -544,6 +552,8 @@ def status_record(source, external_key, payload_hash, payload, *, run_id=None):
         "external_key": external_key,
         "payload_hash": payload_hash,
         "payload": payload,
+        "raw_uri": None,
+        "status": None,
         "fetched_at": "run",
     }
 
@@ -582,6 +592,18 @@ def read_raw_rows(engine):
             [dict(row) for row in connection.execute(text(statement)).mappings()]
             for statement in statements
         )
+
+
+def drop_record_identity(records):
+    """Source records without the columns that differ from one run to the next."""
+    return [
+        {
+            column: value
+            for column, value in row.items()
+            if column not in ("id", "ingestion_run_id", "fetched_at")
+        }
+        for row in records
+    ]
 
 
 def label_timestamps(row, started, finished):
@@ -1425,19 +1447,24 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
             ),
         }
 
-    def test_a_second_run_keeps_the_first_run_on_existing_records(
+    def test_a_second_run_adds_its_own_records_and_keeps_the_first_runs(
         self, session, database
     ):
-        for _ in range(2):
+        def ingest():
             capspace_client.ingest_historical_contracts(
                 session, first_season=2008, last_season=2009, limit=3, workers=1
             )
+            return read_raw_rows(database)[2]
+
+        first_records = ingest()
+        records = ingest()
 
         first_run, second_run = read_run_ids(database)
-        stored = read_stored_rows(database, read_clock(database))
         assert first_run != second_run
-        assert [row["ingestion_run_id"] for row in stored.records.values()] == [
-            first_run
+        assert records[:3] == first_records
+        assert drop_record_identity(records[3:]) == drop_record_identity(first_records)
+        assert [row["ingestion_run_id"] for row in records] == [first_run] * 3 + [
+            second_run
         ] * 3
 
 
