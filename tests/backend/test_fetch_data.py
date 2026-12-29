@@ -78,6 +78,32 @@ class TestFetchData:
             fetch_data(source, tmp_path)
         assert source.downloaded == []
 
+    def test_raw_files_are_not_downloaded(self, tmp_path, season_blobs):
+        source = FakeBlobSource(
+            blobs=season_blobs
+            | {
+                "raw/nhl/2026-12-28/abc": b"payload",
+                "rawlings/kept.csv": b"season\n",
+                "nested/raw/kept.csv": b"season\n",
+            }
+        )
+
+        summary = fetch_data(source, tmp_path)
+
+        assert source.downloaded == [
+            *season_blobs,
+            "rawlings/kept.csv",
+            "nested/raw/kept.csv",
+        ]
+        assert summary.files == 4
+        assert tmp_path.joinpath("raw").exists() is False
+
+    def test_container_holding_only_raw_files_fails(self, tmp_path):
+        source = FakeBlobSource(blobs={"raw/nhl/2026-12-28/abc": b"payload"})
+        with pytest.raises(EmptyBlobContainerError):
+            fetch_data(source, tmp_path)
+        assert source.downloaded == []
+
     def test_empty_container_fails(self, tmp_path):
         with pytest.raises(EmptyBlobContainerError):
             fetch_data(FakeBlobSource(blobs={}), tmp_path)
