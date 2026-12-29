@@ -735,6 +735,7 @@ def save_source_records_bulk(
                 SourceRecord.entity_type,
                 SourceRecord.external_key,
                 SourceRecord.payload_hash,
+                SourceRecord.ingestion_run_id,
             ]
         ),
         values,

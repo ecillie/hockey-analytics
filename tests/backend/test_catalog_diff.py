@@ -8,6 +8,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -22,6 +24,13 @@ ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
 SCRIPT = "backend/src/app/db/tooling/catalog_diff.py"
 # The legacy schema predates every later revision, so it is compared with the baseline.
 BASELINE_REVISION = "20261220_0001"
+REVERSIBLE_REVISIONS = tuple(
+    pytest.param(script.revision, script.down_revision, id=script.revision)
+    for script in ScriptDirectory.from_config(
+        Config(str(ROOT.joinpath("backend", "alembic.ini")))
+    ).walk_revisions()
+    if script.down_revision is not None
+)
 
 
 def build_catalog(**overrides: tuple[tuple[str, ...], ...]) -> Catalog:
@@ -346,6 +355,23 @@ class TestCatalogDiffAgainstDatabases:
             run_command(target_url, *ALEMBIC, "upgrade", "head")
             result = run_diff(target_url, scratch_url, expect_success=True)
         assert result.stdout == "no differences\n"
+
+    @pytest.mark.parametrize(("revision", "previous"), REVERSIBLE_REVISIONS)
+    def test_one_step_downgrade_matches_the_previous_revision(
+        self, disposable_database_url, revision, previous
+    ):
+        with (
+            open_database(disposable_database_url) as previous_url,
+            open_database(disposable_database_url) as downgraded_url,
+        ):
+            run_command(previous_url, *ALEMBIC, "upgrade", previous)
+            run_command(downgraded_url, *ALEMBIC, "upgrade", revision)
+            run_command(downgraded_url, *ALEMBIC, "downgrade", "-1")
+            differences = diff_catalogs(
+                catalog_diff.read_catalog(previous_url),
+                catalog_diff.read_catalog(downgraded_url),
+            )
+        assert differences == []
 
     mutations = (
         pytest.param(

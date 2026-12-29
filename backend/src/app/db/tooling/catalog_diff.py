@@ -170,8 +170,7 @@ class Catalog:
 class ScratchMigrationError(RuntimeError):
     def __init__(self, *, returncode: int, stderr: str) -> None:
         super().__init__(
-            f"baseline migration of the scratch database exited {returncode}: "
-            f"{stderr[-2000:]}"
+            f"migration of the scratch database exited {returncode}: {stderr[-2000:]}"
         )
         self.returncode = returncode
 
@@ -291,7 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--scratch-url",
         required=True,
         help=(
-            "database rebuilt from the baseline revision; its public schema is "
+            "database rebuilt at the latest revision; its public schema is "
             f"dropped, so its name must start with {SCRATCH_PREFIX}"
         ),
     )

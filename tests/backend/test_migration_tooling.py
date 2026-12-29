@@ -36,15 +36,17 @@ from app.util.tests.migrations import (
 ROOT = Path(__file__).parents[2]
 ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
 BASELINE_REVISION = "20261220_0001"
+HEAD_REVISION = "20261228_0001"
 SOURCE_CODES = ("ahl", "capspace", "capwages", "moneypuck", "nhl")
 
 
 class TestBaselineRevision:
-    def test_baseline_is_the_only_revision(self):
+    def test_history_runs_from_the_baseline_to_head(self):
         script = ScriptDirectory.from_config(Config(str(ALEMBIC_CONFIG)))
         revisions = list(script.walk_revisions())
-        assert [revision.revision for revision in revisions] == [BASELINE_REVISION]
-        assert revisions[0].down_revision is None
+        assert [
+            (revision.revision, revision.down_revision) for revision in revisions
+        ] == [(HEAD_REVISION, BASELINE_REVISION), (BASELINE_REVISION, None)]
 
 
 class TestMigrationHistory:
@@ -432,12 +434,12 @@ class TestCompleteMigrationLifecycle:
             "--sql",
         ).stdout
         assert "CREATE TABLE players" in offline_sql
-        assert BASELINE_REVISION in offline_sql
+        assert HEAD_REVISION in offline_sql
 
         run_command(database_url, *self.alembic, "upgrade", "head")
         run_command(database_url, *self.alembic, "upgrade", "head")
         current = run_command(database_url, *self.alembic, "current", "--check-heads")
-        assert f"{BASELINE_REVISION} (head)" in current.stdout
+        assert f"{HEAD_REVISION} (head)" in current.stdout
         run_command(database_url, "backend/src/app/db/tooling/migration_smoke.py")
 
         run_command(database_url, *self.alembic, "downgrade", "base")
@@ -449,7 +451,7 @@ class TestCompleteMigrationLifecycle:
                 connection.execute(
                     text("SELECT version_num FROM alembic_version")
                 ).scalar_one()
-                == BASELINE_REVISION
+                == HEAD_REVISION
             )
             assert (
                 connection.execute(text("SELECT COUNT(*) FROM seasons")).scalar_one()
