@@ -2095,14 +2095,21 @@ RUN_CONTRACT = {
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
+class PageResponse(SavedResponse):
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
 class SiteSession:
     pages: Mapping[str, str]
     requests: list[str] = field(default_factory=list)
 
-    def get(self, url: str, *, timeout: float) -> SavedResponse:
+    def get(self, url: str, *, timeout: float) -> PageResponse:
         self.requests.append(url)
         body = self.pages.get(url.rsplit("/", 1)[-1])
-        return SavedResponse(
+        return PageResponse(
             status_code=404 if body is None else 200,
             headers={},
             text="" if body is None else body,
@@ -2136,7 +2143,10 @@ class TestRunWritesTheSiteAndTheFailedPlayer:
             }
         )
 
-    def test_parsed_pages_reach_every_column(self, session, database):
+    def test_parsed_pages_reach_every_column(
+        self, session, database, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         started = read_clock(database)
 
         summary = ingestion.ingest_capwages(
@@ -2208,7 +2218,10 @@ class TestRunWritesTheSiteAndTheFailedPlayer:
             },
             NEW_ROW,
         )
-        assert stored.records == []
+        assert sorted(row["external_key"] for row in stored.records) == [
+            "https://capwages.com/players/active",
+            "https://capwages.com/players/ann-alpha",
+        ]
 
 
 # The stored-snapshot summary.

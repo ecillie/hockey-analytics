@@ -73,6 +73,9 @@ class ActiveProfileResponse(Protocol):
     @property
     def text(self) -> str: ...
 
+    @property
+    def content(self) -> bytes: ...
+
     def raise_for_status(self) -> None: ...
 
 
