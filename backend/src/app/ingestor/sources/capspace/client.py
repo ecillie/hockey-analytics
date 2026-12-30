@@ -27,6 +27,7 @@ from app.ingestor.pipeline.contracts.services import (
     ProfileFetcher,
 )
 from app.ingestor.pipeline.errors import MissingSourceSnapshotError
+from app.ingestor.pipeline.landing import force_reload, force_reload_enabled
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.pipeline.util import (
@@ -105,9 +106,11 @@ def track_historical_contracts(
     *,
     context: IngestionContext | None = None,
 ) -> dict[str, int]:
-    return run_historical_contracts(
-        session, options=options, dry_run=False, context=context
-    )
+    # An outer forced run stays forced when these options do not ask for it.
+    with force_reload(options.force or force_reload_enabled.get()):
+        return run_historical_contracts(
+            session, options=options, dry_run=False, context=context
+        )
 
 
 def ingest_historical_contracts(

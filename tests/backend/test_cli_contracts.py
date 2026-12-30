@@ -440,8 +440,10 @@ class TestHistoricalModes:
             pytest.param((("--coverage",), "coverage"), id="coverage"),
         )
     )
-    def mode(self, request, monkeypatch):
+    def mode(self, request, monkeypatch, tmp_path):
         argv, expected = request.param
+        if expected == "apply":
+            monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         with StringIO() as events:
             monkeypatch.setattr(
                 capspace, "init_db", RecordingAction(events=events, name="init")

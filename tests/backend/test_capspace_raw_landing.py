@@ -25,6 +25,7 @@ from app.ingestor.pipeline.contracts.domain import (
 from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
+    ProfileSession,
 )
 from app.ingestor.pipeline.contracts.services import (
     HistoricalContractService,
@@ -32,9 +33,21 @@ from app.ingestor.pipeline.contracts.services import (
 )
 from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.ingestor.pipeline.contracts.tests.postgres import seed_player
-from app.ingestor.pipeline.landing import RawPayload, force_reload_enabled
+from app.ingestor.pipeline.landing import (
+    RawLandingError,
+    RawPayload,
+    force_reload,
+    force_reload_enabled,
+)
+from app.ingestor.pipeline.tracking import ingestion_tracking
+from app.ingestor.pipeline.tracking.errors import IngestionBatchError
+from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
+from app.ingestor.pipeline.tracking.tests.fakes import TrackingScenario
 from app.ingestor.sources.capspace import capspace as capspace_command
 from app.ingestor.sources.capspace import client as capspace_client
+from app.util.cli import ExitCode
+from app.util.tests.fakes import StageOutcome
+from tests.backend.test_run_all_isolation import select_events
 
 
 FIXTURE = Path(__file__).parent.joinpath(
@@ -83,6 +96,8 @@ class Site:
 @dataclass(slots=True, kw_only=True)
 class Lander:
     unchanged: bool = False
+    failure: Exception | None = None
+    failing_call: int = 1
     events: list[str] = field(default_factory=list)
     calls: list[tuple[str, tuple[RawPayload, ...], bool, bool]] = field(
         default_factory=list
@@ -95,6 +110,8 @@ class Lander:
         self.calls.append(
             (source_code, tuple(payloads), batch, current_thread() is main_thread())
         )
+        if self.failure is not None and len(self.calls) == self.failing_call:
+            raise self.failure
         return self.unchanged
 
 
@@ -296,6 +313,32 @@ class TestPagesAreLandedBeforeSaving:
         ]
 
 
+class TestAStorageFailureStopsTheRun:
+    def test_nothing_of_the_batch_is_saved(self):
+        failure = RawLandingError(source="capspace")
+        lander = Lander(failure=failure)
+
+        with pytest.raises(IngestionBatchError) as raised:
+            run_service(site_for(candidate(1)), lander, candidate(1))
+
+        assert raised.value.stage == "landing"
+        assert raised.value.failure is failure
+        assert steps(lander) == ["read 1", "land"]
+
+    def test_an_earlier_batch_stays_committed_and_no_later_one_starts(self):
+        players = (candidate(1), candidate(2), candidate(3))
+        failure = RawLandingError(source="capspace")
+        lander = Lander(failure=failure, failing_call=2)
+
+        with pytest.raises(IngestionBatchError) as raised:
+            run_service(site_for(*players), lander, *players, batch_size=1)
+
+        assert raised.value.stage == "landing"
+        assert raised.value.failure is failure
+        assert raised.value.committed_summary["batches_processed"] == 1
+        assert steps(lander) == ["read 1", "land", "persist", "read 1", "land"]
+
+
 class TestAnUnansweredRequestPreventsASkip:
     def run_unchanged(
         self, site: Site, *players: Candidate, fallback: bool = False
@@ -432,21 +475,46 @@ class TestLandedIdentity:
         assert first.content == second.content
 
 
+OUTER_AND_OWN_FORCE = pytest.mark.parametrize(
+    ("outer", "forced"),
+    [
+        pytest.param(False, False, id="neither"),
+        pytest.param(False, True, id="own"),
+        pytest.param(True, False, id="outer"),
+        pytest.param(True, True, id="both"),
+    ],
+)
+
+
 class TestForceFlag:
-    @pytest.mark.parametrize("forced", (False, True))
-    def test_force_also_reloads_unchanged_pages(self, forced, monkeypatch):
+    @pytest.fixture
+    def seen(self, monkeypatch) -> list[bool]:
+        """Whether each tracked run reloads; none of them has a database."""
         seen: list[bool] = []
 
-        def track(*args: object, **kwargs: object) -> dict[str, int]:
+        def run(*args: object, **kwargs: object) -> dict[str, int]:
             seen.append(force_reload_enabled.get())
             return {}
 
-        def skip_database() -> None:
-            return None
+        monkeypatch.setattr(
+            ingestion_tracking, "open_ingestion_run", TrackingScenario().open_run
+        )
+        monkeypatch.setattr(capspace_command, "init_db", StageOutcome(result=None))
+        monkeypatch.setattr(capspace_client, "run_historical_contracts", run)
+        return seen
 
-        monkeypatch.setattr(capspace_command, "init_db", skip_database)
-        monkeypatch.setattr(capspace_command, "track_historical_contracts", track)
+    @OUTER_AND_OWN_FORCE
+    def test_a_python_run_reloads_when_it_or_an_outer_run_is_forced(
+        self, outer, forced, seen
+    ):
+        with force_reload(outer):
+            capspace_client.ingest_historical_contracts(force=forced)
+            assert force_reload_enabled.get() is outer
 
+        assert seen == [outer or forced]
+
+    @pytest.mark.parametrize("forced", (False, True))
+    def test_the_command_reloads_only_when_asked(self, forced, seen, raw_storage):
         capspace_command.execute_historical_command(
             capspace_command.HistoricalCommandOptions(
                 ingestion=HistoricalContractOptions(force=forced),
@@ -456,6 +524,53 @@ class TestForceFlag:
 
         assert seen == [forced]
         assert force_reload_enabled.get() is False
+
+
+@pytest.mark.usefixtures("isolate_command_logging")
+class TestCommandWithoutStorageSettings:
+    @pytest.fixture
+    def events(self, monkeypatch) -> list[str]:
+        """What the command did, with no storage settings to read."""
+        events: list[str] = []
+        monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+        for name in ("TRADEVALUE_STORAGE_BACKEND", "TRADEVALUE_STORAGE_ROOT"):
+            monkeypatch.delenv(name, raising=False)
+        for attribute, name in (
+            ("init_db", "init"),
+            ("track_historical_contracts", "apply"),
+            ("run_historical_contracts", "preview"),
+            ("coverage_report", "coverage"),
+        ):
+            monkeypatch.setattr(
+                capspace_command,
+                attribute,
+                StageOutcome(result={}, name=name, events=events),
+            )
+        return events
+
+    def test_apply_fails_before_any_work_and_names_the_variable(
+        self, events, capsys, caplog
+    ):
+        assert capspace_command.main(["--apply"]) == ExitCode.INCOMPLETE
+
+        assert events == []
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "TRADEVALUE_STORAGE_ROOT is required" in captured.err
+        (finished,) = select_events(caplog, "command.finished")
+        assert finished.outcome == "failed"
+
+    @pytest.mark.parametrize(
+        ("arguments", "mode"),
+        [
+            pytest.param([], "preview", id="default"),
+            pytest.param(["--dry-run"], "preview", id="preview"),
+            pytest.param(["--coverage"], "coverage", id="coverage"),
+        ],
+    )
+    def test_a_mode_that_saves_nothing_still_runs(self, arguments, mode, events):
+        assert capspace_command.main(arguments) == ExitCode.SUCCESS
+        assert events == ["init", mode]
 
 
 SELECT_LANDED = text(
@@ -562,14 +677,29 @@ def datsyuk_site(*, token: str = "first.fetch", body: str | None = None) -> Site
     return Site(pages={profile_url("8467514"): page})
 
 
-def ingest(site: Site, *, force: bool = True, batch_size: int = 100) -> dict[str, int]:
-    return capspace_client.ingest_historical_contracts(
+@tracked_ingestion("capspace", "populate_historical_contracts")
+def ingest(site: ProfileSession, *, batch_size: int = 100) -> dict[str, int]:
+    """A tracked run that selects covered players too, but forces no reload.
+
+    A run that force selects those players for also reloads their pages, so it
+    could not show a skip.
+    """
+    return capspace_client.run_historical_contracts(
         site,
-        first_season=2008,
-        last_season=2009,
-        workers=1,
-        batch_size=batch_size,
-        force=force,
+        options=HistoricalContractOptions(
+            first_season=2008,
+            last_season=2009,
+            workers=1,
+            batch_size=batch_size,
+            force=True,
+        ),
+        dry_run=False,
+    )
+
+
+def ingest_historical(site: Site, *, force: bool = False) -> dict[str, int]:
+    return capspace_client.ingest_historical_contracts(
+        site, first_season=2008, last_season=2009, workers=1, force=force
     )
 
 
@@ -773,6 +903,74 @@ class TestABatchWithAnUnansweredRequest:
 
 
 @pytest.mark.integration
+class TestForcedRunsReloadUnchangedPages:
+    def test_force_saves_a_covered_players_page_again(self, landing):
+        ingest_historical(datsyuk_site())
+        assert was_skipped(ingest(datsyuk_site()))
+
+        summary = ingest_historical(datsyuk_site(), force=True)
+
+        assert summary["contracts_matched"] == 1
+        assert summary["records_skipped"] == 0
+
+    @OUTER_AND_OWN_FORCE
+    def test_an_outer_forced_run_is_never_switched_off(self, landing, outer, forced):
+        # No contract is found, so the player still has a gap to select him for.
+        site = datsyuk_site(body="not a profile")
+        ingest_historical(site)
+        assert landing.count_profile_records() == 1
+
+        with force_reload(outer):
+            ingest_historical(site, force=forced)
+
+        assert landing.count_profile_records() == (2 if outer or forced else 1)
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class SiteThatLosesStorage:
+    """Serves a site, and breaks the storage root when one address is fetched."""
+
+    site: Site
+    url: str
+    store_root: Path
+
+    def get(self, url: str, *, timeout: float) -> SavedResponse:
+        if url == self.url:
+            self.store_root.rename(self.store_root.with_name("lost"))
+            self.store_root.write_text("not a directory", encoding="utf-8")
+        return self.site.get(url, timeout=timeout)
+
+
+@pytest.mark.integration
+class TestStorageLostBetweenBatches:
+    def test_only_the_batch_before_the_loss_is_stored(self, landing):
+        landing.add_second_player()
+        second_url = profile_url("8100002")
+        site = SiteThatLosesStorage(
+            site=Site(
+                pages={**datsyuk_site().pages, second_url: profile_page("8100002")}
+            ),
+            url=second_url,
+            store_root=landing.store_root,
+        )
+
+        with pytest.raises(IngestionBatchError) as raised:
+            ingest(site, batch_size=1)
+
+        assert raised.value.stage == "landing"
+        assert isinstance(raised.value.failure, RawLandingError)
+        assert landing.read(text("SELECT player_id FROM contracts")) == [(8001,)]
+        assert set(
+            landing.read(
+                text("SELECT split_part(external_key, ' ', 1) FROM source_records")
+            )
+        ) == {("8467514",), (profile_url("8467514"),)}
+        assert landing.read(
+            text("SELECT status, metadata->>'failure_stage' FROM ingestion_runs")
+        ) == [("failed", "landing")]
+
+
+@pytest.mark.integration
 class TestRepeatedRuns:
     def test_identical_pages_change_nothing_and_count_as_skipped(self, landing):
         ingest(datsyuk_site())
@@ -813,10 +1011,10 @@ class TestRepeatedRuns:
         assert stored == profile_page("8467514", token="").encode()
 
     def test_a_change_of_missing_seasons_processes_the_same_page(self, landing):
-        ingest(datsyuk_site(), force=False)
+        ingest_historical(datsyuk_site())
         landing.write("DELETE FROM contract_seasons WHERE season_start_year = 2009")
 
-        summary = ingest(datsyuk_site(), force=False)
+        summary = ingest_historical(datsyuk_site())
 
         assert summary["records_skipped"] == 0
         assert summary["contract_seasons_created"] == 1

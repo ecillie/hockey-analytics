@@ -19,7 +19,6 @@ from app.ingestor.pipeline.contracts.policy import find_option_violation
 from app.ingestor.pipeline.contracts.repository import (
     load_coverage_report as coverage_report,
 )
-from app.ingestor.pipeline.landing import force_reload
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import build_ingestion_context
 from app.ingestor.sources.capspace.client import (
@@ -27,7 +26,8 @@ from app.ingestor.sources.capspace.client import (
     track_historical_contracts,
 )
 from app.util.cli import ExitCode, run_command
-from app.util.environment import load_logging_settings
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings, load_storage_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_command_exceptions,
@@ -129,6 +129,10 @@ def run(argv: Sequence[str] | None) -> int:
                 context, source="capspace", stage="populate_historical_contracts"
             ),
         )
+    except ConfigurationError:
+        # run_command reports it on stderr, under the exit code for bad settings.
+        finish_command(context, CommandOutcome.FAILED)
+        raise
     except Exception:
         logger.exception(
             "Historical contract command failed",
@@ -150,6 +154,10 @@ def execute_historical_command(
     *,
     context: IngestionContext | None = None,
 ) -> Mapping[str, object]:
+    if options.mode is HistoricalCommandMode.APPLY:
+        # A batch lands its pages after fetching them, so a missing location
+        # stops the run here instead.
+        load_storage_settings()
     init_db()
     if options.mode is HistoricalCommandMode.COVERAGE:
         return coverage_report(
@@ -157,8 +165,7 @@ def execute_historical_command(
             last_season=options.ingestion.last_season,
         )
     if options.mode is HistoricalCommandMode.APPLY:
-        with force_reload(options.ingestion.force):
-            return track_historical_contracts(None, options.ingestion, context=context)
+        return track_historical_contracts(None, options.ingestion, context=context)
     return run_historical_contracts(
         None, options=options.ingestion, dry_run=True, context=context
     )
