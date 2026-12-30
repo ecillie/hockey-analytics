@@ -30,6 +30,7 @@ from app.ingestor.pipeline.contracts.policy import (
 from app.ingestor.pipeline.contracts.util import (
     build_batch_payloads,
     calculate_profile_metrics,
+    collect_profile_statuses,
     collect_result_raw_uris,
     count_skipped_profiles,
     count_unprocessed_records,
@@ -155,6 +156,7 @@ class HistoricalContractService:
         # change made after this read still changes the keys of the next run.
         with self.repository_factory() as repository:
             inputs = repository.load_batch_inputs(batch, options)
+            recorded = repository.load_latest_statuses(batch)
         # CapWages fallback pages land with the run that fetched them.
         landing = self.land(
             ProfileSource.CAPSPACE,
@@ -162,10 +164,15 @@ class HistoricalContractService:
             batch=True,
         )
         # A request without a response lands nothing, so the pages alone cannot
-        # show that this player has a failure to record.
+        # show that this player has a failure to record. Nor can they show that a
+        # failed run recorded one since these pages were last saved.
         return BatchLanding(
             unchanged=landing.unchanged
-            and all(result.was_answered for result in results),
+            and all(result.was_answered for result in results)
+            and all(
+                recorded.get(key) == status
+                for key, status in collect_profile_statuses(batch, results).items()
+            ),
             raw_uris=collect_result_raw_uris(
                 results, options, inputs, landing.landings
             ),

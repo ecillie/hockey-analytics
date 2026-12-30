@@ -12,6 +12,7 @@ from app.ingestor.pipeline.contracts.domain import (
     ProfileResult,
     ProfileSource,
     ProfileStatus,
+    ProfileStatuses,
 )
 from app.ingestor.pipeline.contracts.schemas.serialization import (
     serialize_contract,
@@ -237,6 +238,18 @@ def group_source_records(
             (result.candidate, serialize_profile_result(result))
         )
     return grouped
+
+
+def collect_profile_statuses(
+    candidates: Iterable[Candidate],
+    results: Iterable[ProfileResult],
+) -> ProfileStatuses:
+    """The status of every record that saving these results would write."""
+    return {
+        (source_code, candidate.record_key): str(payload["status"])
+        for source_code, records in group_source_records(candidates, results).items()
+        for candidate, payload in records
+    }
 
 
 def calculate_profile_metrics(results: Iterable[ProfileResult]) -> Counter[str]:

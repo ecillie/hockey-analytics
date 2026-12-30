@@ -11,6 +11,7 @@ from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     ContractBatchInputs,
     ProfileResult,
+    ProfileStatuses,
 )
 from app.ingestor.pipeline.contracts.domain import StoredContract
 from app.ingestor.pipeline.contracts.errors import ReconciliationFailure
@@ -112,6 +113,11 @@ class EmptyContractRepository:
         self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
     ) -> ContractBatchInputs:
         return ContractBatchInputs(season_caps={}, team_lookup={}, stint_teams={})
+
+    def load_latest_statuses(
+        self, candidates: tuple[Candidate, ...]
+    ) -> ProfileStatuses:
+        return {}
 
     def persist_batch(
         self,

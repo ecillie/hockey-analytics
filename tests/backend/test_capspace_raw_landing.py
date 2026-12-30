@@ -22,6 +22,7 @@ from app.ingestor.pipeline.contracts.domain import (
     HistoricalContractOptions,
     ProfileHttpOptions,
     ProfileResult,
+    ProfileStatuses,
 )
 from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.contracts.repository.http import (
@@ -125,6 +126,7 @@ class Repository:
     candidates: tuple[Candidate, ...]
     events: list[str]
     inputs: ContractBatchInputs = NO_INPUTS
+    statuses: ProfileStatuses = MappingProxyType({})
 
     def select_candidates(
         self, options: HistoricalContractOptions
@@ -136,6 +138,12 @@ class Repository:
     ) -> ContractBatchInputs:
         self.events.append(f"read {len(candidates)}")
         return self.inputs
+
+    def load_latest_statuses(
+        self, candidates: tuple[Candidate, ...]
+    ) -> ProfileStatuses:
+        self.events.append("statuses")
+        return self.statuses
 
     def persist_batch(
         self,
@@ -169,10 +177,14 @@ def run_service(
     batch_size: int = 100,
     http: ProfileHttpOptions | None = None,
     inputs: ContractBatchInputs = NO_INPUTS,
+    statuses: ProfileStatuses = MappingProxyType({}),
 ) -> dict[str, int]:
     service = HistoricalContractService(
         repository_factory=Repository(
-            candidates=candidates, events=lander.events, inputs=inputs
+            candidates=candidates,
+            events=lander.events,
+            inputs=inputs,
+            statuses=statuses,
         ).open,
         fetcher=ProfileFetcher(
             session_factory=BorrowedProfileSessionFactory(session=site),
@@ -199,8 +211,17 @@ def landed(lander: Lander) -> list[RawPayload]:
 
 
 def steps(lander: Lander) -> list[str]:
-    """What the run did, without the transactions it did it in."""
-    return [event for event in lander.events if event not in ("open", "close")]
+    """What the run did, without its transactions and the status read of a batch."""
+    hidden = ("open", "statuses", "close")
+    return [event for event in lander.events if event not in hidden]
+
+
+def recorded(*statuses: str) -> dict[tuple[str, str], str]:
+    """The latest stored CapSpace status of candidate 1, 2 and so on."""
+    return {
+        ("capspace", str(8_100_000 + player_id)): status
+        for player_id, status in enumerate(statuses, start=1)
+    }
 
 
 class TestPagesAreLandedBeforeSaving:
@@ -231,15 +252,16 @@ class TestPagesAreLandedBeforeSaving:
 
         assert steps(lander) == ["persist"]
 
-    def test_the_stored_inputs_are_read_in_a_transaction_closed_before_landing(self):
+    def test_stored_values_are_read_in_one_transaction_closed_before_landing(self):
         lander = Lander(unchanged=True)
 
         run_service(site_for(candidate(1)), lander, candidate(1))
 
         landing_call = lander.events.index("land")
-        assert lander.events[landing_call - 3 : landing_call] == [
+        assert lander.events[landing_call - 4 : landing_call] == [
             "open",
             "read 1",
+            "statuses",
             "close",
         ]
 
@@ -247,7 +269,12 @@ class TestPagesAreLandedBeforeSaving:
         players = (candidate(1), candidate(2))
         lander = Lander(unchanged=True)
 
-        summary = run_service(site_for(*players), lander, *players)
+        summary = run_service(
+            site_for(*players),
+            lander,
+            *players,
+            statuses=recorded("succeeded", "succeeded"),
+        )
 
         assert steps(lander) == ["read 2", "land"]
         assert summary["records_skipped"] == 2
@@ -256,9 +283,33 @@ class TestPagesAreLandedBeforeSaving:
     def test_an_unchanged_batch_counts_each_missing_page_once(self):
         players = (candidate(1), candidate(2))
 
-        summary = run_service(site_for(players[0]), Lander(unchanged=True), *players)
+        summary = run_service(
+            site_for(players[0]),
+            Lander(unchanged=True),
+            *players,
+            statuses=recorded("succeeded", "not_found"),
+        )
 
         assert summary["records_skipped"] == 2
+
+    @pytest.mark.parametrize(
+        "statuses",
+        [
+            pytest.param(recorded("succeeded", "failed"), id="another-status"),
+            pytest.param(recorded("succeeded"), id="no-record"),
+            pytest.param(
+                {**recorded("succeeded"), ("capwages", "8100002"): "succeeded"},
+                id="another-source",
+            ),
+        ],
+    )
+    def test_one_out_of_date_status_saves_the_unchanged_batch(self, statuses):
+        players = (candidate(1), candidate(2))
+        lander = Lander(unchanged=True)
+
+        run_service(site_for(*players), lander, *players, statuses=statuses)
+
+        assert steps(lander) == ["read 2", "land", "persist"]
 
     @pytest.mark.parametrize("status", (404, 403))
     def test_a_page_that_is_only_a_status_is_landed(self, status):
@@ -343,8 +394,14 @@ class TestAStorageFailureStopsTheRun:
 
 
 class TestAnUnansweredRequestPreventsASkip:
+    """Every stored status below equals the run's, so it does not prevent one."""
+
     def run_unchanged(
-        self, site: Site, *players: Candidate, fallback: bool = False
+        self,
+        site: Site,
+        *players: Candidate,
+        statuses: ProfileStatuses,
+        fallback: bool = False,
     ) -> Lander:
         lander = Lander(unchanged=True)
         run_service(
@@ -352,6 +409,7 @@ class TestAnUnansweredRequestPreventsASkip:
             lander,
             *players,
             http=ProfileHttpOptions(max_attempts=1, capwages_fallback=fallback),
+            statuses=statuses,
         )
         return lander
 
@@ -360,7 +418,9 @@ class TestAnUnansweredRequestPreventsASkip:
         site = site_for(*players)
         site.statuses[profile_url("8100002")] = [0]
 
-        lander = self.run_unchanged(site, *players)
+        lander = self.run_unchanged(
+            site, *players, statuses=recorded("succeeded", "failed")
+        )
 
         assert steps(lander) == ["read 2", "land", "persist"]
         assert len(landed(lander)) == 1
@@ -368,23 +428,32 @@ class TestAnUnansweredRequestPreventsASkip:
     def test_answered_fallback_addresses_do_not_hide_it(self):
         site = Site(pages={}, statuses={profile_url("8100001"): [0]})
 
-        lander = self.run_unchanged(site, candidate(1), fallback=True)
+        lander = self.run_unchanged(
+            site, candidate(1), statuses=recorded("failed"), fallback=True
+        )
 
         assert len(landed(lander)) == 1
         assert steps(lander)[-1] == "persist"
 
-    @pytest.mark.parametrize("status", (404, 403))
-    def test_an_answer_that_is_only_a_status_is_still_skipped(self, status):
-        site = Site(pages={}, statuses={profile_url("8100001"): [status]})
+    @pytest.mark.parametrize(
+        ("answer", "status"), ((404, "not_found"), (403, "failed"))
+    )
+    def test_an_answer_that_is_only_a_status_is_still_skipped(self, answer, status):
+        site = Site(pages={}, statuses={profile_url("8100001"): [answer]})
 
-        lander = self.run_unchanged(site, candidate(1))
+        lander = self.run_unchanged(site, candidate(1), statuses=recorded(status))
 
         assert steps(lander)[-1] == "land"
 
     def test_a_player_without_an_nhl_id_does_not_prevent_it(self):
         nameless = replace(candidate(2), nhl_id=None)
 
-        lander = self.run_unchanged(site_for(candidate(1)), candidate(1), nameless)
+        lander = self.run_unchanged(
+            site_for(candidate(1)),
+            candidate(1),
+            nameless,
+            statuses={**recorded("succeeded"), ("capspace", "2"): "no_nhl_id"},
+        )
 
         assert steps(lander)[-1] == "land"
 

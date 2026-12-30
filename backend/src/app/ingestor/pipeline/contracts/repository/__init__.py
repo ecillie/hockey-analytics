@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
@@ -27,6 +27,7 @@ from app.ingestor.pipeline.contracts.domain import (
     ProfileResult,
     ProfileSource,
     ProfileStatus,
+    ProfileStatuses,
     StoredContract,
 )
 from app.ingestor.pipeline.contracts.errors import (
@@ -62,6 +63,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    true,
     union,
     update,
 )
@@ -726,9 +728,7 @@ def build_source_record_values(
     return {
         "source_id": source_id,
         "entity_type": f"{source_code}_player_profile",
-        "external_key": candidate.nhl_id
-        if candidate.nhl_id is not None
-        else str(candidate.player_id),
+        "external_key": candidate.record_key,
         "payload_hash": hashlib.sha256(encoded.encode()).hexdigest(),
         "status": str(payload["status"]),
         "raw_uri": raw_uri,
@@ -856,8 +856,17 @@ def count_missing_by_player(
     ]
 
 
-def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
-    """Each player once per source, under the outcome of its latest record."""
+def select_latest_statuses(external_keys: Collection[str] | None = None) -> Select:
+    """The status of each player's latest profile record, one row per source.
+
+    ``external_keys`` limits which records are read. The row of a player is
+    right only when every key the player was ever recorded under is among them.
+    """
+    selected = (
+        true()
+        if external_keys is None
+        else SourceRecord.external_key.in_(external_keys)
+    )
     records = (
         select(
             DataSource.code.label("source"),
@@ -877,7 +886,8 @@ def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
                 & (SourceRecord.entity_type == "capspace_player_profile"),
                 (DataSource.code == ProfileSource.CAPWAGES)
                 & (SourceRecord.entity_type == "capwages_player_profile"),
-            )
+            ),
+            selected,
         )
         .subquery()
     )
@@ -905,8 +915,8 @@ def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
             else_=records.c.external_key,
         ).label("player_key"),
     ).subquery()
-    latest = (
-        select(keyed.c.source, keyed.c.status)
+    return (
+        select(keyed.c.source, keyed.c.player_key, keyed.c.status)
         .distinct(keyed.c.source, keyed.c.player_key)
         .order_by(
             keyed.c.source,
@@ -914,8 +924,30 @@ def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
             keyed.c.fetched_at.desc(),
             keyed.c.id.desc(),
         )
-        .subquery()
     )
+
+
+def load_latest_statuses(
+    connection: Connection, candidates: Collection[Candidate]
+) -> ProfileStatuses:
+    """The latest recorded status of these players; one without a record is absent."""
+    record_keys = {item.record_key for item in candidates}
+    # A record from before the player had an NHL ID is under the player id.
+    rows = connection.execute(
+        select_latest_statuses(
+            record_keys | {str(item.player_id) for item in candidates}
+        )
+    )
+    return {
+        (source_code, player_key): status
+        for source_code, player_key, status in rows
+        if player_key in record_keys
+    }
+
+
+def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
+    """Each player once per source, under the outcome of its latest record."""
+    latest = select_latest_statuses().subquery()
     rows = connection.execute(
         select(latest.c.source, latest.c.status, func.count()).group_by(
             latest.c.source, latest.c.status
@@ -955,6 +987,10 @@ class ContractRepository(Protocol):
     def load_batch_inputs(
         self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
     ) -> ContractBatchInputs: ...
+
+    def load_latest_statuses(
+        self, candidates: tuple[Candidate, ...]
+    ) -> ProfileStatuses: ...
 
     def persist_batch(
         self,
@@ -1015,6 +1051,11 @@ class PostgresContractRepository:
                 self.connection, (item.player_id for item in candidates)
             ),
         )
+
+    def load_latest_statuses(
+        self, candidates: tuple[Candidate, ...]
+    ) -> ProfileStatuses:
+        return load_latest_statuses(self.connection, candidates)
 
     def persist_batch(
         self,

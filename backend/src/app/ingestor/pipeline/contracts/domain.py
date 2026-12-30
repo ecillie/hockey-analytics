@@ -55,6 +55,15 @@ class Candidate:
     nhl_id: str | None
     missing_seasons: tuple[int, ...]
 
+    @property
+    def record_key(self) -> str:
+        """The external key of this player's profile status records."""
+        return self.nhl_id if self.nhl_id is not None else str(self.player_id)
+
+
+type ProfileStatuses = Mapping[tuple[str, str], str | None]
+"""Profile record statuses, by source code and the player's record key."""
+
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class StoredContract:
