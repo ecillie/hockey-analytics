@@ -56,7 +56,7 @@ from app.ingestor.sources.moneypuck.persist import (
 from app.ingestor.sources.moneypuck.client import (
     MoneyPuckService,
 )
-from app.ingestor.pipeline.landing import RawPayload
+from app.ingestor.pipeline.landing import RawPayload, force_reload
 from app.ingestor.pipeline.repository.http import SessionSourceClient
 from app.ingestor.sources.nhl.stats.client import fetch_stats_pages
 from app.ingestor.sources.nhl.stats.rules import StatsJob
@@ -1037,6 +1037,11 @@ class TestNhlRosterLoaderEnforcesCompletenessAndUpserts:
             "records_updated": 0,
             "records_skipped": 2,
         }
+        with force_reload(True):
+            forced = ingestion.ingest_nhl_rosters(
+                repeated_session, minimum_teams=1, minimum_active_players=1
+            )
+        assert forced == {"teams": 1, "active_players": 1}
         with migrated_database.connect() as connection:
             assert (
                 connection.execute(text("SELECT count(*) FROM players")).scalar_one()
@@ -1057,7 +1062,7 @@ class TestNhlRosterLoaderEnforcesCompletenessAndUpserts:
                 .scalars()
                 .all()
             )
-            assert statuses == ["failed", "succeeded", "succeeded"]
+            assert statuses == ["failed", "succeeded", "succeeded", "succeeded"]
 
 
 class TestScheduleUpsertRetainsGamesMissingFromALaterSnapshot:

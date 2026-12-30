@@ -15,13 +15,18 @@ from app.ingestor import ingestion
 from app.ingestor.pipeline.errors import IngestionValidationError
 from app.ingestor.pipeline.landing import RawLandingError, RawPayload, force_reload
 from app.ingestor.pipeline.repository.http import SessionSourceClient
+from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.sources.nhl.rosters.client import NhlRosterService
 from app.ingestor.sources.nhl.rosters.rules import NhlRosterOptions
 from app.ingestor.sources.nhl.tests.fakes import MemoryRosterRepository
 from app.util.environment import load_storage_settings
-from app.util.observability.domain import LogFormat, LoggingSettings
+from app.util.observability.domain import (
+    InvocationContext,
+    LogFormat,
+    LoggingSettings,
+)
 from app.util.observability.sinks import build_diagnostic_handler
-from app.util.storage import open_store
+from app.util.storage import StorageUnavailableError, open_store
 
 SEASON = 2025
 TEAMS = ("AAA", "BBB")
@@ -98,7 +103,12 @@ class RecordingLand:
         assert self.repository.snapshots == []
         self.calls.append((source_code, tuple(payloads)))
         if self.failure is not None:
-            raise self.failure
+            # As land_source does over the Azure SDK, whose `from None` hides
+            # the error that was being handled when landing started.
+            try:
+                raise StorageUnavailableError("fixture") from None
+            except StorageUnavailableError as error:
+                raise self.failure from error
         return self.unchanged
 
     def landed(self) -> dict[str, bytes]:
@@ -115,6 +125,7 @@ def build_service(
     land_failure: Exception | None = None,
     season: int = SEASON,
     minimum_active_players: int = 1,
+    context: IngestionContext | None = None,
 ) -> tuple[NhlRosterService, RecordingLand]:
     repository = MemoryRosterRepository()
     land = RecordingLand(
@@ -128,9 +139,23 @@ def build_service(
             minimum_teams=1,
             minimum_active_players=minimum_active_players,
         ),
+        context=context,
         land=land,
     )
     return service, land
+
+
+@pytest.fixture
+def rosters_log(monkeypatch, caplog) -> Generator[StringIO]:
+    """What the rosters module writes, as the production JSON formatter puts it."""
+    output = StringIO()
+    handler = build_diagnostic_handler(LoggingSettings(format=LogFormat.JSON), output)
+    target = logging.getLogger("app.ingestor.sources.nhl.rosters.client")
+    caplog.set_level(logging.DEBUG, logger=target.name)
+    monkeypatch.setattr(target, "handlers", [handler])
+    monkeypatch.setattr(target, "propagate", False)
+    yield output
+    handler.close()
 
 
 def land_once(session: RosterSession, *, season: int = SEASON) -> dict[str, bytes]:
@@ -191,7 +216,7 @@ class TestLandingBeforeParsing:
             pytest.param(b'{"standings": []}', "minimum is 1", id="too-few-teams"),
         ],
     )
-    def test_refused_standings_are_landed(self, content, reason):
+    def test_refused_standings_are_landed(self, content, reason, rosters_log):
         service, land = build_service(RosterSession(replaced={"standings": content}))
 
         with pytest.raises(IngestionValidationError, match=reason):
@@ -199,6 +224,7 @@ class TestLandingBeforeParsing:
 
         assert land.landed() == {STANDINGS_KEY: content}
         assert land.repository.snapshots == []
+        assert rosters_log.getvalue() == ""
 
     def test_a_refused_roster_is_landed_with_the_rest(self):
         service, land = build_service(RosterSession(replaced={"BBB": b"{}"}))
@@ -218,7 +244,7 @@ class TestLandingBeforeParsing:
         assert set(land.landed()) == KEYS
         assert land.repository.snapshots == []
 
-    def test_a_failed_roster_request_lands_what_was_received(self):
+    def test_a_failed_roster_request_lands_what_was_received(self, rosters_log):
         failure = requests.ConnectionError("fixture")
         service, land = build_service(RosterSession(replaced={"BBB": failure}))
 
@@ -227,6 +253,18 @@ class TestLandingBeforeParsing:
 
         assert set(land.landed()) == KEYS - {f"roster/BBB/{SEASON}"}
         assert land.repository.snapshots == []
+        assert rosters_log.getvalue() == ""
+
+    def test_a_storage_error_alone_logs_no_fetch_failure(self, rosters_log):
+        storage_error = RawLandingError(source="nhl")
+        service, land = build_service(RosterSession(), land_failure=storage_error)
+
+        with pytest.raises(RawLandingError) as raised:
+            service.ingest()
+
+        assert raised.value is storage_error
+        assert land.repository.snapshots == []
+        assert rosters_log.getvalue() == ""
 
     def test_a_failed_standings_request_has_nothing_to_land(self):
         failure = requests.ConnectionError("fixture")
@@ -241,21 +279,31 @@ class TestLandingBeforeParsing:
         assert land.calls == []
 
 
-@pytest.fixture
-def ingestion_log(monkeypatch, caplog) -> Generator[StringIO]:
-    """What the ingestion module writes, as the production JSON formatter puts it."""
-    output = StringIO()
-    handler = build_diagnostic_handler(LoggingSettings(format=LogFormat.JSON), output)
-    target = logging.getLogger("app.ingestor.ingestion")
-    caplog.set_level(logging.DEBUG, logger=target.name)
-    monkeypatch.setattr(target, "handlers", [handler])
-    monkeypatch.setattr(target, "propagate", False)
-    yield output
-    handler.close()
-
-
 @pytest.mark.unit
 class TestBothFailing:
+    @pytest.mark.parametrize(
+        ("context", "context_fields"),
+        [
+            pytest.param(
+                IngestionContext(
+                    invocation=InvocationContext(
+                        invocation_id="fixture-run", source="command", started_ns=0
+                    ),
+                    source="nhl",
+                    stage="ingest_nhl_rosters",
+                    run_id=17,
+                ),
+                {
+                    "invocation_id": "fixture-run",
+                    "source": "nhl",
+                    "stage": "ingest_nhl_rosters",
+                    "run_id": 17,
+                },
+                id="tracked-run",
+            ),
+            pytest.param(None, {}, id="no-context"),
+        ],
+    )
     @pytest.mark.parametrize(
         ("replaced", "first_error"),
         [
@@ -272,22 +320,32 @@ class TestBothFailing:
         ],
     )
     def test_the_storage_error_is_contained_and_the_first_error_logged(
-        self, replaced, first_error, ingestion_log
+        self, replaced, first_error, context, context_fields, rosters_log
     ):
         storage_error = RawLandingError(source="nhl")
         service, _ = build_service(
-            RosterSession(replaced=replaced), land_failure=storage_error
+            RosterSession(replaced=replaced),
+            land_failure=storage_error,
+            context=context,
         )
         contained: list[RuntimeError] = []
 
         with ingestion.contain_landing_failure(contained, None):
             service.ingest()
 
-        assert contained == [storage_error]
-        (line,) = ingestion_log.getvalue().splitlines()
-        types = [item["type"] for item in json.loads(line)["exceptions"]]
-        assert "RawLandingError" in types
-        assert first_error in types
+        assert len(contained) == 1
+        assert contained[0] is storage_error
+        (line,) = rosters_log.getvalue().splitlines()
+        warning = json.loads(line)
+        assert warning["event"] == "ingestion.fetch_failed"
+        assert warning["severity"] == "WARNING"
+        assert [item["type"] for item in warning["exceptions"]] == [first_error]
+        logged_context = {
+            name: warning[name]
+            for name in ("invocation_id", "source", "stage", "run_id")
+            if name in warning
+        }
+        assert logged_context == context_fields
 
 
 def run_rosters(

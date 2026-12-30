@@ -1,5 +1,6 @@
 """Roster fetching and completeness validation before writes."""
 
+import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -34,6 +35,8 @@ from app.ingestor.sources.nhl.rosters.rules import (
 )
 from app.ingestor.sources.nhl.stats.client import decode_page
 
+logger = logging.getLogger(__name__)
+
 # The one value that differs between two fetches of unchanged standings: the
 # time of the request. Rosters are byte-identical and are kept as received.
 STANDINGS_TIMESTAMP = re.compile(rb'("standingsDateTimeUtc"\s*:\s*)"[^"]*"')
@@ -60,11 +63,20 @@ class NhlRosterService:
                 team.abbreviation: self.fetch_roster(team.abbreviation, received)
                 for team in teams
             }
-        except Exception:
-            # Landed inside the handler, so that a storage error raised here
-            # keeps the first error as its context.
+        except Exception as failure:
             if len(received) > 0:
-                self.land("nhl", tuple(received))
+                try:
+                    self.land("nhl", tuple(received))
+                except Exception:
+                    # The storage error replaces the first error, and the Azure
+                    # SDK raises from None, which hides it, so it is logged here.
+                    context_fields = {} if self.context is None else self.context.fields
+                    logger.warning(
+                        "NHL roster fetch failed",
+                        exc_info=failure,
+                        extra=context_fields | {"event": "ingestion.fetch_failed"},
+                    )
+                    raise
             raise
         if self.land("nhl", tuple(received)):
             return RosterSummary(
