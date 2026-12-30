@@ -130,7 +130,11 @@ def run(argv: Sequence[str] | None) -> int:
             ),
         )
     except ConfigurationError:
-        # run_command reports it on stderr, under the exit code for bad settings.
+        logger.exception(
+            "Historical contract command has a bad setting",
+            extra=context.fields | {"event": "command.failed"},
+        )
+        # run_command prints which setting, and returns the exit code for it.
         finish_command(context, CommandOutcome.FAILED)
         raise
     except Exception:

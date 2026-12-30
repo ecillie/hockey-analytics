@@ -857,7 +857,7 @@ def count_missing_by_player(
 
 
 def select_latest_statuses(external_keys: Collection[str] | None = None) -> Select:
-    """The status of each player's latest profile record, one row per source.
+    """The status of the latest profile record, one row per source and player.
 
     ``external_keys`` limits which records are read. The row of a player is
     right only when every key the player was ever recorded under is among them.

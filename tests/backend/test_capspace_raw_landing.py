@@ -24,7 +24,10 @@ from app.ingestor.pipeline.contracts.domain import (
     ProfileResult,
     ProfileStatuses,
 )
-from app.ingestor.pipeline.contracts.repository import http as profile_http
+from app.ingestor.pipeline.contracts.repository import (
+    http as profile_http,
+    load_team_lookup,
+)
 from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
     ProfileSession,
@@ -48,7 +51,9 @@ from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.pipeline.tracking.tests.fakes import TrackingScenario
 from app.ingestor.sources.capspace import capspace as capspace_command
 from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.sources.capspace.tests.transport import capwages_html
 from app.util.cli import ExitCode
+from app.util.config import ConfigurationError
 from app.util.tests.fakes import StageOutcome
 from tests.backend.test_run_all_isolation import select_events
 
@@ -436,6 +441,34 @@ class TestAnUnansweredRequestPreventsASkip:
         assert steps(lander)[-1] == "persist"
 
     @pytest.mark.parametrize(
+        ("answer", "last_step"),
+        [
+            pytest.param(0, "persist", id="unanswered"),
+            pytest.param(404, "land", id="answered"),
+        ],
+    )
+    def test_a_fallback_page_that_covers_the_player_does_not_hide_it(
+        self, answer, last_step
+    ):
+        site = Site(
+            pages={
+                "https://capwages.com/players/fixture-player-1": capwages_html(
+                    8_100_001, season=2008
+                )
+            },
+            statuses={profile_url("8100001"): [answer]},
+        )
+
+        lander = self.run_unchanged(
+            site,
+            candidate(1),
+            statuses={("capwages", "8100001"): "succeeded"},
+            fallback=True,
+        )
+
+        assert steps(lander)[-1] == last_step
+
+    @pytest.mark.parametrize(
         ("answer", "status"), ((404, "not_found"), (403, "failed"))
     )
     def test_an_answer_that_is_only_a_status_is_still_skipped(self, answer, status):
@@ -645,6 +678,36 @@ class TestCommandWithoutStorageSettings:
         assert events == ["init", mode]
 
 
+@pytest.mark.usefixtures("isolate_command_logging")
+class TestAConfigurationErrorAfterTheStart:
+    @pytest.mark.parametrize(
+        ("arguments", "name"),
+        [
+            pytest.param(["--apply"], "TRADEVALUE_STORAGE_BACKEND", id="storage"),
+            pytest.param(["--dry-run"], "DB_POOL_SIZE", id="database"),
+        ],
+    )
+    def test_it_is_logged_once_without_the_value_and_exits_2(
+        self, arguments, name, monkeypatch, capsys, caplog
+    ):
+        monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+        monkeypatch.setenv("ENV", "dev")
+        monkeypatch.setenv("DEV_DATABASE_URL", "postgresql://localhost/unused")
+        monkeypatch.setenv(name, "mistyped-value")
+
+        assert capspace_command.main(arguments) == ExitCode.INCOMPLETE
+
+        assert name in capsys.readouterr().err
+        (started,) = select_events(caplog, "command.started")
+        (failed,) = select_events(caplog, "command.failed")
+        (finished,) = select_events(caplog, "command.finished")
+        assert failed.levelname == "ERROR"
+        assert failed.invocation_id == started.invocation_id
+        assert failed.exc_info[0] is ConfigurationError
+        assert finished.outcome == "failed"
+        assert "mistyped-value" not in caplog.text
+
+
 SELECT_LANDED = text(
     "SELECT r.ingestion_run_id, r.external_key, r.payload_hash, r.raw_uri "
     "FROM source_records r JOIN data_sources d ON d.id = r.source_id "
@@ -753,8 +816,8 @@ def datsyuk_site(*, token: str = "first.fetch", body: str | None = None) -> Site
 def ingest(site: ProfileSession, *, batch_size: int = 100) -> dict[str, int]:
     """A tracked run that selects covered players too, but forces no reload.
 
-    A run that force selects those players for also reloads their pages, so it
-    could not show a skip.
+    ``force=True`` only selects those players here. A reload is forced by
+    ``track_historical_contracts``, which this run does not go through.
     """
     return capspace_client.run_historical_contracts(
         site,
@@ -937,6 +1000,28 @@ class TestStoredInputsDecideTheSkip:
         landing.write("UPDATE teams SET updated_at = now() WHERE id = 900")
 
         assert was_skipped(ingest(datsyuk_site()))
+
+    def test_a_name_two_teams_share_means_the_one_with_the_highest_id(
+        self, landing, database
+    ):
+        # Added in this order, so the order of the rows would choose 901.
+        for team_id, abbreviation in ((902, "DTC"), (901, "DTB")):
+            landing.write(
+                "INSERT INTO teams (id, abbreviation, name) "
+                "VALUES (:id, :abbreviation, 'Detroit Red Wings')",
+                id=team_id,
+                abbreviation=abbreviation,
+            )
+
+        with database.connect() as connection:
+            lookup = load_team_lookup(connection)
+
+        assert lookup == {
+            "detroit red wings": 902,
+            "det": 900,
+            "dtb": 901,
+            "dtc": 902,
+        }
 
 
 @pytest.mark.integration

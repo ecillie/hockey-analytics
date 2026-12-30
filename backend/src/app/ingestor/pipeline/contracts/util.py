@@ -45,7 +45,7 @@ def build_batch_payloads(
     options: HistoricalContractOptions,
     inputs: ContractBatchInputs,
 ) -> tuple[RawPayload, ...]:
-    """One payload for each page, keyed by every input to what it persists."""
+    """One payload for each page, keyed by address, player, seasons and digest."""
     return tuple(
         RawPayload(
             external_key=build_page_key(page.url, result.candidate, options, inputs),
@@ -93,7 +93,11 @@ def build_page_key(
 
 
 def digest_player_inputs(inputs: ContractBatchInputs, player_id: int) -> str:
-    """A short digest that is equal whenever a save would use equal stored values.
+    """A short digest of the stored caps, team names and stints a save uses.
+
+    A save also reads stored contracts and contract seasons. They are not part
+    of the digest, so after a hand edit of one only a forced run is sure to save
+    an unchanged page again.
 
     Seasons without a cap are left out: a save can insert such a season itself,
     and counting it would reload the next identical run for nothing. A save

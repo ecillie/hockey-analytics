@@ -461,6 +461,7 @@ def fetch_profile_with_fallback(
     return replace(
         chosen,
         fallback_attempted=True,
+        primary_url=primary.url,
         primary_status=primary.status,
         fallback_status=fallback.status,
     )

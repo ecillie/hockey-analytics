@@ -163,9 +163,9 @@ class HistoricalContractService:
             build_batch_payloads(results, options, inputs),
             batch=True,
         )
-        # A request without a response lands nothing, so the pages alone cannot
-        # show that this player has a failure to record. Nor can they show that a
-        # failed run recorded one since these pages were last saved.
+        # A CapSpace request without a response lands nothing, so the pages alone
+        # cannot show that this player's request failed. Nor can they show that a
+        # failed run recorded a failure since these pages were last saved.
         return BatchLanding(
             unchanged=landing.unchanged
             and all(result.was_answered for result in results)

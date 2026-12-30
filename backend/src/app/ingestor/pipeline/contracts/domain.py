@@ -75,7 +75,10 @@ class StoredContract:
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class ContractBatchInputs:
-    """The stored values, besides the pages, that decide what a batch saves."""
+    """The stored caps, team names and stints that saving a batch uses.
+
+    A save also reads stored contracts and their seasons, which are not here.
+    """
 
     season_caps: Mapping[int, int | None]
     team_lookup: Mapping[str, int]
@@ -169,6 +172,8 @@ class ProfileResult:
     html: str | None = None
     source_code: ProfileSource = ProfileSource.CAPSPACE
     fallback_attempted: bool = False
+    primary_url: str | None = None
+    """The CapSpace address, set only when a fallback was tried."""
     primary_status: ProfileStatus | None = None
     fallback_status: ProfileStatus | None = None
     pages: tuple[FetchedPage, ...] = ()
@@ -199,12 +204,13 @@ class ProfileResult:
 
     @property
     def was_answered(self) -> bool:
-        """Whether the address this result reports on gave any response.
+        """Whether the CapSpace request for this player got any response.
 
-        An error status is a response. Other addresses in ``pages``, such as
-        fallback ones, say nothing about this one.
+        An error status is a response. Fallback addresses in ``pages`` say
+        nothing about it, even when this result came from one of them.
         """
-        return any(page.url == self.url for page in self.pages)
+        address = self.url if self.primary_url is None else self.primary_url
+        return any(page.url == address for page in self.pages)
 
     @property
     def target_seasons_covered(self) -> frozenset[int]:
