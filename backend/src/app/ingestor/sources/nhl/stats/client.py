@@ -1,6 +1,7 @@
 """Bounded NHL stats fetching, landing and validation before writes."""
 
 import json
+import logging
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager
@@ -42,6 +43,8 @@ from app.ingestor.pipeline.schemas import (
     validate_payload,
 )
 
+
+logger = logging.getLogger(__name__)
 
 type SourceClientFactory = Callable[[], AbstractContextManager[SourceClient]]
 
@@ -88,10 +91,17 @@ class NhlStatsService:
         try:
             unchanged = self.land("nhl", payloads)
         except Exception as error:
-            # This error replaces the fetch error, so it has to name it.
+            # This error replaces the fetch error, so it has to name it. The
+            # structured log leaves notes out, so the fetch error is logged too.
             if len(failures) > 0:
                 error.add_note(
                     f"An NHL stats fetch had already failed: {failures[0]!r}"
+                )
+                context_fields = {} if self.context is None else self.context.fields
+                logger.warning(
+                    "NHL stats fetch failed",
+                    exc_info=failures[0],
+                    extra=context_fields | {"event": "ingestion.fetch_failed"},
                 )
             raise
         if len(failures) > 0:

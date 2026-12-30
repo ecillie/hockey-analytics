@@ -817,9 +817,11 @@ class TestBorrowedTransport:
         with factory() as client:
             assert client.get_json("https://source.test") == {"ok": True}
             assert client.get_csv("https://source.test/file.csv") == "csv-content"
+            assert client.get_json_bytes("https://source.test/raw") == b"csv-content"
         assert session.calls == [
             ("https://source.test", 30),
             ("https://source.test/file.csv", 60),
+            ("https://source.test/raw", 30),
         ]
         assert session.opened == session.closed == []
 
