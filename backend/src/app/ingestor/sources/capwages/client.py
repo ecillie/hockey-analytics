@@ -4,6 +4,8 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+import hashlib
+import json
 from typing import Protocol, runtime_checkable
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
@@ -45,8 +47,20 @@ INDEX_URL = "https://capwages.com/players/active"
 type SourceLander = Callable[[str, Sequence[RawPayload]], bool]
 
 
+@dataclass(slots=True, kw_only=True, frozen=True)
+class StoredContractInputs:
+    """The stored values, besides the pages, that decide what a run persists."""
+
+    # Salary cap in cents by season start year.
+    salary_caps: Mapping[int, int]
+    # Team id by abbreviation.
+    team_ids: Mapping[str, int]
+
+
 @runtime_checkable
 class ActiveContractRepository(Protocol):
+    def load_stored_inputs(self) -> StoredContractInputs: ...
+
     def save_snapshot(
         self, snapshot: ActiveContractSnapshot
     ) -> dict[str, int | str]: ...
@@ -98,9 +112,13 @@ class ActiveContractService:
         return pages, tuple(failed)
 
     def land_pages(self, pages: Mapping[str, ActiveProfileResponse]) -> bool:
+        # Read in its own transaction, closed before the landing call opens one. A
+        # change made after this read still changes the keys of the next run.
+        with self.repository_factory() as repository:
+            inputs = digest_stored_inputs(repository.load_stored_inputs())
         return self.land(
             "capwages",
-            tuple(build_page_payload(url, page) for url, page in pages.items()),
+            tuple(build_page_payload(url, page, inputs) for url, page in pages.items()),
         )
 
     def parse_index(
@@ -178,11 +196,26 @@ def build_profile_url(slug: str) -> str:
     return f"https://capwages.com/players/{slug}"
 
 
-def build_page_payload(url: str, page: ActiveProfileResponse) -> RawPayload:
-    # The URL is the only input: it names the player, and no run option changes
-    # what a page persists. The bytes land as received; nothing is normalised or
-    # removed before hashing, so any change to a page reloads the whole set.
-    return RawPayload(external_key=url, content=page.content, content_type="text/html")
+def digest_stored_inputs(inputs: StoredContractInputs) -> str:
+    """A short digest that is equal whenever the caps and teams are equal."""
+    encoded = json.dumps(
+        [sorted(inputs.salary_caps.items()), sorted(inputs.team_ids.items())]
+    )
+    return hashlib.sha256(encoded.encode()).hexdigest()[:16]
+
+
+def build_page_payload(
+    url: str, page: ActiveProfileResponse, inputs: str
+) -> RawPayload:
+    # The URL names the player, and the digest stands for the stored salary caps
+    # and teams that a page is saved with; no run option changes what it persists.
+    # The bytes land as received; nothing is normalised or removed before hashing,
+    # so any change to a page, a cap or a team reloads the whole set.
+    return RawPayload(
+        external_key=f"{url} inputs={inputs}",
+        content=page.content,
+        content_type="text/html",
+    )
 
 
 def summarize_unchanged(

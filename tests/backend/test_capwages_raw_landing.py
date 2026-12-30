@@ -6,6 +6,7 @@ Database cases need TEST_DATABASE_URL.
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from decimal import Decimal
 import hashlib
 import json
 import os
@@ -27,7 +28,10 @@ from app.ingestor.pipeline.contracts.errors import (
 )
 from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.ingestor.pipeline.landing import RawPayload
-from app.ingestor.sources.capwages.client import ActiveContractService
+from app.ingestor.sources.capwages.client import (
+    ActiveContractService,
+    StoredContractInputs,
+)
 
 
 INDEX_URL = "https://capwages.com/players/active"
@@ -51,10 +55,12 @@ def index_page() -> str:
     return next_data({"playersArray": rows})
 
 
-def profile_page(slug: str, *, cap_hit: str = "$800,000") -> str:
+def profile_page(
+    slug: str, *, cap_hit: str = "$800,000", season: str = "2009-10"
+) -> str:
     contract = {
         "type": "Standard",
-        "details": [{"season": "2009-10", "capHit": cap_hit}],
+        "details": [{"season": season, "capHit": cap_hit}],
     }
     return next_data({"player": {"slug": slug, "contracts": [contract]}})
 
@@ -108,15 +114,27 @@ class Lander:
 
 @dataclass(slots=True, kw_only=True)
 class Repository:
+    salary_caps: dict[int, int] = field(default_factory=dict)
+    team_ids: dict[str, int] = field(default_factory=dict)
     saved: list[ActiveContractSnapshot] = field(default_factory=list)
+    events: list[str] = field(default_factory=list)
+
+    def load_stored_inputs(self) -> StoredContractInputs:
+        self.events.append("read")
+        return StoredContractInputs(
+            salary_caps=self.salary_caps, team_ids=self.team_ids
+        )
 
     def save_snapshot(self, snapshot: ActiveContractSnapshot) -> dict[str, int | str]:
+        self.events.append("save")
         self.saved.append(snapshot)
         return {}
 
     @contextmanager
     def open(self) -> Generator["Repository"]:
+        self.events.append("open")
         yield self
+        self.events.append("close")
 
 
 def run_service(
@@ -139,8 +157,92 @@ def run_service(
 
 
 def landed_pages(lander: Lander) -> dict[str, bytes]:
+    """The landed bytes by URL, which is the first word of the key."""
     ((_, payloads, _),) = lander.calls
-    return {payload.external_key: payload.content for payload in payloads}
+    return {payload.external_key.split(" ")[0]: payload.content for payload in payloads}
+
+
+def landed_inputs(repository: Repository, site: Site | None = None) -> str:
+    """The one database part that every key of a run carries after its URL."""
+    lander = Lander()
+    run_service(Site() if site is None else site, lander, repository)
+    ((_, payloads, _),) = lander.calls
+    assert len(payloads) == 3
+    (inputs,) = {payload.external_key.split(" ", 1)[1] for payload in payloads}
+    return inputs
+
+
+class TestKeysCarryTheStoredInputs:
+    def test_equal_inputs_in_another_order_give_the_same_key(self):
+        first = Repository(
+            salary_caps={2009: 5, 2010: 6}, team_ids={"BOS": 1, "DET": 2}
+        )
+        second = Repository(
+            salary_caps={2010: 6, 2009: 5}, team_ids={"DET": 2, "BOS": 1}
+        )
+
+        assert landed_inputs(first) == landed_inputs(second)
+
+    @pytest.mark.parametrize(
+        "changed",
+        [
+            pytest.param(
+                Repository(salary_caps={2009: 6}, team_ids={"DET": 2}), id="cap-changed"
+            ),
+            pytest.param(
+                Repository(salary_caps={2009: 5, 2010: 6}, team_ids={"DET": 2}),
+                id="cap-added",
+            ),
+            pytest.param(
+                Repository(salary_caps={2009: 5}, team_ids={"DET": 3}), id="team-id"
+            ),
+            pytest.param(
+                Repository(salary_caps={2009: 5}, team_ids={"DTR": 2}),
+                id="team-abbreviation",
+            ),
+        ],
+    )
+    def test_a_changed_input_changes_every_key(self, changed):
+        stored = Repository(salary_caps={2009: 5}, team_ids={"DET": 2})
+
+        assert landed_inputs(changed) != landed_inputs(stored)
+
+    def test_an_unreadable_index_carries_them_too(self):
+        keys = []
+        for cap in (5, 6):
+            lander = Lander()
+            with pytest.raises(ContractDocumentError):
+                run_service(
+                    Site(pages={INDEX_URL: "not an index"}),
+                    lander,
+                    Repository(salary_caps={2009: cap}),
+                )
+            ((_, (payload,), _),) = lander.calls
+            keys.append(payload.external_key)
+
+        assert keys[0] != keys[1]
+
+    def test_the_read_is_closed_before_landing(self):
+        repository = Repository()
+
+        class RecordingLander(Lander):
+            def __call__(
+                self, source_code: str, payloads: Sequence[RawPayload]
+            ) -> bool:
+                repository.events.append("land")
+                return Lander.__call__(self, source_code, payloads)
+
+        run_service(Site(), RecordingLander(), repository)
+
+        assert repository.events == [
+            "open",
+            "read",
+            "close",
+            "land",
+            "open",
+            "save",
+            "close",
+        ]
 
 
 class TestPagesAreLandedBeforeParsing:
@@ -224,8 +326,8 @@ class TestPagesAreLandedBeforeParsing:
 
 
 SELECT_LANDED = text(
-    "SELECT r.ingestion_run_id, r.external_key, r.payload_hash, r.raw_uri "
-    "FROM source_records r JOIN data_sources d ON d.id = r.source_id "
+    "SELECT r.ingestion_run_id, split_part(r.external_key, ' ', 1), "
+    "r.payload_hash, r.raw_uri FROM source_records r JOIN data_sources d ON d.id = r.source_id "
     "WHERE d.code = 'capwages' ORDER BY r.ingestion_run_id, r.external_key"
 )
 CLEAN_TABLES = (
@@ -249,6 +351,29 @@ class Landing:
                 return [tuple(row) for row in connection.execute(statement)]
         finally:
             engine.dispose()
+
+    def write(self, statement: str, **values: object) -> None:
+        engine = create_engine(self.url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(statement), values)
+        finally:
+            engine.dispose()
+
+    def set_salary_cap(self, year: int, cap: int | None) -> None:
+        self.write(
+            "UPDATE seasons SET salary_cap_cents=:cap WHERE start_year=:year",
+            year=year,
+            cap=cap,
+        )
+
+    def read_cap_percentages(self) -> set[Decimal | None]:
+        return {
+            percentage
+            for (percentage,) in self.read(
+                text("SELECT cap_percentage FROM contract_seasons")
+            )
+        }
 
     def read_clean_rows(self) -> dict[str, list[tuple]]:
         return {
@@ -277,8 +402,105 @@ def landing(monkeypatch, tmp_path, disposable_database_url) -> Generator[Landing
     yield Landing(url=disposable_database_url, store_root=tmp_path / "ingestion-data")
 
 
+@pytest.fixture
+def seasons(landing) -> Generator[None]:
+    """Restore the migrated seasons after a test adds or edits one."""
+    before = {
+        year: cap
+        for year, cap in landing.read(
+            text("SELECT start_year, salary_cap_cents FROM seasons")
+        )
+    }
+    try:
+        yield
+    finally:
+        landing.write("TRUNCATE contracts CASCADE")
+        landing.write(
+            "DELETE FROM seasons WHERE start_year <> ALL(:years)", years=list(before)
+        )
+        for year, cap in before.items():
+            landing.set_salary_cap(year, cap)
+
+
 def ingest(site: Site) -> dict[str, int | str]:
     return ingestion.ingest_capwages(site, minimum_players=2)
+
+
+def future_site() -> Site:
+    """Pages whose contracts run in a season the database does not hold yet."""
+    return Site(
+        pages=site_pages()
+        | {
+            ANN_URL: profile_page("ann-alpha", season="2040-41"),
+            CY_URL: profile_page("cy-gamma", season="2040-41"),
+        }
+    )
+
+
+@pytest.mark.integration
+class TestStoredInputsDecideTheSkip:
+    def test_a_season_the_first_run_added_does_not_reload_the_second(
+        self, landing, seasons
+    ):
+        select_season = text(
+            "SELECT salary_cap_cents FROM seasons WHERE start_year = 2040"
+        )
+        assert landing.read(select_season) == []
+        ingest(future_site())
+        assert landing.read(select_season) == [(None,)]
+
+        assert ingest(future_site())["records_skipped"] == 3
+
+    def test_an_added_cap_fills_the_percentage(self, landing, seasons):
+        ingest(future_site())
+        assert landing.read_cap_percentages() == {None}
+        landing.set_salary_cap(2040, 8_000_000_000)
+
+        summary = ingest(future_site())
+
+        assert summary["records_skipped"] == 0
+        assert landing.read_cap_percentages() == {Decimal("0.01")}
+        assert ingest(future_site())["records_skipped"] == 3
+
+    def test_a_changed_cap_replaces_the_percentage(self, landing, seasons):
+        landing.set_salary_cap(2009, 8_000_000_000)
+        ingest(Site())
+        assert landing.read_cap_percentages() == {Decimal("0.01")}
+        landing.set_salary_cap(2009, 4_000_000_000)
+
+        summary = ingest(Site())
+
+        assert summary["records_skipped"] == 0
+        assert landing.read_cap_percentages() == {Decimal("0.02")}
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            pytest.param("Detroit Red Wings", id="named-team"),
+            # The first run inserts the team itself, named by its abbreviation.
+            pytest.param(None, id="team-the-first-run-added"),
+        ],
+    )
+    def test_a_moved_abbreviation_moves_the_contracts(self, landing, name):
+        if name is not None:
+            landing.write(
+                "INSERT INTO teams (abbreviation, name) VALUES ('DET', :name)",
+                name=name,
+            )
+        ingest(Site())
+        assert ingest(Site())["records_skipped"] == 3
+        landing.write("UPDATE teams SET abbreviation='OLD' WHERE abbreviation='DET'")
+
+        summary = ingest(Site())
+
+        assert summary["records_skipped"] == 0
+        assert landing.read(
+            text(
+                "SELECT DISTINCT t.abbreviation FROM contract_seasons s "
+                "JOIN teams t ON t.id = s.owning_team_id"
+            )
+        ) == [("DET",)]
+        assert ingest(Site())["records_skipped"] == 3
 
 
 @pytest.mark.integration

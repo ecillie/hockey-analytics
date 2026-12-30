@@ -2218,7 +2218,8 @@ class TestRunWritesTheSiteAndTheFailedPlayer:
             },
             NEW_ROW,
         )
-        assert sorted(row["external_key"] for row in stored.records) == [
+        # Each key is the URL, then the digest of the stored caps and teams.
+        assert sorted(row["external_key"].split(" ")[0] for row in stored.records) == [
             "https://capwages.com/players/active",
             "https://capwages.com/players/ann-alpha",
         ]
