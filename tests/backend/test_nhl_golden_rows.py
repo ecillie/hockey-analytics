@@ -433,13 +433,18 @@ def seed_rosters(connection: Connection) -> None:
 
 
 def ingest_rosters(session: RosterSession, season: int) -> Ingest:
-    return partial(
-        ingestion.ingest_nhl_rosters,
-        session,
-        minimum_teams=1,
-        minimum_active_players=1,
-        season_start_year=season,
-    )
+    """Persist every run: an unchanged set would otherwise be skipped."""
+
+    def ingest() -> Mapping[str, object]:
+        with force_reload(True):
+            return ingestion.ingest_nhl_rosters(
+                session,
+                minimum_teams=1,
+                minimum_active_players=1,
+                season_start_year=season,
+            )
+
+    return ingest
 
 
 # Schedule

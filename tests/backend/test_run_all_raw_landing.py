@@ -178,6 +178,24 @@ class TestStorageFailureIsolation:
         assert len(select_events(caplog, "ingestion.source_unavailable")) == 2
 
 
+@pytest.mark.unit
+@pytest.mark.usefixtures("isolate_command_logging")
+def test_the_roster_status_step_runs_after_a_skipped_roster(monkeypatch, capsys):
+    skipped = {"teams": 0, "active_players": 0, "records_skipped": 33}
+    stages = install_stages(monkeypatch)
+    monkeypatch.setattr(
+        ingestion,
+        "ingest_nhl_rosters",
+        StageOutcome(result=skipped, name="rosters", events=stages.events),
+    )
+    install_roster_sync(monkeypatch, stages.events)
+
+    assert run_all.run_ingestion() == ExitCode.SUCCESS
+
+    assert stages.events == [*STAGES_THROUGH_MONEYPUCK, *LATER_STAGES, *ROSTER_SYNC]
+    assert json.loads(capsys.readouterr().out)["nhl_rosters"] == skipped
+
+
 @pytest.fixture
 def committed_source(monkeypatch, tmp_path, disposable_database_url) -> Generator[str]:
     """A data source of its own, removed with everything recorded under it."""

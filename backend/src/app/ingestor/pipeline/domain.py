@@ -115,6 +115,7 @@ class NhlStatsSummary:
 class RosterSummary:
     teams: int
     active_players: int
+    records_skipped: int = 0
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

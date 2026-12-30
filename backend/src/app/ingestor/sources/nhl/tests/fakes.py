@@ -1,7 +1,9 @@
 """In-memory NHL repositories for stage behavior tests."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from app.ingestor.pipeline.landing import RawPayload
 from app.ingestor.pipeline.domain import (
     NhlStatsSummary,
     RosterSummary,
@@ -37,6 +39,11 @@ class MemoryNhlStatsRepository:
                 records_skipped=0,
             ),
         )
+
+
+def land_as_changed(source_code: str, payloads: Sequence[RawPayload]) -> bool:
+    """Stand in for landing with no storage or database; nothing is ever skipped."""
+    return False
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)

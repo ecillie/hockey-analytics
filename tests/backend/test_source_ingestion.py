@@ -95,6 +95,7 @@ from app.ingestor.sources.nhl.tests.fakes import (
     MemoryNhlStatsRepository,
     MemoryRosterRepository,
     MemoryScheduleRepository,
+    land_as_changed,
 )
 
 
@@ -475,6 +476,7 @@ class TestRosterValidation:
                 options=NhlRosterOptions(
                     season=2025, minimum_teams=1, minimum_active_players=2
                 ),
+                land=land_as_changed,
             ),
             repository=repository,
         )

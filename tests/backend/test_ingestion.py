@@ -1028,7 +1028,15 @@ class TestNhlRosterLoaderEnforcesCompletenessAndUpserts:
         second = ingestion.ingest_nhl_rosters(
             repeated_session, minimum_teams=1, minimum_active_players=1
         )
-        assert first == second == {"teams": 1, "active_players": 1}
+        assert first == {"teams": 1, "active_players": 1}
+        assert second == {
+            "teams": 0,
+            "active_players": 0,
+            "records_read": 0,
+            "records_created": 0,
+            "records_updated": 0,
+            "records_skipped": 2,
+        }
         with migrated_database.connect() as connection:
             assert (
                 connection.execute(text("SELECT count(*) FROM players")).scalar_one()
