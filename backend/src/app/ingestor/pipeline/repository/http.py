@@ -59,6 +59,13 @@ class SourceClient(Protocol):
         timeout: float | None = None,
         params: Mapping[str, str | int] | None = None,
     ) -> bytes: ...
+    def get_json_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes: ...
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -94,6 +101,17 @@ class SessionSourceClient:
         """
         timeout = self.options.csv_timeout if timeout is None else timeout
         return self.fetch(url, timeout=timeout, params=params).content
+
+    def get_json_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes:
+        """Return a JSON body undecoded; the timeout defaults to the JSON one."""
+        timeout = self.options.json_timeout if timeout is None else timeout
+        return self.get_bytes(url, timeout=timeout, params=params)
 
     def fetch(
         self,
@@ -226,3 +244,13 @@ class SynchronizedSourceClient:
     ) -> bytes:
         with self.lock:
             return self.client.get_bytes(url, timeout=timeout, params=params)
+
+    def get_json_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes:
+        with self.lock:
+            return self.client.get_json_bytes(url, timeout=timeout, params=params)

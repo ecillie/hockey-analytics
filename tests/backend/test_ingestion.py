@@ -56,6 +56,10 @@ from app.ingestor.sources.moneypuck.persist import (
 from app.ingestor.sources.moneypuck.client import (
     MoneyPuckService,
 )
+from app.ingestor.pipeline.landing import RawPayload
+from app.ingestor.pipeline.repository.http import SessionSourceClient
+from app.ingestor.sources.nhl.stats.client import fetch_stats_pages
+from app.ingestor.sources.nhl.stats.rules import StatsJob
 from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
 )
@@ -414,17 +418,26 @@ class TestNhlApiParserRejectsSchemaDrift:
         return SavedJsonSession(payload={"data": [{"goals": 1}]})
 
     def test_nhl_api_parser_rejects_schema_drift(self, malformed_page, missing_id_page):
-        session = malformed_page
+        job = StatsJob(kind=PlayerKind.SKATER, season=2025, game_type=2)
+        received: list[RawPayload] = []
         with pytest.raises(
             ingestion.IngestionValidationError, match="data must be a list"
         ):
-            ingestion.fetch_nhl_stats_pages(session, "skater", 2025, 2)
+            fetch_stats_pages(
+                SessionSourceClient(session=malformed_page), job, received=received
+            )
 
-        session = missing_id_page
         with pytest.raises(
             ingestion.IngestionValidationError, match="missing playerId"
         ):
-            ingestion.fetch_nhl_stats_pages(session, "skater", 2025, 2)
+            fetch_stats_pages(
+                SessionSourceClient(session=missing_id_page), job, received=received
+            )
+
+        assert [payload.content for payload in received] == [
+            b'{"data": {"not": "a list"}}',
+            b'{"data": [{"goals": 1}]}',
+        ]
 
 
 class TestRetainedSnapshots:

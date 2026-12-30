@@ -25,10 +25,7 @@ from app.ingestor.pipeline.errors import (
     PayloadViolation,
 )
 from app.ingestor.pipeline.landing import RawPayload, land_source
-from app.ingestor.pipeline.repository.http import (
-    SourceClient,
-    SourceHttpOptions,
-)
+from app.ingestor.pipeline.repository.http import SourceClient
 from app.ingestor.pipeline.domain import select_stat_layout
 from app.ingestor.sources.nhl.stats.parse import (
     normalize_stat_row,
@@ -88,7 +85,15 @@ class NhlStatsService:
         # Landed on this thread, which carries the run, and before a failed job
         # is raised, so that a refused response is in storage too.
         payloads = tuple(payload for job in jobs for payload in received[job])
-        unchanged = self.land("nhl", payloads)
+        try:
+            unchanged = self.land("nhl", payloads)
+        except Exception as error:
+            # This error replaces the fetch error, so it has to name it.
+            if len(failures) > 0:
+                error.add_note(
+                    f"An NHL stats fetch had already failed: {failures[0]!r}"
+                )
+            raise
         if len(failures) > 0:
             raise failures[0]
         if unchanged:
@@ -218,7 +223,7 @@ def fetch_stats_pages(
     page_size: int = 100,
     maximum_pages: int = 1000,
     *,
-    received: list[RawPayload] | None = None,
+    received: list[RawPayload],
 ) -> tuple[dict[str, object], ...]:
     """Page through one job, adding each body to `received` before reading it."""
     source = f"NHL {job.kind} {job.season}/{job.game_type}"
@@ -229,13 +234,11 @@ def fetch_stats_pages(
     page_count = 0
     while more and page_count < maximum_pages:
         page_count += 1
-        content = client.get_bytes(
+        content = client.get_json_bytes(
             f"https://api.nhle.com/stats/rest/en/{job.kind}/summary",
-            timeout=SourceHttpOptions().json_timeout,
             params=stats_page_params(job, start, page_size),
         )
-        if received is not None:
-            received.append(build_page_payload(job, start, content))
+        received.append(build_page_payload(job, start, content))
         raw = decode_page(content, source=source)
         if not isinstance(raw, dict) or not isinstance(raw.get("data"), list):
             raise PayloadViolation(source=source, reason="data must be a list")

@@ -36,8 +36,9 @@ class MemorySourceClient:
         return self.csv_files[url]
 
     def get_bytes(self, url: str, *, timeout=60, params=None) -> bytes:
-        if params is None:
-            return self.get_csv(url, timeout=timeout).encode()
+        return self.get_csv(url, timeout=timeout).encode()
+
+    def get_json_bytes(self, url: str, *, timeout=30, params=None) -> bytes:
         return json.dumps(self.get_json(url, timeout=timeout, params=params)).encode()
 
     def __len__(self) -> int:

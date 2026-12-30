@@ -13,9 +13,10 @@ from sqlalchemy import text
 from app.ingestor import ingestion
 from app.ingestor.ingestion import BorrowedSourceClientFactory
 from app.ingestor.pipeline.errors import PayloadViolation
-from app.ingestor.pipeline.landing import RawPayload, force_reload
+from app.ingestor.pipeline.landing import RawLandingError, RawPayload, force_reload
 from app.ingestor.pipeline.repository.http import (
     SessionSourceClient,
+    SourceHttpOptions,
     SynchronizedSourceClient,
 )
 from app.ingestor.sources.nhl.stats.client import NhlStatsService
@@ -76,12 +77,13 @@ class PageSession:
     """Serve encode_page, except where an (kind, game type) job is replaced."""
 
     replaced: Mapping[tuple[str, int], bytes | Exception] = field(default_factory=dict)
+    timeouts: list[float] = field(default_factory=list)
 
     def get(
         self, url: str, *, timeout: float, params: Mapping[str, str | int] | None = None
     ) -> BytesResponse:
         assert params is not None
-        assert timeout == 30
+        self.timeouts.append(timeout)
         kind = "skater" if "/skater/" in url else "goalie"
         game = re.match(r"gameTypeId=(\d)", str(params["cayenneExp"]))
         assert game is not None
@@ -100,11 +102,14 @@ class PageSession:
 class RecordingLand:
     repository: MemoryNhlStatsRepository
     unchanged: bool = False
+    failure: Exception | None = None
     calls: list[tuple[str, tuple[RawPayload, ...]]] = field(default_factory=list)
 
     def __call__(self, source_code: str, payloads: Sequence[RawPayload]) -> bool:
         assert self.repository.snapshots == []
         self.calls.append((source_code, tuple(payloads)))
+        if self.failure is not None:
+            raise self.failure
         return self.unchanged
 
     def landed(self) -> dict[str, bytes]:
@@ -113,13 +118,21 @@ class RecordingLand:
 
 
 def build_service(
-    session: PageSession, *, unchanged: bool = False
+    session: PageSession,
+    *,
+    unchanged: bool = False,
+    land_failure: Exception | None = None,
+    http_options: SourceHttpOptions = SourceHttpOptions(),
 ) -> tuple[NhlStatsService, RecordingLand]:
     repository = MemoryNhlStatsRepository()
-    land = RecordingLand(repository=repository, unchanged=unchanged)
+    land = RecordingLand(
+        repository=repository, unchanged=unchanged, failure=land_failure
+    )
     service = NhlStatsService(
         client_factory=BorrowedSourceClientFactory(
-            client=SynchronizedSourceClient(client=SessionSourceClient(session=session))
+            client=SynchronizedSourceClient(
+                client=SessionSourceClient(session=session, options=http_options)
+            )
         ),
         repository=repository,
         options=NhlStatsOptions(first_season=SEASON, last_season=SEASON, page_size=1),
@@ -207,6 +220,54 @@ class TestLandingBeforeParsing:
             service.ingest()
 
         assert land.landed()[f"skater/summary/{SEASON}/2/0"] == content
+
+    def test_a_storage_error_names_the_fetch_error_and_stays_contained(self):
+        storage_error = RawLandingError(source="nhl")
+        failure = requests.ConnectionError("fixture refused")
+        service, _ = build_service(
+            PageSession(replaced={("goalie", 3): failure}), land_failure=storage_error
+        )
+        contained: list[RuntimeError] = []
+
+        with ingestion.contain_landing_failure(contained, None):
+            service.ingest()
+
+        assert len(contained) == 1
+        assert contained[0] is storage_error
+        (note,) = storage_error.__notes__
+        assert "ConnectionError('fixture refused')" in note
+
+    def test_a_storage_error_alone_has_no_note(self):
+        storage_error = RawLandingError(source="nhl")
+        service, _ = build_service(PageSession(), land_failure=storage_error)
+
+        with pytest.raises(RawLandingError) as raised:
+            service.ingest()
+
+        assert raised.value is storage_error
+        assert getattr(storage_error, "__notes__", []) == []
+
+
+@pytest.mark.unit
+class TestRequestTimeout:
+    @pytest.mark.parametrize(
+        ("http_options", "expected"),
+        [
+            pytest.param(SourceHttpOptions(), 30, id="default"),
+            pytest.param(
+                SourceHttpOptions(json_timeout=7, csv_timeout=11), 7, id="own"
+            ),
+        ],
+    )
+    def test_every_request_uses_the_json_timeout_of_the_client(
+        self, http_options, expected
+    ):
+        session = PageSession()
+        service, _ = build_service(session, http_options=http_options)
+
+        service.ingest()
+
+        assert session.timeouts == [expected] * 8
 
 
 def run_stats(session: PageSession) -> dict[str, int | str | list[str]]:

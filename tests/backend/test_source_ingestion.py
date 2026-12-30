@@ -229,13 +229,13 @@ class TestStatsPagination:
         return MemorySourceClient(pages=pages)
 
     def test_legacy_endpoint_exhausts_on_an_empty_page(self, exhausted, job):
-        assert len(fetch_stats_pages(exhausted, job, page_size=2)) == 2
+        assert len(fetch_stats_pages(exhausted, job, page_size=2, received=[])) == 2
         assert exhausted.calls == [(self.url, 0), (self.url, 2)]
 
     def test_query_uses_the_season_range_and_sort_the_api_requires(
         self, exhausted, job
     ):
-        fetch_stats_pages(exhausted, job, page_size=2)
+        fetch_stats_pages(exhausted, job, page_size=2, received=[])
         first, second = exhausted.params
         assert first["cayenneExp"] == (
             "gameTypeId=2 and seasonId<=20252026 and seasonId>=20252026"
@@ -248,7 +248,8 @@ class TestStatsPagination:
     def test_total_controls_short_pages_without_an_extra_request(
         self, total_exhausted, job
     ):
-        assert len(fetch_stats_pages(total_exhausted, job, page_size=2)) == 2
+        rows = fetch_stats_pages(total_exhausted, job, page_size=2, received=[])
+        assert len(rows) == 2
         assert total_exhausted.calls == [(self.url, 0), (self.url, 1)]
 
     @pytest.fixture(
@@ -292,6 +293,7 @@ class TestStatsPagination:
                 job,
                 page_size=2,
                 maximum_pages=malformed.maximum_pages,
+                received=[],
             )
 
 
@@ -518,6 +520,16 @@ class TestOwnedHttpTransport:
             assert session.session.calls[-1][1] == 3
         assert session.session.calls[0][1] == 2
         assert session.session.opened == session.session.closed == [True]
+
+    def test_json_bytes_use_the_json_timeout_unless_one_is_given(self, options):
+        session = ManagedSession(response=ManagedResponse())
+        client = SynchronizedSourceClient(
+            client=SessionSourceClient(session=session, options=options)
+        )
+        assert client.get_json_bytes("https://source.test") == b"csv-content"
+        client.get_json_bytes("https://source.test", timeout=5)
+        client.get_bytes("https://source.test")
+        assert [timeout for _, timeout in session.calls] == [2, 5, 3]
 
 
 class TestSessionSetupCleanup:

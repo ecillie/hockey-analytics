@@ -91,7 +91,6 @@ from app.ingestor.sources.moneypuck.client import (
 )
 from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
-    StatsJob,
 )
 from app.ingestor.sources.nhl.stats.persist import (
     PostgresNhlStatsRepository,
@@ -100,7 +99,6 @@ from app.ingestor.sources.nhl.stats.client import (
     NhlStatsRepository,
     NhlStatsService,
     SourceClientFactory,
-    fetch_stats_pages,
 )
 from app.ingestor.pipeline.policy import (
     find_quality_violation,
@@ -320,17 +318,6 @@ def ingest_nhl_rosters(
             options=options,
             context=context,
         ).ingest()
-    )
-
-
-def fetch_nhl_stats_pages(
-    session: SourceSession, endpoint: str, season: int, game_type: int
-) -> list[dict[str, object]]:
-    return list(
-        fetch_stats_pages(
-            SessionSourceClient(session=session),
-            StatsJob(kind=PlayerKind(endpoint), season=season, game_type=game_type),
-        )
     )
 
 
@@ -574,4 +561,3 @@ default_moneypuck_options = build_moneypuck_options
 
 
 _money_cents = parse_legacy_money_cents
-_nhl_stats_pages = fetch_nhl_stats_pages
