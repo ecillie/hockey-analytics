@@ -5,7 +5,8 @@ Database cases need TEST_DATABASE_URL.
 
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from decimal import Decimal
 import os
 from pathlib import Path
 from threading import current_thread, main_thread
@@ -16,10 +17,12 @@ from sqlalchemy import create_engine, text
 
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
+    ContractBatchInputs,
     HistoricalContractOptions,
     ProfileHttpOptions,
     ProfileResult,
 )
+from app.ingestor.pipeline.contracts.repository import http as profile_http
 from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
 )
@@ -95,15 +98,25 @@ class Lander:
         return self.unchanged
 
 
+NO_INPUTS = ContractBatchInputs(season_caps={}, team_lookup={}, stint_teams={})
+
+
 @dataclass(slots=True, kw_only=True, frozen=True)
 class Repository:
     candidates: tuple[Candidate, ...]
     events: list[str]
+    inputs: ContractBatchInputs = NO_INPUTS
 
     def select_candidates(
         self, options: HistoricalContractOptions
     ) -> tuple[Candidate, ...]:
         return self.candidates
+
+    def load_batch_inputs(
+        self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
+    ) -> ContractBatchInputs:
+        self.events.append(f"read {len(candidates)}")
+        return self.inputs
 
     def persist_batch(
         self,
@@ -123,7 +136,9 @@ class Repository:
 
     @contextmanager
     def open(self) -> Generator["Repository"]:
+        self.events.append("open")
         yield self
+        self.events.append("close")
 
 
 def run_service(
@@ -133,9 +148,12 @@ def run_service(
     dry_run: bool = False,
     batch_size: int = 100,
     http: ProfileHttpOptions | None = None,
+    inputs: ContractBatchInputs = NO_INPUTS,
 ) -> dict[str, int]:
     service = HistoricalContractService(
-        repository_factory=Repository(candidates=candidates, events=lander.events).open,
+        repository_factory=Repository(
+            candidates=candidates, events=lander.events, inputs=inputs
+        ).open,
         fetcher=ProfileFetcher(
             session_factory=BorrowedProfileSessionFactory(session=site),
             options=ProfileHttpOptions() if http is None else http,
@@ -160,6 +178,11 @@ def landed(lander: Lander) -> list[RawPayload]:
     return [payload for _, payloads, _, _ in lander.calls for payload in payloads]
 
 
+def steps(lander: Lander) -> list[str]:
+    """What the run did, without the transactions it did it in."""
+    return [event for event in lander.events if event not in ("open", "close")]
+
+
 class TestPagesAreLandedBeforeSaving:
     def test_each_commit_batch_lands_once_on_the_run_thread_before_it_saves(self):
         players = (candidate(1), candidate(2), candidate(3))
@@ -167,19 +190,38 @@ class TestPagesAreLandedBeforeSaving:
 
         run_service(site_for(*players), lander, *players, batch_size=2)
 
-        assert lander.events == ["land", "persist", "land", "persist"]
+        assert steps(lander) == [
+            "read 2",
+            "land",
+            "persist",
+            "read 1",
+            "land",
+            "persist",
+        ]
         assert [
             (source, len(payloads), batch, on_main_thread)
             for source, payloads, batch, on_main_thread in lander.calls
         ] == [("capspace", 2, True, True), ("capspace", 1, True, True)]
         assert {payload.content_type for payload in landed(lander)} == {"text/html"}
 
-    def test_a_preview_never_lands(self):
+    def test_a_preview_neither_reads_the_stored_inputs_nor_lands(self):
         lander = Lander()
 
         run_service(site_for(candidate(1)), lander, candidate(1), dry_run=True)
 
-        assert lander.calls == []
+        assert steps(lander) == ["persist"]
+
+    def test_the_stored_inputs_are_read_in_a_transaction_closed_before_landing(self):
+        lander = Lander(unchanged=True)
+
+        run_service(site_for(candidate(1)), lander, candidate(1))
+
+        landing_call = lander.events.index("land")
+        assert lander.events[landing_call - 3 : landing_call] == [
+            "open",
+            "read 1",
+            "close",
+        ]
 
     def test_an_unchanged_batch_is_not_saved_and_counts_as_skipped(self):
         players = (candidate(1), candidate(2))
@@ -187,7 +229,7 @@ class TestPagesAreLandedBeforeSaving:
 
         summary = run_service(site_for(*players), lander, *players)
 
-        assert lander.events == ["land"]
+        assert steps(lander) == ["read 2", "land"]
         assert summary["records_skipped"] == 2
         assert (summary["records_created"], summary["records_updated"]) == (0, 0)
 
@@ -252,6 +294,118 @@ class TestPagesAreLandedBeforeSaving:
             f"{base}-2",
             f"{base}-3",
         ]
+
+
+class TestAnUnansweredRequestPreventsASkip:
+    def run_unchanged(
+        self, site: Site, *players: Candidate, fallback: bool = False
+    ) -> Lander:
+        lander = Lander(unchanged=True)
+        run_service(
+            site,
+            lander,
+            *players,
+            http=ProfileHttpOptions(max_attempts=1, capwages_fallback=fallback),
+        )
+        return lander
+
+    def test_the_batch_is_landed_once_and_saved(self):
+        players = (candidate(1), candidate(2))
+        site = site_for(*players)
+        site.statuses[profile_url("8100002")] = [0]
+
+        lander = self.run_unchanged(site, *players)
+
+        assert steps(lander) == ["read 2", "land", "persist"]
+        assert len(landed(lander)) == 1
+
+    def test_answered_fallback_addresses_do_not_hide_it(self):
+        site = Site(pages={}, statuses={profile_url("8100001"): [0]})
+
+        lander = self.run_unchanged(site, candidate(1), fallback=True)
+
+        assert len(landed(lander)) == 1
+        assert steps(lander)[-1] == "persist"
+
+    @pytest.mark.parametrize("status", (404, 403))
+    def test_an_answer_that_is_only_a_status_is_still_skipped(self, status):
+        site = Site(pages={}, statuses={profile_url("8100001"): [status]})
+
+        lander = self.run_unchanged(site, candidate(1))
+
+        assert steps(lander)[-1] == "land"
+
+    def test_a_player_without_an_nhl_id_does_not_prevent_it(self):
+        nameless = replace(candidate(2), nhl_id=None)
+
+        lander = self.run_unchanged(site_for(candidate(1)), candidate(1), nameless)
+
+        assert steps(lander)[-1] == "land"
+
+
+STORED = ContractBatchInputs(
+    season_caps={2008: 5, 2009: 6},
+    team_lookup={"det": 900, "ana": 901},
+    stint_teams={1: {2008: (900,), 2009: (900, 901)}, 2: {2008: (901,)}},
+)
+
+
+class TestKeysCarryTheStoredInputs:
+    def key(self, inputs: ContractBatchInputs) -> str:
+        lander = Lander()
+        run_service(site_for(candidate(1)), lander, candidate(1), inputs=inputs)
+        (payload,) = landed(lander)
+        return payload.external_key
+
+    @pytest.mark.parametrize(
+        "equal",
+        [
+            pytest.param(
+                ContractBatchInputs(
+                    season_caps={2009: 6, 2008: 5},
+                    team_lookup={"ana": 901, "det": 900},
+                    stint_teams={1: {2009: (901, 900), 2008: (900,)}},
+                ),
+                id="another-order",
+            ),
+            pytest.param(
+                replace(STORED, season_caps={2008: 5, 2009: 6, 2010: None}),
+                id="season-without-a-cap",
+            ),
+            pytest.param(
+                replace(STORED, stint_teams={1: STORED.stint_teams[1]}),
+                id="another-players-stints",
+            ),
+        ],
+    )
+    def test_what_a_save_would_not_use_leaves_the_key_alone(self, equal):
+        assert self.key(equal) == self.key(STORED)
+
+    @pytest.mark.parametrize(
+        "changed",
+        [
+            pytest.param(
+                replace(STORED, season_caps={2008: 5, 2009: 7}), id="cap-changed"
+            ),
+            pytest.param(
+                replace(STORED, season_caps={2008: 5, 2009: 6, 2010: 7}),
+                id="cap-added",
+            ),
+            pytest.param(
+                replace(STORED, team_lookup={"det": 902, "ana": 901}), id="team-id"
+            ),
+            pytest.param(
+                replace(STORED, team_lookup={"dtr": 900, "ana": 901}), id="team-name"
+            ),
+            pytest.param(
+                replace(STORED, stint_teams={1: {2008: (900,), 2009: (900,)}}),
+                id="stint-removed",
+            ),
+            pytest.param(replace(STORED, stint_teams={}), id="no-stints"),
+        ],
+    )
+    def test_a_changed_input_changes_the_key(self, changed):
+        assert self.key(changed) != self.key(STORED)
 
 
 class TestLandedIdentity:
@@ -326,13 +480,47 @@ class Landing:
         finally:
             engine.dispose()
 
-    def write(self, statement: str) -> None:
+    def write(self, statement: str, **values: object) -> None:
         engine = create_engine(self.url)
         try:
             with engine.begin() as connection:
-                connection.execute(text(statement))
+                connection.execute(text(statement), values)
         finally:
             engine.dispose()
+
+    def set_salary_cap(self, year: int, cap: int | None) -> None:
+        self.write(
+            "UPDATE seasons SET salary_cap_cents=:cap WHERE start_year=:year",
+            year=year,
+            cap=cap,
+        )
+
+    def add_second_player(self, nhl_id: str | None = "8100002") -> None:
+        self.write(
+            "INSERT INTO players (id, first_name, last_name, primary_position) "
+            "VALUES (8002, 'Fixture', 'Second', 'C')"
+        )
+        self.write(
+            "INSERT INTO skater_season_stats (player_id, season_start_year, "
+            "stat_scope, game_type, source_id, games_played) "
+            "SELECT 8002, 2008, 'TOTAL', 2, id, 1 "
+            "FROM data_sources WHERE code = 'nhl'"
+        )
+        if nhl_id is not None:
+            self.write(
+                "INSERT INTO player_external_ids (player_id, source_id, external_id) "
+                "SELECT 8002, id, :nhl_id FROM data_sources WHERE code = 'nhl'",
+                nhl_id=nhl_id,
+            )
+
+    def read_season_values(self, column: str) -> dict[int, object]:
+        """One column of the stored contract seasons, by season."""
+        return {
+            season: value
+            for season, value in self.read(
+                text(f"SELECT season_start_year, {column} FROM contract_seasons")
+            )
+        }
 
     def read_clean_rows(self) -> dict[str, list[tuple]]:
         return {
@@ -391,6 +579,199 @@ SELECT_LAST_RUN = text(
 )
 
 
+@pytest.fixture
+def seasons(landing) -> Generator[None]:
+    """Restore the migrated seasons after a test adds or edits one."""
+    before = {
+        year: cap
+        for year, cap in landing.read(
+            text("SELECT start_year, salary_cap_cents FROM seasons")
+        )
+    }
+    try:
+        yield
+    finally:
+        landing.write("TRUNCATE contracts, player_team_stints CASCADE")
+        landing.write(
+            "DELETE FROM seasons WHERE start_year <> ALL(:years)", years=list(before)
+        )
+        for year, cap in before.items():
+            landing.set_salary_cap(year, cap)
+
+
+def was_skipped(summary: Mapping[str, int]) -> bool:
+    """Whether a run of one profile skipped it, rather than saved or refused it.
+
+    A reconciliation conflict also counts as a skipped record.
+    """
+    return (
+        summary["records_skipped"] == 1
+        and "contracts_matched" not in summary
+        and "reconciliation_conflicts" not in summary
+    )
+
+
+def team_column_site(team: str) -> Site:
+    """The fixture page, naming the owning team of its last season."""
+    head, middle, tail = profile_page("8467514").split("<td>NMC</td>")
+    page = f"{head}<td>NMC</td><td></td>{middle}<td>NMC</td><td>{team}</td>{tail}"
+    return datsyuk_site(
+        body=page.replace("<th>Clause</th>", "<th>Clause</th><th>Team</th>")
+    )
+
+
+@pytest.mark.integration
+class TestStoredInputsDecideTheSkip:
+    def test_an_added_cap_fills_the_blank_percentage(self, landing, seasons):
+        landing.set_salary_cap(2009, None)
+        ingest(datsyuk_site())
+        assert landing.read_season_values("cap_percentage")[2009] is None
+        assert was_skipped(ingest(datsyuk_site()))
+        landing.set_salary_cap(2009, 6_700_000_000)
+
+        summary = ingest(datsyuk_site())
+
+        assert summary["records_skipped"] == 0
+        assert landing.read_season_values("cap_percentage")[2009] == Decimal("0.1")
+        assert was_skipped(ingest(datsyuk_site()))
+
+    def test_a_changed_cap_processes_the_same_page(self, landing, seasons):
+        ingest(datsyuk_site())
+        landing.write("UPDATE contract_seasons SET cap_percentage = NULL")
+        landing.set_salary_cap(2009, 6_700_000_000)
+
+        assert ingest(datsyuk_site())["records_skipped"] == 0
+        assert landing.read_season_values("cap_percentage")[2009] == Decimal("0.1")
+
+    def test_a_cap_outside_the_seasons_a_save_reads_changes_nothing(
+        self, landing, seasons
+    ):
+        ingest(datsyuk_site())
+        landing.set_salary_cap(2010, 1)
+
+        assert was_skipped(ingest(datsyuk_site()))
+
+    def test_a_season_the_first_roster_run_added_does_not_reload_the_second(
+        self, landing, seasons
+    ):
+        ((newest,),) = landing.read(text("SELECT max(start_year) FROM seasons"))
+        landing.write(
+            "INSERT INTO player_team_stints (player_id, season_start_year, team_id) "
+            "VALUES (8001, :newest, 900)",
+            newest=newest,
+        )
+        page = (
+            profile_page("8467514")
+            .replace("2009-2010", f"{newest + 1}-{newest + 2}")
+            .replace("2008-2009", f"{newest}-{newest + 1}")
+        )
+
+        def ingest_roster() -> dict[str, int]:
+            return capspace_client.ingest_current_contracts(
+                datsyuk_site(body=page), season=newest, horizon_years=1, workers=1
+            )
+
+        first = ingest_roster()
+        assert first["contract_seasons_created"] == 2
+        assert landing.read(
+            text(
+                "SELECT salary_cap_cents FROM seasons WHERE start_year > :y"
+            ).bindparams(y=newest)
+        ) == [(None,)]
+        assert was_skipped(ingest_roster())
+
+        landing.set_salary_cap(newest + 1, 6_700_000_000)
+
+        assert ingest_roster()["records_skipped"] == 0
+        assert landing.read_season_values("cap_percentage")[newest + 1] == Decimal(
+            "0.1"
+        )
+
+    def test_an_added_stint_fills_the_blank_owning_team(self, landing):
+        ingest(datsyuk_site())
+        assert landing.read_season_values("owning_team_id") == {2008: None, 2009: None}
+        landing.write(
+            "INSERT INTO player_team_stints (player_id, season_start_year, team_id) "
+            "VALUES (8001, 2008, 900)"
+        )
+
+        summary = ingest(datsyuk_site())
+
+        assert summary["records_skipped"] == 0
+        assert landing.read_season_values("owning_team_id") == {2008: 900, 2009: None}
+        assert was_skipped(ingest(datsyuk_site()))
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            pytest.param("Anaheim Ducks", id="named-team"),
+            # A CapSpace save adds no team, so even a bare one is a change.
+            pytest.param("ANA", id="only-an-abbreviation"),
+        ],
+    )
+    def test_an_added_team_fills_the_blank_owning_team(self, landing, name):
+        site = team_column_site("ANA")
+        ingest(site)
+        assert landing.read_season_values("owning_team_id") == {2008: None, 2009: None}
+        assert was_skipped(ingest(site))
+        landing.write(
+            "INSERT INTO teams (id, abbreviation, name) VALUES (901, 'ANA', :name)",
+            name=name,
+        )
+
+        summary = ingest(site)
+
+        assert summary["records_skipped"] == 0
+        assert landing.read_season_values("owning_team_id") == {2008: None, 2009: 901}
+        assert was_skipped(ingest(site))
+
+    def test_a_rewritten_team_that_shares_its_name_changes_nothing(self, landing):
+        landing.write(
+            "INSERT INTO teams (id, abbreviation, name) "
+            "VALUES (901, 'DTC', 'Detroit Red Wings')"
+        )
+        ingest(datsyuk_site())
+        # Moves the row behind the other one, as every roster run does.
+        landing.write("UPDATE teams SET updated_at = now() WHERE id = 900")
+
+        assert was_skipped(ingest(datsyuk_site()))
+
+
+@pytest.mark.integration
+class TestABatchWithAnUnansweredRequest:
+    def test_it_is_processed_and_the_failure_is_recorded(self, landing, monkeypatch):
+        def skip_wait(seconds: float) -> None:
+            return None
+
+        monkeypatch.setattr(profile_http.time, "sleep", skip_wait)
+        landing.add_second_player()
+        second_url = profile_url("8100002")
+        pages = {**datsyuk_site().pages, second_url: profile_page("8100002")}
+        ingest(Site(pages=pages))
+
+        summary = ingest(Site(pages=pages, statuses={second_url: [0, 0, 0, 0]}))
+
+        assert summary["contracts_matched"] == 1
+        assert summary["profiles_failed"] == 1
+        assert landing.read(
+            text(
+                "SELECT external_key, payload->>'status' FROM source_records "
+                "WHERE entity_type = 'capspace_player_profile' AND ingestion_run_id = "
+                "(SELECT max(id) FROM ingestion_runs) ORDER BY external_key"
+            )
+        ) == [("8100002", "failed"), ("8467514", "succeeded")]
+
+    def test_a_player_without_an_nhl_id_does_not_prevent_a_skip(self, landing):
+        landing.add_second_player(nhl_id=None)
+        ingest(datsyuk_site())
+
+        summary = ingest(datsyuk_site())
+
+        assert summary["players_without_nhl_ids"] == 1
+        assert summary["records_skipped"] == 2
+        assert "contracts_matched" not in summary
+
+
 @pytest.mark.integration
 class TestRepeatedRuns:
     def test_identical_pages_change_nothing_and_count_as_skipped(self, landing):
@@ -405,29 +786,8 @@ class TestRepeatedRuns:
         assert second["records_skipped"] == 1
         assert landing.read(SELECT_LAST_RUN) == [("succeeded", 1, 0, 0)]
 
-    def test_each_batch_is_skipped_on_its_own(self, landing, database):
-        with database.begin() as connection:
-            connection.execute(
-                text(
-                    "INSERT INTO players (id, first_name, last_name, "
-                    "primary_position) VALUES (8002, 'Fixture', 'Second', 'C')"
-                )
-            )
-            connection.execute(
-                text(
-                    "INSERT INTO player_external_ids "
-                    "(player_id, source_id, external_id) "
-                    "SELECT 8002, id, '8100002' FROM data_sources WHERE code = 'nhl'"
-                )
-            )
-            connection.execute(
-                text(
-                    "INSERT INTO skater_season_stats (player_id, season_start_year, "
-                    "stat_scope, game_type, source_id, games_played) "
-                    "SELECT 8002, 2008, 'TOTAL', 2, id, 1 "
-                    "FROM data_sources WHERE code = 'nhl'"
-                )
-            )
+    def test_each_batch_is_skipped_on_its_own(self, landing):
+        landing.add_second_player()
         first_page = datsyuk_site().pages
         second_url = profile_url("8100002")
         ingest(

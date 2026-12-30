@@ -138,6 +138,27 @@ class HistoricalContractService:
     context: IngestionContext | None = None
     land: SourceLander = land_source
 
+    def land_batch(
+        self,
+        batch: tuple[Candidate, ...],
+        results: tuple[ProfileResult, ...],
+        options: HistoricalContractOptions,
+    ) -> bool:
+        """Land a batch's pages; say whether saving the batch can be skipped."""
+        # Read in its own transaction, closed before the landing call opens one. A
+        # change made after this read still changes the keys of the next run.
+        with self.repository_factory() as repository:
+            inputs = repository.load_batch_inputs(batch, options)
+        # CapWages fallback pages land with the run that fetched them.
+        unchanged = self.land(
+            ProfileSource.CAPSPACE,
+            build_batch_payloads(results, options, inputs),
+            batch=True,
+        )
+        # A request without a response lands nothing, so the pages alone cannot
+        # show that this player has a failure to record.
+        return unchanged and all(result.was_answered for result in results)
+
     def run(
         self, options: HistoricalContractOptions, *, dry_run: bool
     ) -> dict[str, int]:
@@ -193,13 +214,8 @@ class HistoricalContractService:
                 )
             unchanged = False
             if not dry_run:
-                # CapWages fallback pages land with the run that fetched them.
                 with report_batch_failure("landing", committed, dry_run=dry_run):
-                    unchanged = self.land(
-                        ProfileSource.CAPSPACE,
-                        build_batch_payloads(results, options),
-                        batch=True,
-                    )
+                    unchanged = self.land_batch(batch, results, options)
             if unchanged:
                 batch_summary = {"records_skipped": count_skipped_profiles(results)}
             else:

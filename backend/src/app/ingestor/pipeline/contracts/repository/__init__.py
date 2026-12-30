@@ -21,6 +21,7 @@ from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     CandidateSelection,
+    ContractBatchInputs,
     ContractSeason,
     ParsedContract,
     ProfileResult,
@@ -218,7 +219,11 @@ def select_current_roster_candidates(
 
 
 def load_team_lookup(connection: Connection) -> dict[str, int]:
-    rows = connection.execute(select(Team.id, Team.abbreviation, Team.name))
+    # Names are not unique. Without an order, a rewritten row could change which
+    # team a shared name means, although no team changed.
+    rows = connection.execute(
+        select(Team.id, Team.abbreviation, Team.name).order_by(Team.id)
+    )
     lookup: dict[str, int] = {}
     for team_id, abbreviation, name in rows:
         for value in (abbreviation, name):
@@ -250,18 +255,24 @@ def load_persistence_context(
     )
 
 
-def load_player_stint_teams(
-    connection: Connection, player_id: int
-) -> dict[int, tuple[int, ...]]:
+def load_stint_teams(
+    connection: Connection, player_ids: Iterable[int]
+) -> dict[int, dict[int, tuple[int, ...]]]:
+    """Team ids by player, then by season, in no particular order."""
     rows = connection.execute(
-        select(PlayerTeamStint.season_start_year, PlayerTeamStint.team_id)
+        select(
+            PlayerTeamStint.player_id,
+            PlayerTeamStint.season_start_year,
+            PlayerTeamStint.team_id,
+        )
         .distinct()
-        .where(PlayerTeamStint.player_id == player_id)
+        .where(PlayerTeamStint.player_id.in_(list(player_ids)))
     )
-    teams_by_season: dict[int, list[int]] = {}
-    for season, team_id in rows:
-        teams_by_season.setdefault(int(season), []).append(int(team_id))
-    return {season: tuple(team_ids) for season, team_ids in teams_by_season.items()}
+    stints: dict[int, dict[int, tuple[int, ...]]] = {}
+    for player_id, season, team_id in rows:
+        teams = stints.setdefault(int(player_id), {})
+        teams[int(season)] = (*teams.get(int(season), ()), int(team_id))
+    return stints
 
 
 def resolve_team_id(
@@ -623,7 +634,9 @@ def persist_contracts(
     season_caps = persistence.season_caps
     available = set(season_caps)
     team_lookup = persistence.team_lookup
-    stint_teams = {} if preview else load_player_stint_teams(connection, player_id)
+    stint_teams = (
+        {} if preview else load_stint_teams(connection, (player_id,)).get(player_id, {})
+    )
     targets = frozenset(result.candidate.missing_seasons)
     pending_seasons: list[dict[str, object]] = []
     for contract in normalize_contracts(contracts, nhl_id, source_code):
@@ -876,6 +889,10 @@ class ContractRepository(Protocol):
         self, options: HistoricalContractOptions
     ) -> tuple[Candidate, ...]: ...
 
+    def load_batch_inputs(
+        self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
+    ) -> ContractBatchInputs: ...
+
     def persist_batch(
         self,
         candidates: tuple[Candidate, ...],
@@ -918,6 +935,21 @@ class PostgresContractRepository:
                 nhl_id=options.nhl_id,
                 force=options.force,
             )
+        )
+
+    def load_batch_inputs(
+        self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
+    ) -> ContractBatchInputs:
+        """Read what persist_batch would read, for every player in the batch."""
+        context = load_persistence_context(
+            self.connection, options.first_season, options.last_season
+        )
+        return ContractBatchInputs(
+            season_caps=context.season_caps,
+            team_lookup=context.team_lookup,
+            stint_teams=load_stint_teams(
+                self.connection, (item.player_id for item in candidates)
+            ),
         )
 
     def persist_batch(

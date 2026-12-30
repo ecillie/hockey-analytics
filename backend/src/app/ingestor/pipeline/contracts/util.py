@@ -1,11 +1,13 @@
 """Exact source amount, season, text, and signing date conversion."""
 
+import hashlib
 import json
 import re
 from collections import Counter
 from collections.abc import Iterable
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
+    ContractBatchInputs,
     HistoricalContractOptions,
     ProfileResult,
     ProfileSource,
@@ -37,12 +39,14 @@ def normalize_page(content: bytes) -> bytes:
 
 
 def build_batch_payloads(
-    results: Iterable[ProfileResult], options: HistoricalContractOptions
+    results: Iterable[ProfileResult],
+    options: HistoricalContractOptions,
+    inputs: ContractBatchInputs,
 ) -> tuple[RawPayload, ...]:
     """One payload for each page, keyed by every input to what it persists."""
     return tuple(
         RawPayload(
-            external_key=build_page_key(page.url, result.candidate, options),
+            external_key=build_page_key(page.url, result.candidate, options, inputs),
             content=normalize_page(page.content),
             content_type="text/html",
         )
@@ -52,13 +56,39 @@ def build_batch_payloads(
 
 
 def build_page_key(
-    url: str, candidate: Candidate, options: HistoricalContractOptions
+    url: str,
+    candidate: Candidate,
+    options: HistoricalContractOptions,
+    inputs: ContractBatchInputs,
 ) -> str:
     targets = ",".join(map(str, sorted(candidate.missing_seasons)))
     return (
         f"{url} player={candidate.player_id} targets={targets} "
-        f"range={options.first_season}-{options.last_season}"
+        f"range={options.first_season}-{options.last_season} "
+        f"inputs={digest_player_inputs(inputs, candidate.player_id)}"
     )
+
+
+def digest_player_inputs(inputs: ContractBatchInputs, player_id: int) -> str:
+    """A short digest that is equal whenever a save would use equal stored values.
+
+    Seasons without a cap are left out: a save can insert such a season itself,
+    and counting it would reload the next identical run for nothing. A save
+    inserts no team and no stint, so each of those counts.
+    """
+    stints = inputs.stint_teams.get(player_id, {})
+    encoded = json.dumps(
+        [
+            sorted(
+                (season, cap)
+                for season, cap in inputs.season_caps.items()
+                if cap is not None
+            ),
+            sorted(inputs.team_lookup.items()),
+            sorted((season, sorted(teams)) for season, teams in stints.items()),
+        ]
+    )
+    return hashlib.sha256(encoded.encode()).hexdigest()[:16]
 
 
 def parse_money_cents(value: object, *, rounding: str = ROUND_HALF_UP) -> int | None:

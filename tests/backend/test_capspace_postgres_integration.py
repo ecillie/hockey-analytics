@@ -23,7 +23,7 @@ from app.ingestor.pipeline.errors import MissingSourceSnapshotError
 from app.ingestor.pipeline.landing import force_reload
 from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
 from app.ingestor.pipeline.contracts import repository as persistence
-from sqlalchemy import text
+from sqlalchemy import event, text
 from app.ingestor.pipeline.contracts.tests.postgres import (
     FixtureSession,
     HistoricalFixtureSession,
@@ -2018,6 +2018,56 @@ class TestCandidatesAreSelectedOncePerPlayer:
         assert session.requests == ["https://cap-space.com/person/nhl:8467514"]
         assert sorted(row["external_key"] for row in records) == keys
         assert [row["player_id"] for row in contracts] == [8201]
+
+
+@pytest.mark.integration
+class TestBatchInputsAreReadTogether:
+    def test_one_read_covers_the_players_of_the_batch(
+        self, candidate_players, database
+    ):
+        with database.begin() as connection:
+            connection.execute(
+                text(
+                    """INSERT INTO player_team_stints
+                           (player_id,season_start_year,team_id,joined_on)
+                       VALUES (8300,2008,900,'2008-10-01')"""
+                )
+            )
+        batch = tuple(
+            Candidate(
+                player_id=player_id,
+                first_name="Fixture",
+                last_name="Player",
+                nhl_id=None,
+                missing_seasons=(2008,),
+            )
+            for player_id in (8201, 8300, 8302)
+        )
+        statements = []
+
+        def record_statement(connection, cursor, statement, *rest):
+            statements.append(statement)
+
+        with database.connect() as connection:
+            event.listen(connection, "before_cursor_execute", record_statement)
+            inputs = persistence.PostgresContractRepository(
+                connection=connection
+            ).load_batch_inputs(
+                batch, HistoricalContractOptions(first_season=2016, last_season=2017)
+            )
+
+        assert len(statements) == 3
+        assert sorted(inputs.season_caps) == list(range(2006, 2018))
+        assert inputs.team_lookup == {
+            "det": 900,
+            "detroit red wings": 900,
+            "ana": 901,
+            "anaheim ducks": 901,
+        }
+        assert {
+            player_id: {season: sorted(teams) for season, teams in stints.items()}
+            for player_id, stints in inputs.stint_teams.items()
+        } == {8201: {2008: [900, 901]}, 8300: {2008: [900]}}
 
 
 @pytest.mark.integration

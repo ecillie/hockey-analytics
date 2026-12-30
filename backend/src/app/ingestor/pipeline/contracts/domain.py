@@ -1,6 +1,7 @@
 """Immutable contract values with isolated source snapshots."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum, auto
@@ -61,6 +62,16 @@ class StoredContract:
     player_id: int
     signing_team_id: int | None
     total_value_cents: int | None
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class ContractBatchInputs:
+    """The stored values, besides the pages, that decide what a batch saves."""
+
+    season_caps: Mapping[int, int | None]
+    team_lookup: Mapping[str, int]
+    stint_teams: Mapping[int, Mapping[int, tuple[int, ...]]]
+    """Team ids by player id, then by season."""
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -167,6 +178,15 @@ class ProfileResult:
     @property
     def error(self) -> str | None:
         return None if isinstance(self.outcome, ContractsFound) else self.outcome.detail
+
+    @property
+    def was_answered(self) -> bool:
+        """Whether the address this result reports on gave any response.
+
+        An error status is a response. Other addresses in ``pages``, such as
+        fallback ones, say nothing about this one.
+        """
+        return any(page.url == self.url for page in self.pages)
 
     @property
     def target_seasons_covered(self) -> frozenset[int]:

@@ -6,7 +6,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Barrier, Lock
 from typing import Self
-from app.ingestor.pipeline.contracts.domain import Candidate, ProfileResult
+from app.ingestor.pipeline.contracts.domain import (
+    Candidate,
+    ContractBatchInputs,
+    ProfileResult,
+)
 from app.ingestor.pipeline.contracts.domain import StoredContract
 from app.ingestor.pipeline.contracts.errors import ReconciliationFailure
 from app.ingestor.pipeline.contracts.options import (
@@ -102,6 +106,11 @@ class EmptyContractRepository:
         self, options: HistoricalContractOptions
     ) -> tuple[Candidate, ...]:
         return self.candidates
+
+    def load_batch_inputs(
+        self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
+    ) -> ContractBatchInputs:
+        return ContractBatchInputs(season_caps={}, team_lookup={}, stint_teams={})
 
     def persist_batch(
         self,
