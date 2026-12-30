@@ -29,7 +29,7 @@ SECOND_KEY = f"schedule/{SECOND_DATE}/{SEASON}"
 KEYS = {FIRST_KEY, SECOND_KEY}
 
 
-def encode_page(day: str, game_id: int, next_date: str | None) -> bytes:
+def encode_page(day: str, game_id: int | None, next_date: str | None) -> bytes:
     """Compact, as the feed sends it, and unlike json.dumps' default spacing."""
     game = {
         "id": game_id,
@@ -38,12 +38,20 @@ def encode_page(day: str, game_id: int, next_date: str | None) -> bytes:
         "homeTeam": {"abbrev": "BBB", "score": 3},
         "gameState": "FINAL",
     }
-    body = {"nextStartDate": next_date, "gameWeek": [{"date": day, "games": [game]}]}
+    games = [] if game_id is None else [game]
+    body = {"nextStartDate": next_date, "gameWeek": [{"date": day, "games": games}]}
     return json.dumps(body, separators=(",", ":")).encode()
 
 
 FIRST_PAGE = encode_page(FIRST_DATE, 2025020001, SECOND_DATE)
 SECOND_PAGE = encode_page(SECOND_DATE, 2025020002, None)
+THIRD_DATE = f"{SEASON}-10-15"
+# With the first page: three pages, two rows and one game, so that a count shows
+# which of them it counts.
+UNEVEN_PAGES = {
+    SECOND_DATE: encode_page(SECOND_DATE, 2025020001, THIRD_DATE),
+    THIRD_DATE: encode_page(THIRD_DATE, None, None),
+}
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -158,7 +166,9 @@ class TestLandingBeforeSaving:
         assert land.landed() == {f"schedule/{first_date}/{SEASON + 1}": page}
 
     def test_an_unchanged_set_is_not_persisted(self):
-        service, land = build_service(ScheduleBytesSession(), unchanged=True)
+        service, land = build_service(
+            ScheduleBytesSession(replaced=UNEVEN_PAGES), unchanged=True
+        )
 
         summary = service.ingest()
 
@@ -170,7 +180,7 @@ class TestLandingBeforeSaving:
             summary.counts.records_created,
             summary.counts.records_updated,
             summary.counts.records_skipped,
-        ) == (0, 0, 0, 2)
+        ) == (0, 0, 0, 3)
 
     @pytest.mark.parametrize(
         ("content", "reason"),
@@ -318,10 +328,10 @@ class TestBothFailing:
         assert logged_context == context_fields
 
 
-def run_schedule() -> dict[str, int | str | list[str]]:
-    return ingestion.ingest_schedule(
-        ScheduleBytesSession(), season=SEASON, minimum_games=1
-    )
+def run_schedule(
+    session: ScheduleBytesSession = ScheduleBytesSession(),
+) -> dict[str, int | str | list[str]]:
+    return ingestion.ingest_schedule(session, season=SEASON, minimum_games=1)
 
 
 def read_row_versions(engine) -> dict[str, list[str]]:
@@ -341,18 +351,19 @@ class TestScheduleRuns:
     def test_a_second_run_on_identical_responses_changes_nothing(
         self, migrated_database
     ):
-        first = run_schedule()
+        session = ScheduleBytesSession(replaced=UNEVEN_PAGES)
+        first = run_schedule(session)
         before = read_row_versions(migrated_database)
 
-        second = run_schedule()
+        second = run_schedule(session)
 
-        assert first["games"] == 2
+        assert first["games"] == 1
         assert second == {
             "games": 0,
             "records_read": 0,
             "records_created": 0,
             "records_updated": 0,
-            "records_skipped": 2,
+            "records_skipped": 3,
             "reconciliation_policy": "retain_missing",
         }
         assert read_row_versions(migrated_database) == before
@@ -365,8 +376,8 @@ class TestScheduleRuns:
                 )
             ).all()
         assert [tuple(run) for run in runs] == [
-            ("succeeded", 2, 0),
-            ("succeeded", 0, 2),
+            ("succeeded", 2, 1),
+            ("succeeded", 0, 3),
         ]
 
     def test_forcing_a_reload_persists_an_unchanged_set(self, migrated_database):

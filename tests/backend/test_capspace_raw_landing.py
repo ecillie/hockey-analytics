@@ -19,10 +19,13 @@ from sqlalchemy import create_engine, text
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     ContractBatchInputs,
+    FetchedPage,
     HistoricalContractOptions,
     ProfileHttpOptions,
     ProfileResult,
+    ProfileSource,
     ProfileStatuses,
+    build_parsed_profile,
 )
 from app.ingestor.pipeline.contracts.repository import (
     http as profile_http,
@@ -489,6 +492,31 @@ class TestAnUnansweredRequestPreventsASkip:
         )
 
         assert steps(lander)[-1] == "land"
+
+
+class TestABuiltFallbackResult:
+    CAPWAGES_URL = "https://capwages.com/players/fixture-player-1"
+
+    @pytest.mark.parametrize(
+        ("answered_url", "was_answered"),
+        [
+            pytest.param(profile_url("8100001"), True, id="capspace"),
+            pytest.param(CAPWAGES_URL, False, id="only-the-fallback"),
+        ],
+    )
+    def test_it_reports_on_the_capspace_address(self, answered_url, was_answered):
+        built = build_parsed_profile(
+            candidate=candidate(1),
+            url=self.CAPWAGES_URL,
+            contracts=(),
+            source_code=ProfileSource.CAPWAGES,
+            fallback_attempted=True,
+            primary_url=profile_url("8100001"),
+        )
+
+        result = replace(built, pages=(FetchedPage(url=answered_url, content=b""),))
+
+        assert result.was_answered is was_answered
 
 
 STORED = ContractBatchInputs(
@@ -1004,8 +1032,8 @@ class TestStoredInputsDecideTheSkip:
     def test_a_name_two_teams_share_means_the_one_with_the_highest_id(
         self, landing, database
     ):
-        # Added in this order, so the order of the rows would choose 901.
-        for team_id, abbreviation in ((902, "DTC"), (901, "DTB")):
+        # The order of the rows and that of the abbreviations would choose 901.
+        for team_id, abbreviation in ((902, "DTB"), (901, "DTC")):
             landing.write(
                 "INSERT INTO teams (id, abbreviation, name) "
                 "VALUES (:id, :abbreviation, 'Detroit Red Wings')",
@@ -1019,8 +1047,8 @@ class TestStoredInputsDecideTheSkip:
         assert lookup == {
             "detroit red wings": 902,
             "det": 900,
-            "dtb": 901,
-            "dtc": 902,
+            "dtb": 902,
+            "dtc": 901,
         }
 
 

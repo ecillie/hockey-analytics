@@ -94,13 +94,13 @@ class TestAlembicCommandLogging:
             assert "CREATE TABLE players" in completed.stdout
             assert "20261228_0001" in completed.stdout
             rendered = [
-                item for item in events if item["event"] == "migration.step_rendered"
+                item["revision"]
+                for item in events
+                if item["event"] == "migration.step_rendered"
             ]
-            assert len(rendered) == (2 if level == "DEBUG" else 0)
-            assert {item["revision"] for item in rendered} <= {
-                "20261220_0001",
-                "20261228_0001",
-            }
+            assert rendered == (
+                ["20261220_0001", "20261228_0001"] if level == "DEBUG" else []
+            )
         if level == "INFO":
             assert not any(item["severity"] == "DEBUG" for item in events)
 

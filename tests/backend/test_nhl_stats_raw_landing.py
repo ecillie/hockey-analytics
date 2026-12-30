@@ -195,7 +195,9 @@ class TestLandingBeforeParsing:
             ),
         ],
     )
-    def test_a_refused_response_is_landed_with_the_rest(self, content, reason):
+    def test_a_refused_response_is_landed_with_the_rest(
+        self, content, reason, ingestor_json_log
+    ):
         service, land = build_service(PageSession(replaced={("goalie", 3): content}))
 
         with pytest.raises(ValueError, match=reason):
@@ -205,8 +207,9 @@ class TestLandingBeforeParsing:
         assert landed[f"goalie/summary/{SEASON}/3/0"] == content
         assert len(landed) == 7
         assert land.repository.snapshots == []
+        assert ingestor_json_log.getvalue() == ""
 
-    def test_a_failed_request_still_lands_what_was_fetched(self):
+    def test_a_failed_request_still_lands_what_was_fetched(self, ingestor_json_log):
         failure = requests.ConnectionError("fixture")
         service, land = build_service(PageSession(replaced={("goalie", 3): failure}))
 
@@ -215,6 +218,7 @@ class TestLandingBeforeParsing:
 
         assert len(land.landed()) == 6
         assert land.repository.snapshots == []
+        assert ingestor_json_log.getvalue() == ""
 
     def test_an_empty_job_is_landed_then_refused(self):
         content = b'{"data": [], "total": 0}'

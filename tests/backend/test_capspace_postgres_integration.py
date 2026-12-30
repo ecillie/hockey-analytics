@@ -625,6 +625,16 @@ def apply_page(body, *, force=False):
     )
 
 
+def apply_tracked_page(body, *, force=False):
+    return capspace_client.ingest_historical_contracts(
+        FixtureSession(body=body),
+        first_season=2008,
+        last_season=2012,
+        workers=1,
+        force=force,
+    )
+
+
 RICH_CONTRACT = {
     "player_id": 8201,
     "signing_team_id": 901,
@@ -1042,11 +1052,19 @@ EMPTIED_VALUES = [
 
 @pytest.mark.integration
 class TestForcedRerunMovesOnlyTheFilledRowsUpdateTime:
+    @pytest.mark.parametrize(
+        "apply",
+        [
+            pytest.param(apply_page, id="untracked"),
+            # Only a tracked run could skip the page as unchanged.
+            pytest.param(apply_tracked_page, id="tracked"),
+        ],
+    )
     @pytest.mark.parametrize(("table", "target", "assignment"), EMPTIED_VALUES)
     def test_one_empty_value_moves_one_row(
-        self, rich_player, database, table, target, assignment
+        self, rich_player, database, table, target, assignment, apply
     ):
-        apply_page(RICH_PAGE)
+        apply(RICH_PAGE)
         applied = read_raw_rows(database)
         with database.begin() as connection:
             emptied = connection.execute(
@@ -1055,7 +1073,7 @@ class TestForcedRerunMovesOnlyTheFilledRowsUpdateTime:
                 )
             ).scalar_one()
 
-        apply_page(RICH_PAGE, force=True)
+        apply(RICH_PAGE, force=True)
 
         after = read_raw_rows(database)
         for position, name in enumerate(("contracts", "contract_seasons")):

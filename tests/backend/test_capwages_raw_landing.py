@@ -323,20 +323,26 @@ class TestPagesAreLandedBeforeParsing:
             pytest.param(None, {}, id="no-context"),
         ],
     )
+    @pytest.mark.parametrize(
+        "landing_error",
+        [
+            pytest.param(RawLandingError(source="capwages"), id="storage"),
+            pytest.param(RuntimeError("fixture"), id="other"),
+        ],
+    )
     def test_an_unparsable_index_is_logged_when_landing_fails_too(
-        self, context, context_fields, ingestor_json_log
+        self, landing_error, context, context_fields, ingestor_json_log
     ):
-        storage_error = RawLandingError(source="capwages")
-
-        with pytest.raises(RawLandingError) as raised:
+        with pytest.raises(RuntimeError) as raised:
             run_service(
                 Site(pages={INDEX_URL: "not an index"}),
-                Lander(failure=storage_error),
+                Lander(failure=landing_error),
                 Repository(),
                 context=context,
             )
 
-        assert raised.value is storage_error
+        assert raised.value is landing_error
+        assert isinstance(raised.value.__cause__, StorageUnavailableError)
         (line,) = ingestor_json_log.getvalue().splitlines()
         warning = json.loads(line)
         assert warning["event"] == "ingestion.fetch_failed"

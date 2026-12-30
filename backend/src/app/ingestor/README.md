@@ -108,14 +108,15 @@ Does not belong here: HTTP routes or read queries for the API.
 A run stores each response or file under `raw/<source>/<date>/<sha256>` in the
 `ingestion-data` container, which is a folder under the storage root locally. It
 records each one in `source_records`. CapSpace pages have their session token
-blanked and NHL standings have their request time blanked. Everything else is
-stored as received.
+blanked. NHL standings have the value of `standingsDateTimeUtc` blanked, because
+it changes on each request. Everything else is stored as received.
 
 A run still requests every page. It skips parsing and saving when the stored
 pages repeat those of the same job's last successful run. MoneyPuck, NHL stats,
 rosters and schedule compare the whole set. CapSpace compares one batch at a
-time, and also processes the batch again when a request got no response or a
-player's latest recorded outcome differs from the new one.
+time. It also processes the batch again when the last attempt of a CapSpace
+request got no response, or when a player's latest recorded outcome differs from
+the new one.
 
 Some database changes also cause a reload:
 
@@ -149,7 +150,9 @@ uv run python -m app.ingestor.sources.capspace.capspace --apply --force
 
 Correcting a salary cap does not replace a cap percentage that CapSpace already
 stored, even with `--force`. The CapSpace stages and the CapWages fallback only
-fill a blank one.
+fill a blank one. The CapWages active job (`ingest_capwages`, which no command
+runs) is the exception: it replaces the stored percentage of the contract seasons
+it saves, and keeps it only when the season has no salary cap.
 
 Data flow: source -> `pipeline` (land raw, parse, rules, persist, record) ->
 `db` -> PostgreSQL; `derived` reads stored data and writes back.

@@ -204,10 +204,11 @@ class ProfileResult:
 
     @property
     def was_answered(self) -> bool:
-        """Whether the CapSpace request for this player got any response.
+        """Whether the last attempt of this player's CapSpace request got a response.
 
-        An error status is a response. Fallback addresses in ``pages`` say
-        nothing about it, even when this result came from one of them.
+        An error status is a response, but one to an earlier attempt does not
+        count. Fallback addresses in ``pages`` say nothing about it, even when
+        this result came from one of them.
         """
         address = self.url if self.primary_url is None else self.primary_url
         return any(page.url == address for page in self.pages)
@@ -235,6 +236,7 @@ def build_parsed_profile(
     html: str | None = None,
     source_code: ProfileSource = ProfileSource.CAPSPACE,
     fallback_attempted: bool = False,
+    primary_url: str | None = None,
     primary_status: ProfileStatus | None = None,
     fallback_status: ProfileStatus | None = None,
 ) -> ProfileResult:
@@ -250,6 +252,7 @@ def build_parsed_profile(
         html=html,
         source_code=source_code,
         fallback_attempted=fallback_attempted,
+        primary_url=primary_url,
         primary_status=primary_status,
         fallback_status=fallback_status,
     )
