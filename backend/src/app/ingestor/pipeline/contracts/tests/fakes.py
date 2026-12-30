@@ -5,6 +5,7 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Barrier, Lock
+from types import MappingProxyType
 from typing import Self
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
@@ -119,6 +120,7 @@ class EmptyContractRepository:
         options: HistoricalContractOptions,
         *,
         dry_run: bool,
+        raw_uris: Mapping[int, str] = MappingProxyType({}),
     ) -> Mapping[str, int]:
         return self.summary
 

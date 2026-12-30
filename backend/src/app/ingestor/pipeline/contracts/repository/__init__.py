@@ -53,7 +53,9 @@ from sqlalchemy import (
     Boolean,
     ColumnElement,
     Select,
+    Text,
     case,
+    cast,
     exists,
     func,
     insert,
@@ -66,6 +68,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.orm import aliased
 
 DEFAULT_FIRST_SEASON = HistoricalContractOptions().first_season
 DEFAULT_LAST_SEASON = HistoricalContractOptions().last_season
@@ -712,10 +715,14 @@ def persist_contracts(
 
 
 def build_source_record_values(
-    source_id: int, source_code: str, candidate: Candidate, payload: dict[str, object]
+    source_id: int,
+    source_code: str,
+    candidate: Candidate,
+    payload: dict[str, object],
+    raw_uri: str | None,
 ) -> dict[str, object]:
+    """A status record for one outcome. Its hash covers the outcome, not the page."""
     encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
-    safe_payload = json.loads(encoded)
     return {
         "source_id": source_id,
         "entity_type": f"{source_code}_player_profile",
@@ -723,7 +730,8 @@ def build_source_record_values(
         if candidate.nhl_id is not None
         else str(candidate.player_id),
         "payload_hash": hashlib.sha256(encoded.encode()).hexdigest(),
-        "payload": safe_payload,
+        "status": str(payload["status"]),
+        "raw_uri": raw_uri,
     }
 
 
@@ -732,10 +740,18 @@ def save_source_records_bulk(
     source_id: int,
     source_code: str,
     records: Iterable[tuple[Candidate, dict[str, object]]],
+    *,
+    raw_uris: Mapping[int, str] = MappingProxyType({}),
 ) -> None:
     run_id = current_run_id.get()
     values = [
-        build_source_record_values(source_id, source_code, candidate, payload)
+        build_source_record_values(
+            source_id,
+            source_code,
+            candidate,
+            payload,
+            raw_uris.get(candidate.player_id),
+        )
         | {"ingestion_run_id": run_id}
         for candidate, payload in records
     ]
@@ -841,11 +857,18 @@ def count_missing_by_player(
 
 
 def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
-    # One labelled expression: a second "status" key would be a second bound
-    # parameter, and PostgreSQL would reject the grouping.
-    status = SourceRecord.payload["status"].astext.label("status")
-    rows = connection.execute(
-        select(DataSource.code, status, func.count())
+    """Each player once per source, under the outcome of its latest record."""
+    records = (
+        select(
+            DataSource.code.label("source"),
+            SourceRecord.external_key,
+            # Rows written before the status column was used keep it in the payload.
+            func.coalesce(
+                SourceRecord.status, SourceRecord.payload["status"].astext
+            ).label("status"),
+            SourceRecord.fetched_at,
+            SourceRecord.id,
+        )
         .select_from(SourceRecord)
         .join(DataSource, DataSource.id == SourceRecord.source_id)
         .where(
@@ -856,7 +879,47 @@ def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
                 & (SourceRecord.entity_type == "capwages_player_profile"),
             )
         )
-        .group_by(DataSource.code, status)
+        .subquery()
+    )
+    # A player without an NHL ID is recorded under the player id. Once the
+    # player has one, both keys must count as that player.
+    nhl_source = aliased(DataSource)
+    later_nhl_id = (
+        select(PlayerExternalId.external_id)
+        .join(nhl_source, nhl_source.id == PlayerExternalId.source_id)
+        .where(
+            nhl_source.code == "nhl",
+            cast(PlayerExternalId.player_id, Text) == records.c.external_key,
+            PlayerExternalId.external_id != "",
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
+    keyed = select(
+        records,
+        case(
+            (
+                records.c.status == ProfileStatus.NO_NHL_ID,
+                func.coalesce(later_nhl_id, records.c.external_key),
+            ),
+            else_=records.c.external_key,
+        ).label("player_key"),
+    ).subquery()
+    latest = (
+        select(keyed.c.source, keyed.c.status)
+        .distinct(keyed.c.source, keyed.c.player_key)
+        .order_by(
+            keyed.c.source,
+            keyed.c.player_key,
+            keyed.c.fetched_at.desc(),
+            keyed.c.id.desc(),
+        )
+        .subquery()
+    )
+    rows = connection.execute(
+        select(latest.c.source, latest.c.status, func.count()).group_by(
+            latest.c.source, latest.c.status
+        )
     )
     outcomes: dict[str, dict[str, int]] = {}
     for source_code, outcome, count in rows:
@@ -900,6 +963,7 @@ class ContractRepository(Protocol):
         options: HistoricalContractOptions,
         *,
         dry_run: bool,
+        raw_uris: Mapping[int, str] = MappingProxyType({}),
     ) -> Mapping[str, int]: ...
 
     def coverage_counts(
@@ -959,6 +1023,7 @@ class PostgresContractRepository:
         options: HistoricalContractOptions,
         *,
         dry_run: bool,
+        raw_uris: Mapping[int, str] = MappingProxyType({}),
     ) -> Mapping[str, int]:
         summary: Counter[str] = Counter()
         source_ids: dict[str, int] = {
@@ -968,7 +1033,11 @@ class PostgresContractRepository:
         if not dry_run:
             for code, records in group_source_records(candidates, results).items():
                 save_source_records_bulk(
-                    self.connection, source_ids[code], code, records
+                    self.connection,
+                    source_ids[code],
+                    code,
+                    records,
+                    raw_uris=raw_uris,
                 )
         successful = tuple(
             result for result in results if result.status is ProfileStatus.SUCCEEDED

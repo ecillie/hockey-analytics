@@ -75,6 +75,15 @@ class ContractBatchInputs:
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
+class BatchLanding:
+    """What landing a batch's pages decided and stored."""
+
+    unchanged: bool
+    raw_uris: Mapping[int, str]
+    """The stored page each player's result came from, by player id."""
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
 class ActivePlayer:
     name: str
     slug: str

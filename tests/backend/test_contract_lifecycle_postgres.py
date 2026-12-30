@@ -269,7 +269,7 @@ class TestContractSourceOwnership:
         assert missing_nhl_id.session.calls == []
         with open_database_cursor(missing_nhl_id.connection) as cursor:
             cursor.execute(
-                "SELECT external_key,payload->>'status' FROM source_records "
+                "SELECT external_key,status FROM source_records "
                 "WHERE entity_type <> 'raw_payload'"
             )
             assert cursor.fetchone() == ("10001", "no_nhl_id")

@@ -81,7 +81,10 @@ def save_in_run(engine: Engine, run_id: int | None, value: int) -> None:
                 text(f"SELECT id FROM {DataSource.__tablename__} WHERE code = 'nhl'")
             ).scalar_one()
             save_source_records_bulk(
-                connection, source_id, "capspace", [(candidate, {"v": value})]
+                connection,
+                source_id,
+                "capspace",
+                [(candidate, {"status": "succeeded", "v": value})],
             )
     finally:
         current_run_id.reset(token)

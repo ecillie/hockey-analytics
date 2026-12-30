@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     ContractBatchInputs,
@@ -26,6 +26,7 @@ from app.ingestor.pipeline.contracts.errors import (
     SigningDateParseError,
 )
 from app.ingestor.pipeline.landing.domain import RawPayload
+from app.ingestor.pipeline.landing.schemas import RawLanding
 from dateutil.parser import parse as parse_date
 
 
@@ -53,6 +54,27 @@ def build_batch_payloads(
         for result in results
         for page in result.pages
     )
+
+
+def collect_result_raw_uris(
+    results: Iterable[ProfileResult],
+    options: HistoricalContractOptions,
+    inputs: ContractBatchInputs,
+    landings: Sequence[RawLanding],
+) -> dict[int, str]:
+    """Where the page of each result's own address was stored, by player id.
+
+    A result whose request got no response has no page, so it is left out.
+    """
+    stored = {landing.external_key: landing.raw_uri for landing in landings}
+    keys = (
+        (
+            result.candidate.player_id,
+            build_page_key(result.url, result.candidate, options, inputs),
+        )
+        for result in results
+    )
+    return {player_id: stored[key] for player_id, key in keys if key in stored}
 
 
 def build_page_key(

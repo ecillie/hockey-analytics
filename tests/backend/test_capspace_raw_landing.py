@@ -10,6 +10,7 @@ from decimal import Decimal
 import os
 from pathlib import Path
 from threading import current_thread, main_thread
+from types import MappingProxyType
 
 import pytest
 import requests
@@ -36,6 +37,7 @@ from app.ingestor.pipeline.contracts.tests.postgres import seed_player
 from app.ingestor.pipeline.landing import (
     RawLandingError,
     RawPayload,
+    SourceLanding,
     force_reload,
     force_reload_enabled,
 )
@@ -105,14 +107,14 @@ class Lander:
 
     def __call__(
         self, source_code: str, payloads: Sequence[RawPayload], *, batch: bool = False
-    ) -> bool:
+    ) -> SourceLanding:
         self.events.append("land")
         self.calls.append(
             (source_code, tuple(payloads), batch, current_thread() is main_thread())
         )
         if self.failure is not None and len(self.calls) == self.failing_call:
             raise self.failure
-        return self.unchanged
+        return SourceLanding(landings=(), unchanged=self.unchanged)
 
 
 NO_INPUTS = ContractBatchInputs(season_caps={}, team_lookup={}, stint_teams={})
@@ -142,6 +144,7 @@ class Repository:
         options: HistoricalContractOptions,
         *,
         dry_run: bool,
+        raw_uris: Mapping[int, str] = MappingProxyType({}),
     ) -> Mapping[str, int]:
         self.events.append("persist")
         return {}
@@ -885,7 +888,7 @@ class TestABatchWithAnUnansweredRequest:
         assert summary["profiles_failed"] == 1
         assert landing.read(
             text(
-                "SELECT external_key, payload->>'status' FROM source_records "
+                "SELECT external_key, status FROM source_records "
                 "WHERE entity_type = 'capspace_player_profile' AND ingestion_run_id = "
                 "(SELECT max(id) FROM ingestion_runs) ORDER BY external_key"
             )

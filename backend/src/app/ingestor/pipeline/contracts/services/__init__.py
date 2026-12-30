@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from app.ingestor.pipeline.contracts.domain import (
+    BatchLanding,
     Candidate,
     CandidateSelection,
     ProfileResult,
@@ -29,13 +30,18 @@ from app.ingestor.pipeline.contracts.policy import (
 from app.ingestor.pipeline.contracts.util import (
     build_batch_payloads,
     calculate_profile_metrics,
+    collect_result_raw_uris,
     count_skipped_profiles,
     count_unprocessed_records,
 )
 from app.ingestor.pipeline.contracts.repository import (
     ContractRepositoryFactory,
 )
-from app.ingestor.pipeline.landing import RawPayload, land_source
+from app.ingestor.pipeline.landing import (
+    RawPayload,
+    SourceLanding,
+    land_source_pages,
+)
 from app.ingestor.pipeline.tracking.errors import IngestionBatchError
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
@@ -46,7 +52,7 @@ from app.util.observability.domain import LogLevel
 
 
 class SourceLander(Protocol):
-    """Stores one source's payloads; says whether they can be skipped."""
+    """Stores one source's payloads; says where, and whether to skip them."""
 
     def __call__(
         self,
@@ -54,7 +60,7 @@ class SourceLander(Protocol):
         payloads: Sequence[RawPayload],
         *,
         batch: bool = False,
-    ) -> bool: ...
+    ) -> SourceLanding: ...
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -136,28 +142,34 @@ class HistoricalContractService:
     repository_factory: ContractRepositoryFactory
     fetcher: ProfileFetcher
     context: IngestionContext | None = None
-    land: SourceLander = land_source
+    land: SourceLander = land_source_pages
 
     def land_batch(
         self,
         batch: tuple[Candidate, ...],
         results: tuple[ProfileResult, ...],
         options: HistoricalContractOptions,
-    ) -> bool:
+    ) -> BatchLanding:
         """Land a batch's pages; say whether saving the batch can be skipped."""
         # Read in its own transaction, closed before the landing call opens one. A
         # change made after this read still changes the keys of the next run.
         with self.repository_factory() as repository:
             inputs = repository.load_batch_inputs(batch, options)
         # CapWages fallback pages land with the run that fetched them.
-        unchanged = self.land(
+        landing = self.land(
             ProfileSource.CAPSPACE,
             build_batch_payloads(results, options, inputs),
             batch=True,
         )
         # A request without a response lands nothing, so the pages alone cannot
         # show that this player has a failure to record.
-        return unchanged and all(result.was_answered for result in results)
+        return BatchLanding(
+            unchanged=landing.unchanged
+            and all(result.was_answered for result in results),
+            raw_uris=collect_result_raw_uris(
+                results, options, inputs, landing.landings
+            ),
+        )
 
     def run(
         self, options: HistoricalContractOptions, *, dry_run: bool
@@ -212,17 +224,21 @@ class HistoricalContractService:
                     },
                     level=LogLevel.WARNING,
                 )
-            unchanged = False
+            landed = BatchLanding(unchanged=False, raw_uris={})
             if not dry_run:
                 with report_batch_failure("landing", committed, dry_run=dry_run):
-                    unchanged = self.land_batch(batch, results, options)
-            if unchanged:
+                    landed = self.land_batch(batch, results, options)
+            if landed.unchanged:
                 batch_summary = {"records_skipped": count_skipped_profiles(results)}
             else:
                 with report_batch_failure("persist", committed, dry_run=dry_run):
                     with self.repository_factory() as repository:
                         batch_summary = repository.persist_batch(
-                            batch, results, options, dry_run=dry_run
+                            batch,
+                            results,
+                            options,
+                            dry_run=dry_run,
+                            raw_uris=landed.raw_uris,
                         )
             committed.update(batch_summary)
             committed.update(profile_metrics)

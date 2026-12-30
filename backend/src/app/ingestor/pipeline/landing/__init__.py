@@ -4,6 +4,7 @@ import hashlib
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import exists, select, tuple_
@@ -52,6 +53,14 @@ def force_reload(enabled: bool) -> Generator[None]:
         force_reload_enabled.reset(token)
 
 
+@dataclass(slots=True, kw_only=True, frozen=True)
+class SourceLanding:
+    """What one landing call stored, and whether the source can skip it."""
+
+    landings: tuple[RawLanding, ...]
+    unchanged: bool
+
+
 def land_source(
     source_code: str, payloads: Sequence[RawPayload], *, batch: bool = False
 ) -> bool:
@@ -61,6 +70,13 @@ def land_source(
     such as the season or the target seasons, not only the URL. Otherwise the
     same bytes fetched for different inputs are wrongly skipped.
     """
+    return land_source_pages(source_code, payloads, batch=batch).unchanged
+
+
+def land_source_pages(
+    source_code: str, payloads: Sequence[RawPayload], *, batch: bool = False
+) -> SourceLanding:
+    """land_source, also returning where each payload was stored."""
     settings = load_storage_settings()
     try:
         with (
@@ -74,7 +90,10 @@ def land_source(
                 payloads=payloads,
                 fetched_at=datetime.now(UTC),
             )
-            return is_unchanged(connection, landings=landings, batch=batch)
+            return SourceLanding(
+                landings=landings,
+                unchanged=is_unchanged(connection, landings=landings, batch=batch),
+            )
     except StorageUnavailableError as error:
         raise RawLandingError(source=source_code) from error
 
