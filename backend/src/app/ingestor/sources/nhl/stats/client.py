@@ -1,6 +1,5 @@
 """Bounded NHL stats fetching, landing and validation before writes."""
 
-import logging
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager
@@ -24,7 +23,11 @@ from app.ingestor.pipeline.errors import (
     PaginationViolation,
     PayloadViolation,
 )
-from app.ingestor.pipeline.landing import RawPayload, land_source
+from app.ingestor.pipeline.landing import (
+    RawPayload,
+    land_source,
+    log_fetch_failure,
+)
 from app.ingestor.pipeline.repository.http import SourceClient
 from app.ingestor.pipeline.domain import select_stat_layout
 from app.ingestor.pipeline.util import decode_page
@@ -43,8 +46,6 @@ from app.ingestor.pipeline.schemas import (
     validate_payload,
 )
 
-
-logger = logging.getLogger(__name__)
 
 type SourceClientFactory = Callable[[], AbstractContextManager[SourceClient]]
 
@@ -97,12 +98,7 @@ class NhlStatsService:
                 error.add_note(
                     f"An NHL stats fetch had already failed: {failures[0]!r}"
                 )
-                context_fields = {} if self.context is None else self.context.fields
-                logger.warning(
-                    "NHL stats fetch failed",
-                    exc_info=failures[0],
-                    extra=context_fields | {"event": "ingestion.fetch_failed"},
-                )
+                log_fetch_failure(failures[0], self.context)
             raise
         if len(failures) > 0:
             raise failures[0]

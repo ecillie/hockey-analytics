@@ -22,6 +22,7 @@ from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.ingestor.pipeline.errors import MissingSourceSnapshotError
 from app.ingestor.sources.capwages.persist import (
     load_capwages_summary,
+    load_contract_inputs,
     open_active_repository,
 )
 
@@ -335,13 +336,22 @@ def save(incoming):
 # Stored rows that exist before a run.
 
 
-def add_team(connection, team_id, abbreviation, *, name=None, city=None, nhl=None):
+def add_team(
+    connection,
+    team_id,
+    abbreviation,
+    *,
+    name=None,
+    city=None,
+    nhl=None,
+    franchise=None,
+):
     connection.execute(
         text(
             """INSERT INTO teams
                    (id,abbreviation,name,city,nhl_team_id,nhl_franchise_id,
                     created_at,updated_at)
-               VALUES (:id,:abbreviation,:name,:city,:nhl,:nhl,:at,:at)"""
+               VALUES (:id,:abbreviation,:name,:city,:nhl,:franchise,:at,:at)"""
         ),
         {
             "id": team_id,
@@ -349,6 +359,7 @@ def add_team(connection, team_id, abbreviation, *, name=None, city=None, nhl=Non
             "name": abbreviation if name is None else name,
             "city": city,
             "nhl": nhl,
+            "franchise": franchise,
             "at": SEEDED_AT,
         },
     )
@@ -2024,6 +2035,7 @@ class TestTeamsNamedByTheSnapshot:
                 name="Detroit Red Wings",
                 city="Detroit",
                 nhl=17,
+                franchise=17,
             )
             add_team(connection, 902, "NYR", name="New York Rangers")
 
@@ -2057,6 +2069,27 @@ class TestTeamsNamedByTheSnapshot:
             "BOS": team_row("BOS") | NEW_ROW,
             "TOR": team_row("TOR") | NEW_ROW,
         }
+
+
+class TestStoredInputsCountOnlyTeamsWithDetails:
+    @pytest.mark.parametrize(
+        "detail",
+        [
+            pytest.param({"name": "Detroit Red Wings"}, id="name"),
+            pytest.param({"city": "Detroit"}, id="city"),
+            pytest.param({"nhl": 17}, id="nhl-team-id"),
+            pytest.param({"franchise": 12}, id="nhl-franchise-id"),
+        ],
+    )
+    def test_one_detail_is_enough_to_count_a_team(self, detail, database):
+        with database.begin() as connection:
+            add_team(connection, 901, "DET", **detail)
+            # As a save inserts a missing team, with only its abbreviation.
+            add_team(connection, 902, "NYR")
+
+            stored = load_contract_inputs(connection)
+
+        assert stored.team_ids == {"DET": 901}
 
 
 # The full run: index page, profile pages and one failed profile.

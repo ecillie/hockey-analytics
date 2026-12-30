@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from functools import partial
 import hashlib
 import json
 from typing import Protocol, runtime_checkable
@@ -26,7 +27,11 @@ from app.ingestor.pipeline.contracts.repository.http import (
     ActiveProfileResponse,
     ActiveSessionFactory,
 )
-from app.ingestor.pipeline.landing import RawPayload, land_source
+from app.ingestor.pipeline.landing import (
+    RawPayload,
+    land_after_failure,
+    land_source,
+)
 from app.ingestor.pipeline.repository.http import (
     report_request_recovery,
 )
@@ -113,7 +118,9 @@ class ActiveContractService:
 
     def land_pages(self, pages: Mapping[str, ActiveProfileResponse]) -> bool:
         # Read in its own transaction, closed before the landing call opens one. A
-        # change made after this read still changes the keys of the next run.
+        # change made after this read changes the keys of the next run, unless it
+        # is reverted before that run reads again: then the pages can be skipped
+        # although this run saved them with the changed value.
         with self.repository_factory() as repository:
             inputs = digest_stored_inputs(repository.load_stored_inputs())
         return self.land(
@@ -130,8 +137,10 @@ class ActiveContractService:
                 index.text, minimum_rows=options.minimum_players
             )
             return parse_active_players(active, minimum_rows=options.minimum_players)
-        except Exception:
-            self.land_pages({INDEX_URL: index})
+        except Exception as failure:
+            land_after_failure(
+                partial(self.land_pages, {INDEX_URL: index}), failure, self.context
+            )
             raise
 
     def parse_snapshot(

@@ -42,6 +42,7 @@ from app.ingestor.pipeline.repository import (
     load_source_ids as _source_ids,
 )
 from app.ingestor.pipeline.repository import (
+    load_team_ids,
     upsert_player,
 )
 from app.ingestor.pipeline.util import (
@@ -392,19 +393,17 @@ def load_contract_inputs(connection: Connection) -> StoredContractInputs:
             Season.salary_cap_cents.is_not(None)
         )
     )
-    teams = connection.execute(
-        select(TeamRecord.abbreviation, TeamRecord.id).where(
+    return StoredContractInputs(
+        salary_caps={year: cap for year, cap in caps},
+        team_ids=load_team_ids(
+            connection,
             or_(
                 TeamRecord.name != TeamRecord.abbreviation,
                 TeamRecord.city.is_not(None),
                 TeamRecord.nhl_team_id.is_not(None),
                 TeamRecord.nhl_franchise_id.is_not(None),
-            )
-        )
-    )
-    return StoredContractInputs(
-        salary_caps={year: cap for year, cap in caps},
-        team_ids={abbreviation: team_id for abbreviation, team_id in teams},
+            ),
+        ),
     )
 
 

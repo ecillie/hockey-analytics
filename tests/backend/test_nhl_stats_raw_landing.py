@@ -2,11 +2,9 @@
 
 import hashlib
 import json
-import logging
 import re
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from io import StringIO
 
 import pytest
 import requests
@@ -26,12 +24,7 @@ from app.ingestor.sources.nhl.stats.client import NhlStatsService
 from app.ingestor.sources.nhl.stats.rules import NhlStatsOptions
 from app.ingestor.sources.nhl.tests.fakes import MemoryNhlStatsRepository
 from app.util.environment import load_storage_settings
-from app.util.observability.domain import (
-    InvocationContext,
-    LogFormat,
-    LoggingSettings,
-)
-from app.util.observability.sinks import build_diagnostic_handler
+from app.util.observability.domain import InvocationContext
 from app.util.storage import open_store
 
 SEASON = 2025
@@ -152,22 +145,6 @@ def build_service(
     return service, land
 
 
-@pytest.fixture
-def stats_log(monkeypatch, caplog) -> Generator[StringIO]:
-    """What the NHL stats module writes, as the production JSON formatter puts it."""
-    output = StringIO()
-    handler = build_diagnostic_handler(LoggingSettings(format=LogFormat.JSON), output)
-    target = logging.getLogger("app.ingestor.sources.nhl.stats.client")
-    # caplog sets and restores the level with setLevel, which also clears the
-    # levels every logger has cached. Without that, the progress a tracked run
-    # reports here at DEBUG stays switched off for the tests that run later.
-    caplog.set_level(logging.DEBUG, logger=target.name)
-    monkeypatch.setattr(target, "handlers", [handler])
-    monkeypatch.setattr(target, "propagate", False)
-    yield output
-    handler.close()
-
-
 def expected_pages() -> dict[str, bytes]:
     return {
         f"{kind}/summary/{SEASON}/{game_type}/{start}": encode_page(
@@ -272,7 +249,7 @@ class TestLandingBeforeParsing:
         ],
     )
     def test_a_storage_error_names_the_fetch_error_and_stays_contained(
-        self, context, context_fields, stats_log
+        self, context, context_fields, ingestor_json_log
     ):
         storage_error = RawLandingError(source="nhl")
         failure = requests.ConnectionError("fixture refused")
@@ -290,7 +267,8 @@ class TestLandingBeforeParsing:
         assert contained[0] is storage_error
         (note,) = storage_error.__notes__
         assert "ConnectionError('fixture refused')" in note
-        (line,) = stats_log.getvalue().splitlines()
+        line, containing_line = ingestor_json_log.getvalue().splitlines()
+        assert json.loads(containing_line)["event"] == "ingestion.source_unavailable"
         warning = json.loads(line)
         assert warning["event"] == "ingestion.fetch_failed"
         assert warning["severity"] == "WARNING"
@@ -303,7 +281,7 @@ class TestLandingBeforeParsing:
         assert logged_context == context_fields
         assert "fixture refused" not in line
 
-    def test_a_storage_error_alone_has_no_note(self, stats_log):
+    def test_a_storage_error_alone_has_no_note(self, ingestor_json_log):
         storage_error = RawLandingError(source="nhl")
         service, _ = build_service(PageSession(), land_failure=storage_error)
 
@@ -312,7 +290,7 @@ class TestLandingBeforeParsing:
 
         assert raised.value is storage_error
         assert getattr(storage_error, "__notes__", []) == []
-        assert stats_log.getvalue() == ""
+        assert ingestor_json_log.getvalue() == ""
 
 
 @pytest.mark.unit

@@ -27,11 +27,14 @@ from app.ingestor.pipeline.contracts.errors import (
     ContractDocumentError,
 )
 from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
-from app.ingestor.pipeline.landing import RawPayload
+from app.ingestor.pipeline.landing import RawLandingError, RawPayload
+from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.sources.capwages.client import (
     ActiveContractService,
     StoredContractInputs,
 )
+from app.util.observability.domain import InvocationContext
+from app.util.storage import StorageUnavailableError
 
 
 INDEX_URL = "https://capwages.com/players/active"
@@ -103,12 +106,20 @@ class Site:
 @dataclass(slots=True, kw_only=True)
 class Lander:
     unchanged: bool = False
+    failure: Exception | None = None
     calls: list[tuple[str, tuple[RawPayload, ...], bool]] = field(default_factory=list)
 
     def __call__(self, source_code: str, payloads: Sequence[RawPayload]) -> bool:
         self.calls.append(
             (source_code, tuple(payloads), current_thread() is main_thread())
         )
+        if self.failure is not None:
+            # As land_source does over the Azure SDK, whose `from None` hides
+            # the error that was being handled when landing started.
+            try:
+                raise StorageUnavailableError("fixture") from None
+            except StorageUnavailableError as error:
+                raise self.failure from error
         return self.unchanged
 
 
@@ -143,10 +154,12 @@ def run_service(
     repository: Repository,
     *,
     ratio: float = 1.0,
+    context: IngestionContext | None = None,
 ) -> dict[str, int | str]:
     service = ActiveContractService(
         session_factory=site.open_session,
         repository_factory=repository.open,
+        context=context,
         land=lander,
     )
     return service.run(
@@ -278,13 +291,75 @@ class TestPagesAreLandedBeforeParsing:
         assert landed_pages(lander)[ANN_URL] == b"not a profile"
         assert repository.saved == []
 
-    def test_an_unparsable_index_is_landed(self):
+    def test_an_unparsable_index_is_landed(self, ingestor_json_log):
         site, lander = Site(pages={INDEX_URL: "not an index"}), Lander()
 
         with pytest.raises(ContractDocumentError):
             run_service(site, lander, Repository())
 
         assert landed_pages(lander) == {INDEX_URL: b"not an index"}
+        assert ingestor_json_log.getvalue() == ""
+
+    @pytest.mark.parametrize(
+        ("context", "context_fields"),
+        [
+            pytest.param(
+                IngestionContext(
+                    invocation=InvocationContext(
+                        invocation_id="fixture-run", source="command", started_ns=0
+                    ),
+                    source="capwages",
+                    stage="ingest_capwages",
+                    run_id=17,
+                ),
+                {
+                    "invocation_id": "fixture-run",
+                    "source": "capwages",
+                    "stage": "ingest_capwages",
+                    "run_id": 17,
+                },
+                id="tracked-run",
+            ),
+            pytest.param(None, {}, id="no-context"),
+        ],
+    )
+    def test_an_unparsable_index_is_logged_when_landing_fails_too(
+        self, context, context_fields, ingestor_json_log
+    ):
+        storage_error = RawLandingError(source="capwages")
+
+        with pytest.raises(RawLandingError) as raised:
+            run_service(
+                Site(pages={INDEX_URL: "not an index"}),
+                Lander(failure=storage_error),
+                Repository(),
+                context=context,
+            )
+
+        assert raised.value is storage_error
+        (line,) = ingestor_json_log.getvalue().splitlines()
+        warning = json.loads(line)
+        assert warning["event"] == "ingestion.fetch_failed"
+        assert warning["severity"] == "WARNING"
+        assert warning["exceptions"][0]["type"] == "ContractDocumentError"
+        assert "StorageUnavailableError" not in line
+        logged_context = {
+            name: warning[name]
+            for name in ("invocation_id", "source", "stage", "run_id")
+            if name in warning
+        }
+        assert logged_context == context_fields
+
+    def test_a_storage_error_alone_logs_no_fetch_failure(self, ingestor_json_log):
+        storage_error = RawLandingError(source="capwages")
+        repository = Repository()
+
+        with pytest.raises(RawLandingError) as raised:
+            run_service(Site(), Lander(failure=storage_error), repository)
+
+        assert raised.value is storage_error
+        assert repository.saved == []
+        assert ingestor_json_log.getvalue() == ""
 
     def test_too_few_profiles_still_fails_after_landing_the_rest(self):
         site = Site(pages={INDEX_URL: index_page(), ANN_URL: "page"})

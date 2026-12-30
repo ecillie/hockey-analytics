@@ -1,7 +1,8 @@
 """Land fetched payloads in storage under their hash and record them."""
 
 import hashlib
-from collections.abc import Generator, Sequence
+import logging
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from app.ingestor.pipeline.landing.errors import (
 )
 from app.ingestor.pipeline.landing.schemas import RawLanding as RawLanding
 from app.ingestor.pipeline.repository import load_source_ids
+from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.errors import UnknownIngestionSourceError
 from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
 from app.util.environment import load_storage_settings
@@ -34,6 +36,8 @@ from app.util.storage.base import (
     StorageUnavailableError,
 )
 
+
+logger = logging.getLogger(__name__)
 
 ENTITY_TYPE = "raw_payload"
 
@@ -96,6 +100,33 @@ def land_source_pages(
             )
     except StorageUnavailableError as error:
         raise RawLandingError(source=source_code) from error
+
+
+def land_after_failure(
+    land: Callable[[], object],
+    failure: Exception,
+    context: IngestionContext | None,
+) -> None:
+    """Land what was received before failure, which the caller then raises.
+
+    When landing raises too, its error replaces failure, and the Azure SDK raises
+    from None, which hides failure from the traceback, so failure is logged here.
+    """
+    try:
+        land()
+    except Exception:
+        log_fetch_failure(failure, context)
+        raise
+
+
+def log_fetch_failure(failure: Exception, context: IngestionContext | None) -> None:
+    """Log a fetch error that a landing error is about to replace."""
+    context_fields = {} if context is None else context.fields
+    logger.warning(
+        "Fetch failed before landing failed",
+        exc_info=failure,
+        extra=context_fields | {"event": "ingestion.fetch_failed"},
+    )
 
 
 def land_raw(

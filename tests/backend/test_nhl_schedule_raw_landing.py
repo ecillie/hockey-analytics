@@ -2,10 +2,8 @@
 
 import hashlib
 import json
-import logging
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from io import StringIO
 
 import pytest
 import requests
@@ -20,12 +18,7 @@ from app.ingestor.sources.nhl.schedule.client import ScheduleService
 from app.ingestor.sources.nhl.schedule.rules import ScheduleOptions
 from app.ingestor.sources.nhl.tests.fakes import MemoryScheduleRepository
 from app.util.environment import load_storage_settings
-from app.util.observability.domain import (
-    InvocationContext,
-    LogFormat,
-    LoggingSettings,
-)
-from app.util.observability.sinks import build_diagnostic_handler
+from app.util.observability.domain import InvocationContext
 from app.util.storage import StorageUnavailableError, open_store
 
 SEASON = 2025
@@ -134,19 +127,6 @@ def build_service(
     return service, land
 
 
-@pytest.fixture
-def schedule_log(monkeypatch, caplog) -> Generator[StringIO]:
-    """What the schedule module writes, as the production JSON formatter puts it."""
-    output = StringIO()
-    handler = build_diagnostic_handler(LoggingSettings(format=LogFormat.JSON), output)
-    target = logging.getLogger("app.ingestor.sources.nhl.schedule.client")
-    caplog.set_level(logging.WARNING, logger=target.name)
-    monkeypatch.setattr(target, "handlers", [handler])
-    monkeypatch.setattr(target, "propagate", False)
-    yield output
-    handler.close()
-
-
 def land_once(session: ScheduleBytesSession) -> dict[str, bytes]:
     service, land = build_service(session)
     service.ingest()
@@ -205,7 +185,7 @@ class TestLandingBeforeSaving:
         ],
     )
     def test_a_refused_page_is_landed_with_the_earlier_ones(
-        self, content, reason, schedule_log
+        self, content, reason, ingestor_json_log
     ):
         service, land = build_service(
             ScheduleBytesSession(replaced={SECOND_DATE: content})
@@ -216,7 +196,7 @@ class TestLandingBeforeSaving:
 
         assert land.landed() == {FIRST_KEY: FIRST_PAGE, SECOND_KEY: content}
         assert land.repository.snapshots == []
-        assert schedule_log.getvalue() == ""
+        assert ingestor_json_log.getvalue() == ""
 
     def test_too_few_games_are_refused_with_the_pages_landed(self):
         service, land = build_service(ScheduleBytesSession(), minimum_games=3)
@@ -227,7 +207,7 @@ class TestLandingBeforeSaving:
         assert set(land.landed()) == KEYS
         assert land.repository.snapshots == []
 
-    def test_a_failed_request_lands_what_was_received(self, schedule_log):
+    def test_a_failed_request_lands_what_was_received(self, ingestor_json_log):
         failure = requests.ConnectionError("fixture")
         service, land = build_service(
             ScheduleBytesSession(replaced={SECOND_DATE: failure})
@@ -238,7 +218,7 @@ class TestLandingBeforeSaving:
 
         assert land.landed() == {FIRST_KEY: FIRST_PAGE}
         assert land.repository.snapshots == []
-        assert schedule_log.getvalue() == ""
+        assert ingestor_json_log.getvalue() == ""
 
     def test_a_failed_first_request_has_nothing_to_land(self):
         failure = requests.ConnectionError("fixture")
@@ -252,7 +232,7 @@ class TestLandingBeforeSaving:
 
         assert land.calls == []
 
-    def test_a_storage_error_alone_logs_no_fetch_failure(self, schedule_log):
+    def test_a_storage_error_alone_logs_no_fetch_failure(self, ingestor_json_log):
         storage_error = RawLandingError(source="nhl")
         service, land = build_service(
             ScheduleBytesSession(), land_failure=storage_error
@@ -263,7 +243,7 @@ class TestLandingBeforeSaving:
 
         assert raised.value is storage_error
         assert land.repository.snapshots == []
-        assert schedule_log.getvalue() == ""
+        assert ingestor_json_log.getvalue() == ""
 
 
 @pytest.mark.unit
@@ -307,7 +287,7 @@ class TestBothFailing:
         ],
     )
     def test_the_storage_error_is_contained_and_the_first_error_logged(
-        self, replaced, first_error, context, context_fields, schedule_log
+        self, replaced, first_error, context, context_fields, ingestor_json_log
     ):
         storage_error = RawLandingError(source="nhl")
         service, _ = build_service(
@@ -322,7 +302,8 @@ class TestBothFailing:
 
         assert len(contained) == 1
         assert contained[0] is storage_error
-        (line,) = schedule_log.getvalue().splitlines()
+        line, containing_line = ingestor_json_log.getvalue().splitlines()
+        assert json.loads(containing_line)["event"] == "ingestion.source_unavailable"
         warning = json.loads(line)
         assert warning["event"] == "ingestion.fetch_failed"
         assert warning["severity"] == "WARNING"

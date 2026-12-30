@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 import json
 
-from sqlalchemy import bindparam, case, func, select, update
+from sqlalchemy import ColumnElement, bindparam, case, func, select, update
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.engine import Connection
 
@@ -41,8 +41,13 @@ def load_source_ids(connection: Connection) -> dict[str, int]:
     return {code: source_id for code, source_id in rows}
 
 
-def load_team_ids(connection: Connection) -> dict[str, int]:
-    rows = connection.execute(select(TeamRecord.abbreviation, TeamRecord.id))
+def load_team_ids(
+    connection: Connection, *conditions: ColumnElement[bool]
+) -> dict[str, int]:
+    """Team id by abbreviation, of the teams that meet every condition given."""
+    rows = connection.execute(
+        select(TeamRecord.abbreviation, TeamRecord.id).where(*conditions)
+    )
     return {abbr: team_id for abbr, team_id in rows}
 
 

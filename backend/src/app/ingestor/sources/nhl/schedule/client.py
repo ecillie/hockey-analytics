@@ -1,11 +1,15 @@
 """Schedule pagination and regular-season validation before writes."""
 
-import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from functools import partial
 from typing import Protocol, runtime_checkable
-from app.ingestor.pipeline.landing import RawPayload, land_source
+from app.ingestor.pipeline.landing import (
+    RawPayload,
+    land_after_failure,
+    land_source,
+)
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
     report_ingestion_progress,
@@ -35,8 +39,6 @@ from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleSnapshot,
 )
 
-logger = logging.getLogger(__name__)
-
 
 @runtime_checkable
 class ScheduleRepository(Protocol):
@@ -57,18 +59,9 @@ class ScheduleService:
             games, records_read = self.fetch_games(received)
         except Exception as failure:
             if len(received) > 0:
-                try:
-                    self.land("nhl", tuple(received))
-                except Exception:
-                    # The storage error replaces the first error, and the Azure
-                    # SDK raises from None, which hides it, so it is logged here.
-                    context_fields = {} if self.context is None else self.context.fields
-                    logger.warning(
-                        "NHL schedule fetch failed",
-                        exc_info=failure,
-                        extra=context_fields | {"event": "ingestion.fetch_failed"},
-                    )
-                    raise
+                land_after_failure(
+                    partial(self.land, "nhl", tuple(received)), failure, self.context
+                )
             raise
         if self.land("nhl", tuple(received)):
             return ScheduleSummary(
