@@ -142,6 +142,13 @@ def parse_csv(text: str, *, source: str) -> list[dict[str, object]]:
     return rows
 
 
+def decode_page(content: bytes, *, source: str) -> object:
+    try:
+        return json.loads(content)
+    except ValueError as error:
+        raise PayloadViolation(source=source, reason="response is not JSON") from error
+
+
 def serialize_summary(
     summary: MoneyPuckSummary | NhlStatsSummary | RosterSummary | ScheduleSummary,
 ) -> dict[str, int | str | list[str]]:

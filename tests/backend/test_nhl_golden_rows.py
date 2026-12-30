@@ -570,7 +570,13 @@ def seed_schedule(connection: Connection) -> None:
 
 
 def ingest_games(session: SchedulePageSession) -> Ingest:
-    return partial(ingestion.ingest_schedule, session, 2025, minimum_games=1)
+    """Persist every run: an unchanged set would otherwise be skipped."""
+
+    def ingest() -> Mapping[str, object]:
+        with force_reload(True):
+            return ingestion.ingest_schedule(session, 2025, minimum_games=1)
+
+    return ingest
 
 
 # Stats

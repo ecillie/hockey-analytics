@@ -33,7 +33,7 @@ from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterOptions,
     NhlRosterSnapshot,
 )
-from app.ingestor.sources.nhl.stats.client import decode_page
+from app.ingestor.pipeline.util import decode_page
 
 logger = logging.getLogger(__name__)
 

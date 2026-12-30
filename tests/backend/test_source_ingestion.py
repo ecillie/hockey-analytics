@@ -399,6 +399,7 @@ class TestScheduleValidation:
                 client=client,
                 repository=repository,
                 options=ScheduleOptions(season=2025, minimum_games=1),
+                land=land_as_changed,
             ),
             repository=repository,
         )
@@ -442,6 +443,7 @@ class TestScheduleValidation:
                 client=client,
                 repository=repository,
                 options=options,
+                land=land_as_changed,
             ),
             repository=repository,
         )
@@ -782,6 +784,7 @@ class TestLocalizedScheduleNormalization:
                 client=client,
                 repository=repository,
                 options=ScheduleOptions(season=2025, minimum_games=1),
+                land=land_as_changed,
             ),
             repository=repository,
         )

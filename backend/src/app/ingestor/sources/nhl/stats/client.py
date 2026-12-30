@@ -1,6 +1,5 @@
 """Bounded NHL stats fetching, landing and validation before writes."""
 
-import json
 import logging
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -28,6 +27,7 @@ from app.ingestor.pipeline.errors import (
 from app.ingestor.pipeline.landing import RawPayload, land_source
 from app.ingestor.pipeline.repository.http import SourceClient
 from app.ingestor.pipeline.domain import select_stat_layout
+from app.ingestor.pipeline.util import decode_page
 from app.ingestor.sources.nhl.stats.parse import (
     normalize_stat_row,
 )
@@ -218,13 +218,6 @@ def build_page_payload(job: StatsJob, start: int, content: bytes) -> RawPayload:
         content=content,
         content_type="application/json",
     )
-
-
-def decode_page(content: bytes, *, source: str) -> object:
-    try:
-        return json.loads(content)
-    except ValueError as error:
-        raise PayloadViolation(source=source, reason="response is not JSON") from error
 
 
 def fetch_stats_pages(
