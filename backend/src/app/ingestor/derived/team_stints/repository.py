@@ -206,7 +206,6 @@ def apply_team_stint_backfill(
     params = build_team_stint_params(first_season, last_season)
     canonical = build_canonical_assignments(**params)
     missing = select_missing_assignments(canonical)
-    # A stint of the picked team counts as stored whether or not it is tagged.
     connection.execute(tag_untagged_stints(canonical))
     inserted = (
         insert(PlayerTeamStint)
