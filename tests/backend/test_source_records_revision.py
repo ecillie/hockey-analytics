@@ -9,7 +9,12 @@ from app.db.models.ingestion import DataSource
 from app.ingestor.pipeline.contracts.domain import Candidate
 from app.ingestor.pipeline.contracts.repository import save_source_records_bulk
 from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
-from app.util.tests.migrations import ROOT, open_migration_database, run_command
+from app.util.tests.migrations import (
+    ROOT,
+    open_migration_database,
+    read_rows,
+    run_command,
+)
 
 pytestmark = [
     pytest.mark.integration,
@@ -61,11 +66,6 @@ def upgraded(database) -> tuple[str, Engine]:
     return database
 
 
-def read_rows(engine: Engine) -> list[tuple[object, ...]]:
-    with engine.connect() as connection:
-        return [tuple(row) for row in connection.execute(SELECT_ROWS)]
-
-
 def save_in_run(engine: Engine, run_id: int | None, value: int) -> None:
     candidate = Candidate(
         player_id=1,
@@ -97,14 +97,14 @@ def create_run(engine: Engine) -> int:
 
 def test_existing_rows_survive_upgrade_and_downgrade(database):
     url, engine = database
-    before = read_rows(engine)
+    before = read_rows(engine, SELECT_ROWS)
 
     run_command(url, *ALEMBIC, "upgrade", REVISION)
-    upgraded_rows = read_rows(engine)
+    upgraded_rows = read_rows(engine, SELECT_ROWS)
     run_command(url, *ALEMBIC, "downgrade", "-1")
 
     assert upgraded_rows == before
-    assert read_rows(engine) == before
+    assert read_rows(engine, SELECT_ROWS) == before
 
 
 def test_a_raw_file_record_needs_no_payload(upgraded):
@@ -113,7 +113,7 @@ def test_a_raw_file_record_needs_no_payload(upgraded):
     with engine.begin() as connection:
         connection.execute(INSERT_RAW_ROW)
 
-    assert read_rows(engine)[-1] == ("raw", "hash-raw", None)
+    assert read_rows(engine, SELECT_ROWS)[-1] == ("raw", "hash-raw", None)
 
 
 def test_a_hash_is_recorded_again_after_a_different_one(upgraded):
@@ -122,7 +122,7 @@ def test_a_hash_is_recorded_again_after_a_different_one(upgraded):
     for value in (1, 2, 1):
         save_in_run(engine, create_run(engine), value)
 
-    hashes = [row[1] for row in read_rows(engine)[1:]]
+    hashes = [row[1] for row in read_rows(engine, SELECT_ROWS)[1:]]
     assert len(hashes) == 3
     assert hashes[0] == hashes[2] != hashes[1]
 
@@ -135,7 +135,7 @@ def test_a_repeated_hash_within_one_run_is_stored_once(upgraded, has_run):
     save_in_run(engine, run_id, 1)
     save_in_run(engine, run_id, 1)
 
-    assert len(read_rows(engine)) == 2
+    assert len(read_rows(engine, SELECT_ROWS)) == 2
 
 
 @pytest.fixture(params=("null-payload", "repeated-hash"))
@@ -152,10 +152,10 @@ def new_style_rows(request, upgraded) -> tuple[str, Engine]:
 
 def test_downgrade_fails_and_keeps_new_style_rows(new_style_rows):
     url, engine = new_style_rows
-    before = read_rows(engine)
+    before = read_rows(engine, SELECT_ROWS)
 
     run_command(url, *ALEMBIC, "downgrade", "-1", success=False)
 
-    assert read_rows(engine) == before
+    assert read_rows(engine, SELECT_ROWS) == before
     current = run_command(url, *ALEMBIC, "current")
     assert REVISION in current.stdout

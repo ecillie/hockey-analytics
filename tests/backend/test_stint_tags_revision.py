@@ -6,7 +6,12 @@ import pytest
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import IntegrityError
 
-from app.util.tests.migrations import ROOT, open_migration_database, run_command
+from app.util.tests.migrations import (
+    ROOT,
+    open_migration_database,
+    read_rows,
+    run_command,
+)
 
 pytestmark = [
     pytest.mark.integration,
@@ -70,19 +75,14 @@ def upgraded(database) -> tuple[str, Engine]:
     return database
 
 
-def read(engine: Engine, statement) -> list[tuple[object, ...]]:
-    with engine.connect() as connection:
-        return [tuple(row) for row in connection.execute(statement)]
-
-
 def test_upgrade_tags_only_active_stints_and_leaves_them_otherwise_alone(database):
     url, engine = database
-    before = read(engine, SELECT_STINTS)
+    before = read_rows(engine, SELECT_STINTS)
 
     run_command(url, *ALEMBIC, "upgrade", REVISION)
 
-    assert read(engine, SELECT_STINTS) == before
-    assert read(engine, SELECT_TAGS) == [
+    assert read_rows(engine, SELECT_STINTS) == before
+    assert read_rows(engine, SELECT_TAGS) == [
         ("ACTIVE", "nhl", False),
         ("MINORS", None, False),
         (None, None, False),
@@ -99,7 +99,7 @@ def test_a_stint_inserted_without_tags_has_no_source(upgraded):
             {"player_id": 1, "team_id": 1, "joined_on": None, "status": "ACTIVE"},
         )
 
-    assert read(engine, SELECT_TAGS)[-1] == ("ACTIVE", None, False)
+    assert read_rows(engine, SELECT_TAGS)[-1] == ("ACTIVE", None, False)
 
 
 def test_an_unknown_source_is_refused(upgraded):
@@ -112,13 +112,13 @@ def test_an_unknown_source_is_refused(upgraded):
 
 def test_downgrade_removes_both_columns_and_keeps_every_stint(database):
     url, engine = database
-    before = read(engine, SELECT_STINTS)
+    before = read_rows(engine, SELECT_STINTS)
     run_command(url, *ALEMBIC, "upgrade", REVISION)
 
     run_command(url, *ALEMBIC, "downgrade", "-1")
 
-    assert read(engine, SELECT_STINTS) == before
-    columns = read(
+    assert read_rows(engine, SELECT_STINTS) == before
+    columns = read_rows(
         engine,
         text(
             "SELECT column_name FROM information_schema.columns "

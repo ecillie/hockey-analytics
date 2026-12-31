@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, Executable, text
 from sqlalchemy.engine import make_url
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import open_database_resources
@@ -99,6 +99,11 @@ def run_command(database_url: str, *arguments: str, success=True):
     if not success and result.returncode == 0:
         raise pytest.fail.Exception(f"command unexpectedly passed: {arguments}")
     return result
+
+
+def read_rows(engine: Engine, statement: Executable) -> list[tuple[object, ...]]:
+    with engine.connect() as connection:
+        return [tuple(row) for row in connection.execute(statement)]
 
 
 ROOT = Path(__file__).parents[5]
