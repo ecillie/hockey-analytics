@@ -84,6 +84,20 @@ DATABASE_URL=postgresql://localhost/hockey_analytics_dev \
   uv run python backend/src/app/db/tooling/backfill_team_stints.py --apply
 ```
 
+Three writers tag `player_team_stints` rows with `source_id` and `is_derived`:
+
+| Writer | `source_id` | `is_derived` |
+| --- | --- | --- |
+| NHL roster save | `nhl` | false |
+| NHL stats save | `nhl` | false |
+| Backfill | the source of the team: `nhl` statistics first, else `moneypuck` | true |
+
+All three fill an empty tag on a matching stint. An NHL roster or stats save
+also takes over a matching derived stint and stores it as `nhl`, not derived.
+The backfill never changes a tagged stint. In a season without a tagged stint,
+it tags a matching untagged stint, and adds its pick beside an untagged stint of
+another team.
+
 Test support follows the same layers. `pipeline/tests` holds the generic fakes
 and scenarios, `pipeline/contracts/tests` holds the contract fakes, fixtures and
 strategies, `sources/capspace/tests` holds the CapSpace transport helper,
