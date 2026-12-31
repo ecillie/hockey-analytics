@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import pytest
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Connection, Engine, TextClause, text
 
 from app.db.tooling import backfill_team_stints
 
@@ -505,8 +505,9 @@ class TestExistingStints:
 
 class TestUntaggedStints:
     """Rejects a rewrite that lets an untagged stint of another team stand for the
-    pick, tags another team or season, lets another season's tag protect this one,
-    counts a tagged stint as missing or inserted, or tags during a dry run."""
+    pick, tags another team or season or a player without statistics, lets the tag of
+    another season or player protect this one, counts a tagged stint as missing or
+    inserted, or tags during a dry run."""
 
     @pytest.fixture
     def stored(self, league):
@@ -534,14 +535,16 @@ class TestUntaggedStints:
                 Stint(player_id=3, team_id=HIGH, joined_on="2011-01-15"),
                 # Another season only.
                 Stint(player_id=4, team_id=LOW, season=SEASON - 1),
-                # No statistics at all.
-                Stint(player_id=6, team_id=MID),
+                # No statistics at all, on the team picked for the others.
+                Stint(player_id=6, team_id=LOW),
                 # Traded, and one of the two teams is the pick.
                 Stint(player_id=7, team_id=LOW, joined_on="2010-10-01"),
                 Stint(player_id=7, team_id=HIGH, joined_on="2011-01-15"),
                 # Tagged in another season only.
                 Stint(player_id=8, team_id=LOW, season=SEASON - 1, source="nhl"),
                 Stint(player_id=8, team_id=LOW),
+                # Another player's tag in the same season.
+                Stint(player_id=9, team_id=MID, source="nhl"),
             ),
         )
         return read_stints(league)
@@ -613,28 +616,65 @@ def commit_once_it_blocks_another(
         writer.commit()
 
 
+def apply_during_write(
+    engine: Engine,
+    repair: RepairCommand,
+    statement: TextClause,
+    values: dict[str, int | str | None],
+) -> dict[str, int | bool]:
+    """Apply while another session holds the write, which commits once they meet."""
+    with (
+        ThreadPoolExecutor(max_workers=1) as pool,
+        engine.connect() as writer,
+    ):
+        writer.execute(statement, values)
+        writer_pid = writer.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        release = pool.submit(commit_once_it_blocks_another, engine, writer, writer_pid)
+
+        summary = repair("--apply")
+
+        assert release.result(), "the apply never met the uncommitted write"
+    return summary
+
+
 class TestStintCommittedWhileApplyRuns:
-    """Rejects a rewrite whose insert raises on a conflicting stint, or reports
-    the planned count as the inserted count."""
+    """Rejects a rewrite whose insert raises on a conflicting stint, reports the
+    planned count as the inserted count, or tags over a tag it waited for."""
 
     def test_the_other_stint_is_kept_and_not_counted_as_inserted(self, league, repair):
         seed(league, stats=(StatRow(table=SKATER),))
-        with (
-            ThreadPoolExecutor(max_workers=1) as pool,
-            league.connect() as writer,
-        ):
-            writer.execute(
-                INSERT_STINT,
-                stint_values(Stint(player_id=1, team_id=LOW, roster_status="ACTIVE")),
-            )
-            writer_pid = writer.execute(text("SELECT pg_backend_pid()")).scalar_one()
-            release = pool.submit(
-                commit_once_it_blocks_another, league, writer, writer_pid
-            )
 
-            summary = repair("--apply")
-
-            assert release.result(), "the insert never met the uncommitted stint"
+        summary = apply_during_write(
+            league,
+            repair,
+            INSERT_STINT,
+            stint_values(Stint(player_id=1, team_id=LOW, roster_status="ACTIVE")),
+        )
 
         assert summary == applied(1, 1, 0)
         assert [row["roster_status"] for row in read_stints(league)] == ["ACTIVE"]
+
+    def test_the_tag_of_an_nhl_save_is_kept_and_not_counted(self, league, repair):
+        # The backfill's own tag would be moneypuck, so either column shows it.
+        seed(
+            league,
+            stats=(StatRow(table=SKATER_ADVANCED),),
+            stints=(Stint(player_id=1, team_id=LOW),),
+        )
+
+        summary = apply_during_write(
+            league,
+            repair,
+            text(
+                """UPDATE player_team_stints
+                   SET source_id = (SELECT id FROM data_sources WHERE code = 'nhl'),
+                       is_derived = false
+                   WHERE player_id = :player_id"""
+            ),
+            {"player_id": 1},
+        )
+
+        assert summary == applied(1, 0, 0)
+        assert [
+            (row["source_id"], row["is_derived"]) for row in read_stints(league)
+        ] == [(read_source_ids(league)["nhl"], False)]
