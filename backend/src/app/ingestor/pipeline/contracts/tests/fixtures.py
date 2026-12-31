@@ -18,6 +18,10 @@ class SavedResponse:
     text: str
     url: str
 
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
+
     def raise_for_status(self) -> None:
         if self.status_code >= 400:
             raise requests.HTTPError(f"HTTP {self.status_code}")
@@ -38,6 +42,14 @@ def read_contract_fixture(name: str) -> str:
         .parents[7]
         .joinpath("tests", "backend", "fixtures", "ingestion", name)
     ).read_text(encoding="utf-8")
+
+
+@pytest.fixture()
+def raw_storage(monkeypatch, tmp_path) -> Path:
+    """A local storage root, which every run that saves lands its pages in."""
+    monkeypatch.delenv("TRADEVALUE_STORAGE_BACKEND", raising=False)
+    monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
+    return tmp_path
 
 
 @pytest.fixture()

@@ -12,7 +12,10 @@ from app.ingestor.pipeline.schemas import MoneyPuckRow, validate_payload
 from app.ingestor.pipeline.tests.fakes import MemorySourceClient
 from app.ingestor.sources.moneypuck.client import MoneyPuckService
 from app.ingestor.sources.moneypuck.rules import MoneyPuckOptions
-from app.ingestor.sources.moneypuck.tests.fakes import MemoryMoneyPuckRepository
+from app.ingestor.sources.moneypuck.tests.fakes import (
+    MemoryMoneyPuckRepository,
+    land_as_new,
+)
 
 REQUIRED_FIELDS = (
     "playerId",
@@ -186,7 +189,10 @@ class TestWholeRun:
             repository = MemoryMoneyPuckRepository()
             return Run(
                 service=MoneyPuckService(
-                    client=client, repository=repository, options=options
+                    client=client,
+                    repository=repository,
+                    options=options,
+                    land=land_as_new,
                 ),
                 repository=repository,
             )

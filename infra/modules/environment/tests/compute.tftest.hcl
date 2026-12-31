@@ -24,6 +24,15 @@ mock_provider "azurerm" {
   }
 
   override_resource {
+    target          = azurerm_user_assigned_identity.ingestion
+    override_during = plan
+    values = {
+      id        = "/subscriptions/s/resourceGroups/rg-test/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ingest-test"
+      client_id = "00000000-0000-0000-0000-000000000004"
+    }
+  }
+
+  override_resource {
     target          = azurerm_log_analytics_workspace.this
     override_during = plan
     values = {
@@ -87,8 +96,24 @@ run "compute_without_database_secret" {
   }
 
   assert {
-    condition     = length(azurerm_container_app_job.ingestion.secret) == 1 && length(azurerm_container_app_job.ingestion.template[0].container[0].env) == 4
+    condition     = length(azurerm_container_app_job.ingestion.secret) == 1 && length(azurerm_container_app_job.ingestion.template[0].container[0].env) == 6
     error_message = "Job must omit DATABASE_URL when database_secret_ready is false."
+  }
+
+  assert {
+    condition = anytrue([
+      for env in azurerm_container_app_job.ingestion.template[0].container[0].env :
+      env.name == "TRADEVALUE_STORAGE_BACKEND" && env.value == "blob"
+    ])
+    error_message = "Job must use the blob storage backend."
+  }
+
+  assert {
+    condition = anytrue([
+      for env in azurerm_container_app_job.ingestion.template[0].container[0].env :
+      env.name == "TRADEVALUE_STORAGE_ACCOUNT_URL" && env.value == "https://sttestnonprod.blob.core.windows.net/"
+    ])
+    error_message = "Job must point storage at the environment's blob endpoint."
   }
 
   assert {
@@ -102,9 +127,18 @@ run "compute_without_database_secret" {
   assert {
     condition = anytrue([
       for env in azurerm_container_app_job.ingestion.template[0].container[0].env :
-      env.name == "AZURE_CLIENT_ID" && env.value == azurerm_user_assigned_identity.app.client_id
+      env.name == "AZURE_CLIENT_ID" && env.value == azurerm_user_assigned_identity.ingestion.client_id
     ])
-    error_message = "Job must authenticate to storage as the managed identity."
+    error_message = "Job must authenticate to storage as its own identity."
+  }
+
+  assert {
+    condition = (
+      length(azurerm_container_app_job.ingestion.identity[0].identity_ids) == 1 &&
+      tolist(azurerm_container_app_job.ingestion.identity[0].identity_ids)[0] == azurerm_user_assigned_identity.ingestion.id &&
+      alltrue([for s in azurerm_container_app_job.ingestion.secret : s.identity == azurerm_user_assigned_identity.ingestion.id])
+    )
+    error_message = "Job must run and read its secrets as the ingestion identity only."
   }
 
   assert {
@@ -123,8 +157,8 @@ run "compute_without_database_secret" {
   }
 
   assert {
-    condition     = tolist(azurerm_container_app.api.identity[0].identity_ids)[0] == azurerm_user_assigned_identity.app.id
-    error_message = "API app must run as the managed identity."
+    condition     = length(azurerm_container_app.api.identity[0].identity_ids) == 1 && tolist(azurerm_container_app.api.identity[0].identity_ids)[0] == azurerm_user_assigned_identity.app.id
+    error_message = "API app must run as the API identity only."
   }
 
   assert {
@@ -146,7 +180,7 @@ run "compute_with_database_secret" {
       length(azurerm_container_app.api.secret) == 2 &&
       length(azurerm_container_app.api.template[0].container[0].env) == 5 &&
       length(azurerm_container_app_job.ingestion.secret) == 2 &&
-      length(azurerm_container_app_job.ingestion.template[0].container[0].env) == 5
+      length(azurerm_container_app_job.ingestion.template[0].container[0].env) == 7
     )
     error_message = "DATABASE_URL secret and env must be added when database_secret_ready is true."
   }

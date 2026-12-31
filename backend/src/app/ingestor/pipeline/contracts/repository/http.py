@@ -21,6 +21,7 @@ from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     ContractsAbsent,
     FailureReason,
+    FetchedPage,
     ProfileFailure,
     ProfileResult,
     ProfileSource,
@@ -60,6 +61,9 @@ class ProfileResponse(Protocol):
     def text(self) -> str: ...
 
     @property
+    def content(self) -> bytes: ...
+
+    @property
     def headers(self) -> Mapping[str, str]: ...
 
 
@@ -72,6 +76,9 @@ class ProfileSession(Protocol):
 class ActiveProfileResponse(Protocol):
     @property
     def text(self) -> str: ...
+
+    @property
+    def content(self) -> bytes: ...
 
     def raise_for_status(self) -> None: ...
 
@@ -107,6 +114,23 @@ class BorrowedProfileSessionFactory:
     @contextmanager
     def __call__(self) -> Generator[ProfileSession]:
         yield self.session
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class RecordingProfileSession:
+    """Keeps the last response of each address one candidate asked for.
+
+    A retried response is replaced by the next, since nothing is read from it.
+    """
+
+    session: ProfileSession
+    pages: dict[str, FetchedPage] = field(default_factory=dict)
+
+    def get(self, url: str, *, timeout: float) -> ProfileResponse:
+        self.pages.pop(url, None)
+        response = self.session.get(url, timeout=timeout)
+        self.pages[url] = FetchedPage(url=url, content=response.content)
+        return response
 
 
 def calculate_retry_delay(
@@ -437,6 +461,7 @@ def fetch_profile_with_fallback(
     return replace(
         chosen,
         fallback_attempted=True,
+        primary_url=primary.url,
         primary_status=primary.status,
         fallback_status=fallback.status,
     )

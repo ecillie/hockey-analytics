@@ -180,17 +180,28 @@ class TestOperationalFailureLogging:
         from app.util.tests.fakes import FailingAction
 
         def main() -> int:
-            module_name, action = sys.argv[1:]
+            module_name, action, *arguments = sys.argv[1:]
             command = importlib.import_module(module_name)
             setattr(command, action, FailingAction())
             if module_name == 'app.db.tooling.migration_smoke':
                 command.load_database_settings = Mock()
-            return command.main([])
+            return command.main(arguments)
         if __name__ == '__main__':
             raise SystemExit(main())
     """)
 
     commands = (
+        pytest.param(
+            (
+                "app.db.tooling.catalog_diff",
+                "execute_command",
+                "--target-url",
+                "postgresql://u:p@localhost/target",
+                "--scratch-url",
+                "postgresql://u:p@localhost/tradevalue_test_scratch",
+            ),
+            id="catalog-diff",
+        ),
         pytest.param(
             ("app.db.tooling.container_smoke", "execute_command"), id="container"
         ),
@@ -278,6 +289,8 @@ class TestOperationalFailureLogging:
             "LOG_FORMAT": "json",
             "ENV": "",
             "TRADEVALUE_ENV_FILE": os.devnull,
+            # The ingestion command requires a location before it does anything.
+            "TRADEVALUE_STORAGE_ROOT": os.curdir,
             "PYTHONWARNINGS": "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
             **overrides,
         }
@@ -352,33 +365,3 @@ class TestOperationalFailureLogging:
         assert "invalid_secret" not in completed.stderr
         assert "source unavailable" not in completed.stderr
         assert "Traceback" not in completed.stderr
-
-
-class TestCatalogDiffFailureLogging(TestOperationalFailureLogging):
-    script = textwrap.dedent("""
-        import importlib
-        import sys
-        from app.util.tests.fakes import FailingAction
-
-        def main() -> int:
-            module_name, action, *arguments = sys.argv[1:]
-            command = importlib.import_module(module_name)
-            setattr(command, action, FailingAction())
-            return command.main(arguments)
-        if __name__ == '__main__':
-            raise SystemExit(main())
-    """)
-
-    commands = (
-        pytest.param(
-            (
-                "app.db.tooling.catalog_diff",
-                "build_scratch_catalog",
-                "--target-url",
-                "postgresql://u:p@localhost/target",
-                "--scratch-url",
-                "postgresql://u:p@localhost/tradevalue_test_scratch",
-            ),
-            id="catalog-diff",
-        ),
-    )

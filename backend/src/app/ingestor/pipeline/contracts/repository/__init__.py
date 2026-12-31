@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
@@ -21,11 +21,13 @@ from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
     CandidateSelection,
+    ContractBatchInputs,
     ContractSeason,
     ParsedContract,
     ProfileResult,
     ProfileSource,
     ProfileStatus,
+    ProfileStatuses,
     StoredContract,
 )
 from app.ingestor.pipeline.contracts.errors import (
@@ -52,19 +54,23 @@ from sqlalchemy import (
     Boolean,
     ColumnElement,
     Select,
+    Text,
     case,
+    cast,
     exists,
     func,
     insert,
     literal,
     or_,
     select,
+    true,
     union,
     update,
 )
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.orm import aliased
 
 DEFAULT_FIRST_SEASON = HistoricalContractOptions().first_season
 DEFAULT_LAST_SEASON = HistoricalContractOptions().last_season
@@ -218,7 +224,11 @@ def select_current_roster_candidates(
 
 
 def load_team_lookup(connection: Connection) -> dict[str, int]:
-    rows = connection.execute(select(Team.id, Team.abbreviation, Team.name))
+    # Names are not unique. Without an order, a rewritten row could change which
+    # team a shared name means, although no team changed.
+    rows = connection.execute(
+        select(Team.id, Team.abbreviation, Team.name).order_by(Team.id)
+    )
     lookup: dict[str, int] = {}
     for team_id, abbreviation, name in rows:
         for value in (abbreviation, name):
@@ -250,18 +260,24 @@ def load_persistence_context(
     )
 
 
-def load_player_stint_teams(
-    connection: Connection, player_id: int
-) -> dict[int, tuple[int, ...]]:
+def load_stint_teams(
+    connection: Connection, player_ids: Iterable[int]
+) -> dict[int, dict[int, tuple[int, ...]]]:
+    """Team ids by player, then by season, in no particular order."""
     rows = connection.execute(
-        select(PlayerTeamStint.season_start_year, PlayerTeamStint.team_id)
+        select(
+            PlayerTeamStint.player_id,
+            PlayerTeamStint.season_start_year,
+            PlayerTeamStint.team_id,
+        )
         .distinct()
-        .where(PlayerTeamStint.player_id == player_id)
+        .where(PlayerTeamStint.player_id.in_(list(player_ids)))
     )
-    teams_by_season: dict[int, list[int]] = {}
-    for season, team_id in rows:
-        teams_by_season.setdefault(int(season), []).append(int(team_id))
-    return {season: tuple(team_ids) for season, team_ids in teams_by_season.items()}
+    stints: dict[int, dict[int, tuple[int, ...]]] = {}
+    for player_id, season, team_id in rows:
+        teams = stints.setdefault(int(player_id), {})
+        teams[int(season)] = (*teams.get(int(season), ()), int(team_id))
+    return stints
 
 
 def resolve_team_id(
@@ -623,7 +639,9 @@ def persist_contracts(
     season_caps = persistence.season_caps
     available = set(season_caps)
     team_lookup = persistence.team_lookup
-    stint_teams = {} if preview else load_player_stint_teams(connection, player_id)
+    stint_teams = (
+        {} if preview else load_stint_teams(connection, (player_id,)).get(player_id, {})
+    )
     targets = frozenset(result.candidate.missing_seasons)
     pending_seasons: list[dict[str, object]] = []
     for contract in normalize_contracts(contracts, nhl_id, source_code):
@@ -699,18 +717,21 @@ def persist_contracts(
 
 
 def build_source_record_values(
-    source_id: int, source_code: str, candidate: Candidate, payload: dict[str, object]
+    source_id: int,
+    source_code: str,
+    candidate: Candidate,
+    payload: dict[str, object],
+    raw_uri: str | None,
 ) -> dict[str, object]:
+    """A status record for one outcome. Its hash covers the outcome, not the page."""
     encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
-    safe_payload = json.loads(encoded)
     return {
         "source_id": source_id,
         "entity_type": f"{source_code}_player_profile",
-        "external_key": candidate.nhl_id
-        if candidate.nhl_id is not None
-        else str(candidate.player_id),
+        "external_key": candidate.record_key,
         "payload_hash": hashlib.sha256(encoded.encode()).hexdigest(),
-        "payload": safe_payload,
+        "status": str(payload["status"]),
+        "raw_uri": raw_uri,
     }
 
 
@@ -719,10 +740,18 @@ def save_source_records_bulk(
     source_id: int,
     source_code: str,
     records: Iterable[tuple[Candidate, dict[str, object]]],
+    *,
+    raw_uris: Mapping[int, str] = MappingProxyType({}),
 ) -> None:
     run_id = current_run_id.get()
     values = [
-        build_source_record_values(source_id, source_code, candidate, payload)
+        build_source_record_values(
+            source_id,
+            source_code,
+            candidate,
+            payload,
+            raw_uris.get(candidate.player_id),
+        )
         | {"ingestion_run_id": run_id}
         for candidate, payload in records
     ]
@@ -735,6 +764,7 @@ def save_source_records_bulk(
                 SourceRecord.entity_type,
                 SourceRecord.external_key,
                 SourceRecord.payload_hash,
+                SourceRecord.ingestion_run_id,
             ]
         ),
         values,
@@ -826,12 +856,28 @@ def count_missing_by_player(
     ]
 
 
-def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
-    # One labelled expression: a second "status" key would be a second bound
-    # parameter, and PostgreSQL would reject the grouping.
-    status = SourceRecord.payload["status"].astext.label("status")
-    rows = connection.execute(
-        select(DataSource.code, status, func.count())
+def select_latest_statuses(external_keys: Collection[str] | None = None) -> Select:
+    """The status of the latest profile record, one row per source and player.
+
+    ``external_keys`` limits which records are read. The row of a player is
+    right only when every key the player was ever recorded under is among them.
+    """
+    selected = (
+        true()
+        if external_keys is None
+        else SourceRecord.external_key.in_(external_keys)
+    )
+    records = (
+        select(
+            DataSource.code.label("source"),
+            SourceRecord.external_key,
+            # Rows written before the status column was used keep it in the payload.
+            func.coalesce(
+                SourceRecord.status, SourceRecord.payload["status"].astext
+            ).label("status"),
+            SourceRecord.fetched_at,
+            SourceRecord.id,
+        )
         .select_from(SourceRecord)
         .join(DataSource, DataSource.id == SourceRecord.source_id)
         .where(
@@ -840,9 +886,72 @@ def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
                 & (SourceRecord.entity_type == "capspace_player_profile"),
                 (DataSource.code == ProfileSource.CAPWAGES)
                 & (SourceRecord.entity_type == "capwages_player_profile"),
-            )
+            ),
+            selected,
         )
-        .group_by(DataSource.code, status)
+        .subquery()
+    )
+    # A player without an NHL ID is recorded under the player id. Once the
+    # player has one, both keys must count as that player.
+    nhl_source = aliased(DataSource)
+    later_nhl_id = (
+        select(PlayerExternalId.external_id)
+        .join(nhl_source, nhl_source.id == PlayerExternalId.source_id)
+        .where(
+            nhl_source.code == "nhl",
+            cast(PlayerExternalId.player_id, Text) == records.c.external_key,
+            PlayerExternalId.external_id != "",
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
+    keyed = select(
+        records,
+        case(
+            (
+                records.c.status == ProfileStatus.NO_NHL_ID,
+                func.coalesce(later_nhl_id, records.c.external_key),
+            ),
+            else_=records.c.external_key,
+        ).label("player_key"),
+    ).subquery()
+    return (
+        select(keyed.c.source, keyed.c.player_key, keyed.c.status)
+        .distinct(keyed.c.source, keyed.c.player_key)
+        .order_by(
+            keyed.c.source,
+            keyed.c.player_key,
+            keyed.c.fetched_at.desc(),
+            keyed.c.id.desc(),
+        )
+    )
+
+
+def load_latest_statuses(
+    connection: Connection, candidates: Collection[Candidate]
+) -> ProfileStatuses:
+    """The latest recorded status of these players; one without a record is absent."""
+    record_keys = {item.record_key for item in candidates}
+    # A record from before the player had an NHL ID is under the player id.
+    rows = connection.execute(
+        select_latest_statuses(
+            record_keys | {str(item.player_id) for item in candidates}
+        )
+    )
+    return {
+        (source_code, player_key): status
+        for source_code, player_key, status in rows
+        if player_key in record_keys
+    }
+
+
+def count_source_outcomes(connection: Connection) -> dict[str, dict[str, int]]:
+    """Each player once per source, under the outcome of its latest record."""
+    latest = select_latest_statuses().subquery()
+    rows = connection.execute(
+        select(latest.c.source, latest.c.status, func.count()).group_by(
+            latest.c.source, latest.c.status
+        )
     )
     outcomes: dict[str, dict[str, int]] = {}
     for source_code, outcome, count in rows:
@@ -875,6 +984,14 @@ class ContractRepository(Protocol):
         self, options: HistoricalContractOptions
     ) -> tuple[Candidate, ...]: ...
 
+    def load_batch_inputs(
+        self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
+    ) -> ContractBatchInputs: ...
+
+    def load_latest_statuses(
+        self, candidates: tuple[Candidate, ...]
+    ) -> ProfileStatuses: ...
+
     def persist_batch(
         self,
         candidates: tuple[Candidate, ...],
@@ -882,6 +999,7 @@ class ContractRepository(Protocol):
         options: HistoricalContractOptions,
         *,
         dry_run: bool,
+        raw_uris: Mapping[int, str] = MappingProxyType({}),
     ) -> Mapping[str, int]: ...
 
     def coverage_counts(
@@ -919,6 +1037,26 @@ class PostgresContractRepository:
             )
         )
 
+    def load_batch_inputs(
+        self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
+    ) -> ContractBatchInputs:
+        """Read what persist_batch would read, for every player in the batch."""
+        context = load_persistence_context(
+            self.connection, options.first_season, options.last_season
+        )
+        return ContractBatchInputs(
+            season_caps=context.season_caps,
+            team_lookup=context.team_lookup,
+            stint_teams=load_stint_teams(
+                self.connection, (item.player_id for item in candidates)
+            ),
+        )
+
+    def load_latest_statuses(
+        self, candidates: tuple[Candidate, ...]
+    ) -> ProfileStatuses:
+        return load_latest_statuses(self.connection, candidates)
+
     def persist_batch(
         self,
         candidates: tuple[Candidate, ...],
@@ -926,6 +1064,7 @@ class PostgresContractRepository:
         options: HistoricalContractOptions,
         *,
         dry_run: bool,
+        raw_uris: Mapping[int, str] = MappingProxyType({}),
     ) -> Mapping[str, int]:
         summary: Counter[str] = Counter()
         source_ids: dict[str, int] = {
@@ -935,7 +1074,11 @@ class PostgresContractRepository:
         if not dry_run:
             for code, records in group_source_records(candidates, results).items():
                 save_source_records_bulk(
-                    self.connection, source_ids[code], code, records
+                    self.connection,
+                    source_ids[code],
+                    code,
+                    records,
+                    raw_uris=raw_uris,
                 )
         successful = tuple(
             result for result in results if result.status is ProfileStatus.SUCCEEDED

@@ -30,6 +30,26 @@ and survive only in git history. `run_all` does not call them.
 Run from the repository root after `uv sync --locked --all-groups`, with
 Alembic at head. Use `--help` on any module for its options.
 
+Every source stores its raw responses before saving from them, so set up raw
+storage first. `run_all` and `capspace --apply` need it. `capspace --dry-run` and
+`--coverage` do not.
+
+1. Create a folder for the raw files. It must already exist when a run starts.
+
+   ```bash
+   mkdir -p "$HOME/tradevalue-storage"
+   ```
+
+2. Set `TRADEVALUE_STORAGE_ROOT` to the folder. Export it, or add it to
+   `backend/.env` with the absolute path written out.
+
+   ```bash
+   export TRADEVALUE_STORAGE_ROOT="$HOME/tradevalue-storage"
+   ```
+
+The local backend is the default. The other storage variables are listed in
+[`util/README.md`](../util/README.md).
+
 ```bash
 uv run python -m app.ingestor.run_all
 uv run python -m app.ingestor.derived.roster_status.populate_roster_status
@@ -82,6 +102,58 @@ Planned layout:
 - `run_all.py`: the full-ingestion entrypoint.
 
 Does not belong here: HTTP routes or read queries for the API.
+
+## Raw payloads and reloads
+
+A run stores each response or file under `raw/<source>/<date>/<sha256>` in the
+`ingestion-data` container, which is a folder under the storage root locally. It
+records each one in `source_records`. CapSpace pages have their session token
+blanked. NHL standings have the value of `standingsDateTimeUtc` blanked, because
+it changes on each request. Everything else is stored as received.
+
+A run still requests every page. It skips parsing and saving when the stored
+pages repeat those of the same job's last successful run. MoneyPuck, NHL stats,
+rosters and schedule compare the whole set. CapSpace compares one batch at a
+time. It also processes the batch again when the last attempt of a CapSpace
+request got no response, or when a player's latest recorded outcome differs from
+the new one.
+
+Some database changes also cause a reload:
+
+| Pages | Reloaded after a change to |
+| --- | --- |
+| CapSpace (including CapWages fallback pages) | salary caps, team stints, teams |
+| CapWages active pages (`ingest_capwages`, which no command runs) | salary caps, teams |
+
+No database change reloads MoneyPuck, NHL stats, roster or schedule pages.
+
+Force a reload when a skipped run would leave the database wrong:
+
+```bash
+uv run python -m app.ingestor.run_all --force
+uv run python -m app.ingestor.sources.capspace.capspace --apply --force
+```
+
+- **A stored contract was edited by hand.** A forced CapSpace reload inserts
+  missing rows and fills blank values. It does not overwrite a stored value.
+- **A parser was fixed.** The pages are unchanged, so only a forced run parses
+  them again.
+- **A covered past season has a blank cap percentage.** Set the season's salary
+  cap, then use the `capspace --apply --force` command. `run_all --force` does
+  not select covered seasons.
+- **A roster player's active flag or team assignment was changed elsewhere.** A
+  skipped roster run does not re-apply them. A forced run sets the player active
+  and adds a missing assignment. It does not remove an extra one.
+- **A game was edited or deleted elsewhere.** A skipped schedule run does not
+  restore it. A forced run restores a deleted game, and the state and scores of
+  an edited one. It does not restore other edited fields, such as the date.
+
+Correcting a salary cap does not replace a cap percentage that CapSpace already
+stored, even with `--force`. The CapSpace stages and the CapWages fallback only
+fill a blank one. The CapWages active job (`ingest_capwages`, which no command
+runs) differs: it replaces the stored percentage on the seasons of the CapWages
+contracts it saves, and keeps it only when the season has no salary cap. It does
+not update contracts that CapSpace created.
 
 Data flow: source -> `pipeline` (land raw, parse, rules, persist, record) ->
 `db` -> PostgreSQL; `derived` reads stored data and writes back.
@@ -149,6 +221,20 @@ committed batches and marks the run `failed`; `metadata.committed_summary` and
 Retrying selects the remaining gaps. A profile source ID already owned by
 another player is a reconciliation conflict. Preview mode writes nothing,
 including run tracking.
+
+New CapSpace profile records in `source_records` hold a status and the key of
+the stored page instead of the payload. A record has no key when there was no
+page to point to. Older rows keep their payloads.
+
+The `source_outcomes` part of the coverage report counts each player once per
+source, under the latest record. Its totals are lower than in earlier reports.
+
+- A player who recovers after a failed run is reported as succeeded.
+- A run records a player found through the CapWages fallback, which is off by
+  default, only under CapWages. The player counts under both sources only when
+  another run recorded a CapSpace outcome for them.
+- A direct Python call, outside the commands, is not tracked and can leave an
+  older outcome as the latest.
 
 Source failures keep the last-good database state. Use `load_coverage_report()`
 (in `app/ingestor/pipeline/contracts/repository/__init__.py`) or the command's

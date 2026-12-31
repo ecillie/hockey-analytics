@@ -145,7 +145,9 @@ class SourceRecord(Base):
     entity_type: Mapped[str] = mapped_column(String(64))
     external_key: Mapped[str] = mapped_column(Text)
     payload_hash: Mapped[str] = mapped_column(String(128))
-    payload: Mapped[object] = mapped_column(JSONB)
+    payload: Mapped[object | None] = mapped_column(JSONB(none_as_null=True))
+    raw_uri: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str | None] = mapped_column(Text)
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP")
     )
@@ -157,7 +159,9 @@ class SourceRecord(Base):
             "entity_type",
             "external_key",
             "payload_hash",
+            "ingestion_run_id",
             name="source_records_version_key",
+            postgresql_nulls_not_distinct=True,
         ),
         Index(
             "source_records_lookup_idx",

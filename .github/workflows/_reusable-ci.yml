@@ -207,7 +207,7 @@ jobs:
         run: uv run python -m alembic -c backend/alembic.ini upgrade head
       - name: Create scratch database for the catalog comparison
         run: psql -h localhost -U postgres -d postgres -c 'CREATE DATABASE tradevalue_test_scratch'
-      - name: Verify migrated schema against the baseline
+      - name: Verify migrated schema against a fresh build at head
         run: uv run python backend/src/app/db/tooling/catalog_diff.py --target-url "$DATABASE_URL" --scratch-url postgresql://postgres:postgres@localhost:5432/tradevalue_test_scratch
       - name: Verify repeated upgrade is a no-op
         run: |

@@ -1,6 +1,7 @@
 """Immutable contract values with isolated source snapshots."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum, auto
@@ -54,6 +55,15 @@ class Candidate:
     nhl_id: str | None
     missing_seasons: tuple[int, ...]
 
+    @property
+    def record_key(self) -> str:
+        """The external key of this player's profile status records."""
+        return self.nhl_id if self.nhl_id is not None else str(self.player_id)
+
+
+type ProfileStatuses = Mapping[tuple[str, str], str | None]
+"""Profile record statuses, by source code and the player's record key."""
+
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class StoredContract:
@@ -61,6 +71,28 @@ class StoredContract:
     player_id: int
     signing_team_id: int | None
     total_value_cents: int | None
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class ContractBatchInputs:
+    """The stored caps, team names and stints that saving a batch uses.
+
+    A save also reads stored contracts and their seasons, which are not here.
+    """
+
+    season_caps: Mapping[int, int | None]
+    team_lookup: Mapping[str, int]
+    stint_teams: Mapping[int, Mapping[int, tuple[int, ...]]]
+    """Team ids by player id, then by season."""
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class BatchLanding:
+    """What landing a batch's pages decided and stored."""
+
+    unchanged: bool
+    raw_uris: Mapping[int, str]
+    """The stored page each player's result came from, by player id."""
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -125,6 +157,14 @@ type ProfileOutcome = ContractsFound | ContractsAbsent | ProfileFailure
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
+class FetchedPage:
+    """One profile response as received, for raw landing."""
+
+    url: str
+    content: bytes
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
 class ProfileResult:
     candidate: Candidate
     url: str
@@ -132,8 +172,11 @@ class ProfileResult:
     html: str | None = None
     source_code: ProfileSource = ProfileSource.CAPSPACE
     fallback_attempted: bool = False
+    primary_url: str | None = None
+    """The CapSpace address, set only when a fallback was tried."""
     primary_status: ProfileStatus | None = None
     fallback_status: ProfileStatus | None = None
+    pages: tuple[FetchedPage, ...] = ()
 
     @property
     def contracts(self) -> tuple[ParsedContract, ...]:
@@ -160,6 +203,17 @@ class ProfileResult:
         return None if isinstance(self.outcome, ContractsFound) else self.outcome.detail
 
     @property
+    def was_answered(self) -> bool:
+        """Whether the last attempt of this player's CapSpace request got a response.
+
+        An error status is a response, but one to an earlier attempt does not
+        count. Fallback addresses in ``pages`` say nothing about it, even when
+        this result came from one of them.
+        """
+        address = self.url if self.primary_url is None else self.primary_url
+        return any(page.url == address for page in self.pages)
+
+    @property
     def target_seasons_covered(self) -> frozenset[int]:
         targets = frozenset(self.candidate.missing_seasons)
         return frozenset(
@@ -182,6 +236,7 @@ def build_parsed_profile(
     html: str | None = None,
     source_code: ProfileSource = ProfileSource.CAPSPACE,
     fallback_attempted: bool = False,
+    primary_url: str | None = None,
     primary_status: ProfileStatus | None = None,
     fallback_status: ProfileStatus | None = None,
 ) -> ProfileResult:
@@ -197,6 +252,7 @@ def build_parsed_profile(
         html=html,
         source_code=source_code,
         fallback_attempted=fallback_attempted,
+        primary_url=primary_url,
         primary_status=primary_status,
         fallback_status=fallback_status,
     )

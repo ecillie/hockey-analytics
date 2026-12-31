@@ -1,7 +1,7 @@
 """Load and validate MoneyPuck snapshots before the repository is called."""
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Protocol, runtime_checkable
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
@@ -9,13 +9,19 @@ from app.ingestor.pipeline.tracking.services import (
 )
 from app.util.observability.domain import LogLevel
 
-from app.ingestor.pipeline.errors import OptionsViolation, SkippedRatioViolation
+from app.ingestor.pipeline.errors import (
+    OptionsViolation,
+    PayloadViolation,
+    SkippedRatioViolation,
+)
 from app.ingestor.pipeline.domain import (
     DataQualityReport,
     MoneyPuckSummary,
     PlayerKind,
     StatRow,
+    WriteCounts,
 )
+from app.ingestor.pipeline.landing import RawPayload, land_source
 from app.ingestor.pipeline.repository.http import (
     SourceClient,
 )
@@ -49,11 +55,37 @@ class MoneyPuckRepository(Protocol):
     def persist(self, snapshot: MoneyPuckSnapshot) -> MoneyPuckSummary: ...
 
 
-def read_historical_file(path: Path, *, source: str) -> CsvFile:
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        text = handle.read()
-    return CsvFile(
-        source=source, text=text, rows=tuple(parse_csv(text, source=str(path)))
+@dataclass(slots=True, kw_only=True, frozen=True)
+class MoneyPuckFile:
+    """One file as landed, with the label its rows are reported under."""
+
+    source: str
+    payload: RawPayload
+
+    def parse(self) -> CsvFile:
+        try:
+            text = self.payload.content.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise PayloadViolation(source=self.source, reason="not UTF-8") from error
+        return CsvFile(
+            source=self.source,
+            text=text,
+            rows=tuple(parse_csv(text, source=self.source)),
+        )
+
+
+def build_file(
+    kind: PlayerKind, *, origin: str, key: str, content: bytes
+) -> MoneyPuckFile:
+    # The bytes are landed and hashed as fetched or read, with no normalising:
+    # MoneyPuck serves static files, so unchanged data is byte for byte the same.
+    return MoneyPuckFile(
+        source=f"{build_report_source(kind)} {origin}",
+        payload=RawPayload(
+            external_key=f"{kind.value}/{key}",
+            content=content,
+            content_type="text/csv",
+        ),
     )
 
 
@@ -63,6 +95,7 @@ class MoneyPuckService:
     repository: MoneyPuckRepository
     options: MoneyPuckOptions
     context: IngestionContext | None = None
+    land: Callable[[str, Sequence[RawPayload]], bool] = land_source
 
     def ingest(self) -> MoneyPuckSummary:
         if violation := find_quality_options_violation(
@@ -73,14 +106,27 @@ class MoneyPuckService:
             raise OptionsViolation(
                 reason="skipped ratio must be finite between zero and one"
             )
+        read = {kind: self.read_files(kind) for kind in PlayerKind}
+        payloads = tuple(
+            file.payload for files in read.values() for file in files.values()
+        )
+        if self.land("moneypuck", payloads):
+            return MoneyPuckSummary(
+                players=0,
+                skater=0,
+                goalie=0,
+                counts=WriteCounts(
+                    records_read=0,
+                    records_created=0,
+                    records_updated=0,
+                    records_skipped=len(payloads),
+                ),
+            )
         rows: list[StatRow] = []
         reports = []
         for kind in PlayerKind:
             source = build_report_source(kind)
-            historical = read_historical_file(
-                self.options.historical_file(kind), source=f"{source} historical"
-            )
-            files = {"historical": historical} | self.fetch_current_files(kind)
+            files = {origin: file.parse() for origin, file in read[kind].items()}
             policy = RowPolicy(
                 source=source,
                 required_fields=(
@@ -130,21 +176,27 @@ class MoneyPuckService:
             MoneyPuckSnapshot(rows=tuple(rows), quality=tuple(reports))
         )
 
-    def fetch_current_files(self, kind: PlayerKind) -> dict[str, CsvFile]:
-        """Fetch one live file per season, oldest first, keyed by its origin.
+    def read_files(self, kind: PlayerKind) -> dict[str, MoneyPuckFile]:
+        """Read the historical file, then one live file per later season.
 
-        The newest is "current"; each earlier one is named by its season.
+        The newest is "current"; each earlier one is named by its season. A
+        file's external key carries the season, not "current", so that the same
+        bytes standing for another season are not taken as unchanged.
         """
-        source = build_report_source(kind)
+        historical = self.options.historical_file(kind).read_bytes()
+        files = {
+            "historical": build_file(
+                kind, origin="historical", key="historical", content=historical
+            )
+        }
         urls = self.options.current_urls(kind)
-        files = {}
         for season, url in enumerate(urls, start=HISTORICAL_LAST_SEASON + 1):
             origin = "current" if url == urls[-1] else str(season)
-            text = self.client.get_csv(url)
-            files[origin] = CsvFile(
-                source=f"{source} {origin}",
-                text=text,
-                rows=tuple(parse_csv(text, source=f"{source} {origin}")),
+            files[origin] = build_file(
+                kind,
+                origin=origin,
+                key=str(season),
+                content=self.client.get_bytes(url),
             )
         return files
 

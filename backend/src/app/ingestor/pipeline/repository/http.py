@@ -28,6 +28,8 @@ from app.ingestor.pipeline.domain import (
 class SourceResponse(Protocol):
     @property
     def text(self) -> str: ...
+    @property
+    def content(self) -> bytes: ...
 
     def raise_for_status(self) -> None: ...
     def json(self) -> object: ...
@@ -50,6 +52,20 @@ class SourceClient(Protocol):
         params: Mapping[str, str | int] | None = None,
     ) -> object: ...
     def get_csv(self, url: str, *, timeout: float | None = None) -> str: ...
+    def get_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes: ...
+    def get_json_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes: ...
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -66,6 +82,44 @@ class SessionSourceClient:
         params: Mapping[str, str | int] | None = None,
     ) -> object:
         timeout = self.options.json_timeout if timeout is None else timeout
+        return self.fetch(url, timeout=timeout, params=params).json()
+
+    def get_csv(self, url: str, *, timeout: float | None = None) -> str:
+        timeout = self.options.csv_timeout if timeout is None else timeout
+        return self.fetch(url, timeout=timeout).text
+
+    def get_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes:
+        """Return the body as received, after any transfer decompression.
+
+        The timeout defaults to the CSV one, the longer of the two.
+        """
+        timeout = self.options.csv_timeout if timeout is None else timeout
+        return self.fetch(url, timeout=timeout, params=params).content
+
+    def get_json_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes:
+        """Return a JSON body undecoded; the timeout defaults to the JSON one."""
+        timeout = self.options.json_timeout if timeout is None else timeout
+        return self.get_bytes(url, timeout=timeout, params=params)
+
+    def fetch(
+        self,
+        url: str,
+        *,
+        timeout: float,
+        params: Mapping[str, str | int] | None = None,
+    ) -> SourceResponse:
         report_ingestion_progress(
             self.context, event="ingestion.request_started", level=LogLevel.DEBUG
         )
@@ -76,17 +130,7 @@ class SessionSourceClient:
         )
         response.raise_for_status()
         report_request_recovery(response, self.context)
-        return response.json()
-
-    def get_csv(self, url: str, *, timeout: float | None = None) -> str:
-        timeout = self.options.csv_timeout if timeout is None else timeout
-        report_ingestion_progress(
-            self.context, event="ingestion.request_started", level=LogLevel.DEBUG
-        )
-        response = self.session.get(url, timeout=timeout)
-        response.raise_for_status()
-        report_request_recovery(response, self.context)
-        return response.text
+        return response
 
 
 def report_request_recovery(response: object, context: IngestionContext | None) -> None:
@@ -190,3 +234,23 @@ class SynchronizedSourceClient:
     def get_csv(self, url: str, *, timeout: float | None = None) -> str:
         with self.lock:
             return self.client.get_csv(url, timeout=timeout)
+
+    def get_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes:
+        with self.lock:
+            return self.client.get_bytes(url, timeout=timeout, params=params)
+
+    def get_json_bytes(
+        self,
+        url: str,
+        *,
+        timeout: float | None = None,
+        params: Mapping[str, str | int] | None = None,
+    ) -> bytes:
+        with self.lock:
+            return self.client.get_json_bytes(url, timeout=timeout, params=params)

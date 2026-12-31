@@ -4,6 +4,7 @@ from collections.abc import Generator
 from dataclasses import dataclass
 import json
 import logging
+import os
 
 from fastapi.testclient import TestClient
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
@@ -203,6 +204,7 @@ class TestIngestionTelemetry:
             return {
                 "ENV": "prod",
                 "APPLICATIONINSIGHTS_CONNECTION_STRING": CONNECTION_STRING,
+                "TRADEVALUE_STORAGE_ROOT": os.curdir,
             }
 
         def in_memory_exporters(settings: TelemetrySettings) -> TelemetryExporters:

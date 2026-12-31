@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+import hashlib
 import json
 import pytest
 from app.ingestor.sources.capspace import client as capspace_client
@@ -20,9 +21,10 @@ from app.ingestor.pipeline.contracts.tests.fixtures import SavedResponse
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.ingestor.pipeline.contracts.errors import ProfileFailureRatioError
 from app.ingestor.pipeline.errors import MissingSourceSnapshotError
+from app.ingestor.pipeline.landing import force_reload
 from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
 from app.ingestor.pipeline.contracts import repository as persistence
-from sqlalchemy import text
+from sqlalchemy import event, text
 from app.ingestor.pipeline.contracts.tests.postgres import (
     FixtureSession,
     HistoricalFixtureSession,
@@ -36,6 +38,7 @@ from app.ingestor.pipeline.contracts.tests.postgres import (
 FIXTURE = Path(__file__).parent.joinpath(
     "fixtures", "ingestion", "capspace_datsyuk.html"
 )
+pytestmark = pytest.mark.usefixtures("raw_storage")
 
 
 class TestFirstApplySecondRunIsIdempotentAndGapDriven:
@@ -323,6 +326,7 @@ class TestCurrentContractsComeFromTheRosterNotStats:
             scenario, season=2008, horizon_years=3, workers=1
         )
         first_counts = count_contract_rows(database)
+        first_records = read_raw_rows(database)[2]
         second = capspace_client.ingest_current_contracts(
             scenario, season=2008, horizon_years=3, workers=1
         )
@@ -333,8 +337,9 @@ class TestCurrentContractsComeFromTheRosterNotStats:
         assert first["contract_seasons_created"] == 2
         assert second.get("contracts_created", 0) == 0
         assert second.get("contract_seasons_created", 0) == 0
-        assert second["contracts_matched"] == 1
+        assert second["records_skipped"] == 1
         assert count_contract_rows(database) == first_counts
+        assert read_raw_rows(database)[2] == first_records
         assert (
             capspace_client.load_current_contract_summary(season=2008)["contracts"] == 1
         )
@@ -446,104 +451,26 @@ MINIMAL_SOURCE_PAYLOAD = {
 }
 
 
-def parsed_season(
-    year,
-    cap_hit,
-    raw,
-    *,
-    base=None,
-    signing=None,
-    performance=None,
-    minors=None,
-    clause=None,
-    team=None,
-    slide=False,
-):
-    return {
-        "season_start_year": year,
-        "cap_hit_cents": cap_hit,
-        "base_salary_cents": base,
-        "signing_bonus_cents": signing,
-        "performance_bonus_cents": performance,
-        "minors_salary_cents": minors,
-        "clause": clause,
-        "owning_team": team,
-        "is_slide": slide,
-        "source_payload": raw,
-    }
-
-
-RICH_RECORD_PAYLOAD = {
-    "status": "succeeded",
-    "error": None,
-    "url": "https://cap-space.com/person/nhl:8467514",
-    "contracts": [
-        {
-            "contract_type": "Entry Level Contract",
-            "is_entry_level": True,
-            "total_value_cents": 200000003,
-            "term_years": 4,
-            "signed_on": "2008-07-16",
-            "signing_team": "Anaheim Ducks",
-            "expiry_status": "RFA",
-            "external_id": "rich-elc",
-            "source_payload": RICH_SOURCE_PAYLOAD,
-            "seasons": [
-                parsed_season(
-                    2008,
-                    90000000,
-                    RICH_ROWS[0],
-                    base=80000000,
-                    signing=9500000,
-                    performance=25000000,
-                    minors=7000000,
-                    clause="NTC",
-                ),
-                parsed_season(
-                    2009,
-                    91000000,
-                    RICH_ROWS[1],
-                    signing=9600000,
-                    minors=7100000,
-                    slide=True,
-                ),
-                parsed_season(
-                    2010,
-                    92000000,
-                    RICH_ROWS[2],
-                    base=82500000,
-                    performance=26000000,
-                    clause="M-NTC",
-                    team="ANA",
-                ),
-                parsed_season(2011, 93000000, RICH_ROWS[3], base=83000000),
-            ],
-        },
-        {
-            "contract_type": None,
-            "is_entry_level": False,
-            "total_value_cents": None,
-            "term_years": 1,
-            "signed_on": None,
-            "signing_team": None,
-            "expiry_status": None,
-            "external_id": None,
-            "source_payload": MINIMAL_SOURCE_PAYLOAD,
-            "seasons": [parsed_season(2012, 65000000, MINIMAL_ROWS[0])],
-        },
-    ],
-}
 RICH_RECORD_HASH = "3a5b94862668ef4cbad2f4b44884e30aceb23f41b307ca8e434c943955dbc28e"
 
 
-def status_record(source, external_key, payload_hash, payload, *, run_id=None):
+def page_key(body):
+    """The stored key of a page CapSpace landed, without the day it landed."""
+    return f"raw/capspace/{hashlib.sha256(body.encode()).hexdigest()}"
+
+
+def status_record(
+    source, external_key, payload_hash, status, *, run_id=None, page=None
+):
     return {
         "ingestion_run_id": run_id,
         "source": source,
         "entity_type": f"{source}_player_profile",
         "external_key": external_key,
         "payload_hash": payload_hash,
-        "payload": payload,
+        "payload": None,
+        "raw_uri": None if page is None else page_key(page),
+        "status": status,
         "fetched_at": "run",
     }
 
@@ -575,13 +502,25 @@ def read_raw_rows(engine):
     statements = (
         "SELECT * FROM contracts ORDER BY id",
         "SELECT * FROM contract_seasons ORDER BY id",
-        "SELECT * FROM source_records ORDER BY id",
+        "SELECT * FROM source_records WHERE entity_type <> 'raw_payload' ORDER BY id",
     )
     with engine.connect() as connection:
         return tuple(
             [dict(row) for row in connection.execute(text(statement)).mappings()]
             for statement in statements
         )
+
+
+def drop_record_identity(records):
+    """Source records without the columns that differ from one run to the next."""
+    return [
+        {
+            column: value
+            for column, value in row.items()
+            if column not in ("id", "ingestion_run_id", "fetched_at")
+        }
+        for row in records
+    ]
 
 
 def label_timestamps(row, started, finished):
@@ -617,6 +556,9 @@ def read_stored_rows(engine, started):
     for row in raw_records:
         row.pop("id")
         row["source"] = codes[row.pop("source_id")]
+        if row["raw_uri"] is not None:
+            prefix, source, _, digest = row["raw_uri"].split("/")
+            row["raw_uri"] = f"{prefix}/{source}/{digest}"
         key = (row["external_key"], row["payload_hash"])
         records[key] = label_timestamps(row, started, finished)
     assert len(contracts) == len(raw_contracts)
@@ -676,6 +618,16 @@ def apply_page(body, *, force=False):
     return capspace_client.run_contract_sync(
         FixtureSession(body=body),
         dry_run=False,
+        first_season=2008,
+        last_season=2012,
+        workers=1,
+        force=force,
+    )
+
+
+def apply_tracked_page(body, *, force=False):
+    return capspace_client.ingest_historical_contracts(
+        FixtureSession(body=body),
         first_season=2008,
         last_season=2012,
         workers=1,
@@ -790,7 +742,7 @@ class TestFreshApplyWritesEveryColumn:
         }
         assert stored.records == {
             ("8467514", RICH_RECORD_HASH): status_record(
-                "capspace", "8467514", RICH_RECORD_HASH, RICH_RECORD_PAYLOAD
+                "capspace", "8467514", RICH_RECORD_HASH, "succeeded", page=RICH_PAGE
             )
         }
 
@@ -1052,10 +1004,8 @@ class TestRerunLeavesRowsUnchanged:
         assert seasons == applied_rows[1]
         assert len(records) == 2
         assert records[0] == applied_rows[2][0]
-        clauses = [
-            row["clause"] for row in records[1]["payload"]["contracts"][0]["seasons"]
-        ]
-        assert clauses == ["NTC", None, "NMC", None]
+        assert records[1]["payload_hash"] != records[0]["payload_hash"]
+        assert records[1]["raw_uri"] != records[0]["raw_uri"]
 
 
 RICH_CONTRACT_ROW = "contracts WHERE external_id='rich-elc'"
@@ -1102,11 +1052,19 @@ EMPTIED_VALUES = [
 
 @pytest.mark.integration
 class TestForcedRerunMovesOnlyTheFilledRowsUpdateTime:
+    @pytest.mark.parametrize(
+        "apply",
+        [
+            pytest.param(apply_page, id="untracked"),
+            # Only a tracked run could skip the page as unchanged.
+            pytest.param(apply_tracked_page, id="tracked"),
+        ],
+    )
     @pytest.mark.parametrize(("table", "target", "assignment"), EMPTIED_VALUES)
     def test_one_empty_value_moves_one_row(
-        self, rich_player, database, table, target, assignment
+        self, rich_player, database, table, target, assignment, apply
     ):
-        apply_page(RICH_PAGE)
+        apply(RICH_PAGE)
         applied = read_raw_rows(database)
         with database.begin() as connection:
             emptied = connection.execute(
@@ -1115,7 +1073,7 @@ class TestForcedRerunMovesOnlyTheFilledRowsUpdateTime:
                 )
             ).scalar_one()
 
-        apply_page(RICH_PAGE, force=True)
+        apply(RICH_PAGE, force=True)
 
         after = read_raw_rows(database)
         for position, name in enumerate(("contracts", "contract_seasons")):
@@ -1230,44 +1188,6 @@ def datsyuk_contract(player_id, nhl_id, money):
     } | NEW_ROW
 
 
-def datsyuk_record(nhl_id, money, cents, payload_hash, *, run_id):
-    source_payload = datsyuk_source_payload(money)
-    payload = {
-        "status": "succeeded",
-        "error": None,
-        "url": f"https://cap-space.com/person/nhl:{nhl_id}",
-        "contracts": [
-            {
-                "contract_type": "Standard Contract",
-                "is_entry_level": False,
-                "total_value_cents": 4_690_000_000,
-                "term_years": 7,
-                "signed_on": "2007-04-06",
-                "signing_team": "Detroit Red Wings",
-                "expiry_status": "UFA",
-                "external_id": f"contract-{nhl_id}",
-                "source_payload": source_payload,
-                "seasons": [
-                    parsed_season(
-                        year,
-                        cents,
-                        raw,
-                        base=cents,
-                        signing=0,
-                        performance=0,
-                        minors=cents,
-                        clause="NMC",
-                    )
-                    for year, raw in zip(
-                        (2008, 2009), source_payload["rows"], strict=True
-                    )
-                ],
-            }
-        ],
-    }
-    return status_record("capspace", nhl_id, payload_hash, payload, run_id=run_id)
-
-
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PageByPlayerSession:
     pages: Mapping[str, SavedResponse]
@@ -1347,10 +1267,15 @@ class TestHistoricalRunWritesEveryColumnForEachPlayer:
             for year, percentage in zip((2008, 2009), percentages, strict=True)
         }
         assert stored.records == {
-            (nhl_id, HISTORICAL_HASHES[nhl_id]): datsyuk_record(
-                nhl_id, money, cents, HISTORICAL_HASHES[nhl_id], run_id=run_id
+            (nhl_id, HISTORICAL_HASHES[nhl_id]): status_record(
+                "capspace",
+                nhl_id,
+                HISTORICAL_HASHES[nhl_id],
+                "succeeded",
+                run_id=run_id,
+                page=session.pages[nhl_id].text,
             )
-            for _, nhl_id, money, cents, _ in HISTORICAL_PLAYERS
+            for _, nhl_id, _, _, _ in HISTORICAL_PLAYERS
         }
 
 
@@ -1390,7 +1315,7 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
                 "capspace",
                 "10001",
                 "33c9551252d954c9af893ebd7729ab0343a662b0c1ce70ba3705d8ccc54fe7ea",
-                {"status": "no_nhl_id"},
+                "no_nhl_id",
                 run_id=run_id,
             ),
             (
@@ -1400,13 +1325,9 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
                 "capspace",
                 "8100002",
                 "cc7f7ec192620bf40002f31320b70219e67099d3fe4356aa11a41c841f3a4417",
-                {
-                    "status": "not_found",
-                    "error": None,
-                    "url": "https://cap-space.com/person/nhl:8100002",
-                    "contracts": [],
-                },
+                "not_found",
                 run_id=run_id,
+                page="missing",
             ),
             (
                 "8100003",
@@ -1415,34 +1336,36 @@ class TestUnsuccessfulProfilesLeaveOnlyStatusRecords:
                 "capspace",
                 "8100003",
                 "d8c022f128f9a637043f81699cbe44f223000be7fbf9a7ef2dd6c0772bc5a2d9",
-                {
-                    "status": "parse_failed",
-                    "error": "CapSpace contract source: unrecognized",
-                    "url": "https://cap-space.com/person/nhl:8100003",
-                    "contracts": [],
-                },
+                "parse_failed",
                 run_id=run_id,
+                page="<html>not a profile</html>",
             ),
         }
 
-    def test_a_second_run_keeps_the_first_run_on_existing_records(
+    def test_a_reloading_run_adds_its_own_records_and_keeps_the_first_runs(
         self, session, database
     ):
-        for _ in range(2):
+        def ingest():
             capspace_client.ingest_historical_contracts(
                 session, first_season=2008, last_season=2009, limit=3, workers=1
             )
+            return read_raw_rows(database)[2]
+
+        first_records = ingest()
+        with force_reload(True):
+            records = ingest()
 
         first_run, second_run = read_run_ids(database)
-        stored = read_stored_rows(database, read_clock(database))
         assert first_run != second_run
-        assert [row["ingestion_run_id"] for row in stored.records.values()] == [
-            first_run
+        assert records[:3] == first_records
+        assert drop_record_identity(records[3:]) == drop_record_identity(first_records)
+        assert [row["ingestion_run_id"] for row in records] == [first_run] * 3 + [
+            second_run
         ] * 3
 
 
 @pytest.mark.integration
-class TestRepositoryBatchWritesSourceAndEmptyPayload:
+class TestRepositoryBatchWritesSourceAndStatus:
     """A CapWages result without a source snapshot, through the repository port."""
 
     @pytest.fixture
@@ -1536,25 +1459,7 @@ class TestRepositoryBatchWritesSourceAndEmptyPayload:
                 "capwages",
                 "8467514",
                 "6ca7aa09055b55a824bdd9e2944022eb31c527d93727cb3310e75aaa58c6fb56",
-                {
-                    "status": "succeeded",
-                    "error": None,
-                    "url": "https://capwages.com/players/pavel-datsyuk",
-                    "contracts": [
-                        {
-                            "contract_type": None,
-                            "is_entry_level": False,
-                            "total_value_cents": 501,
-                            "term_years": 2,
-                            "signed_on": None,
-                            "signing_team": "det",
-                            "expiry_status": None,
-                            "external_id": None,
-                            "source_payload": None,
-                            "seasons": [parsed_season(2008, 567, None)],
-                        }
-                    ],
-                },
+                "succeeded",
             )
         }
 
@@ -1994,6 +1899,56 @@ class TestCandidatesAreSelectedOncePerPlayer:
         assert session.requests == ["https://cap-space.com/person/nhl:8467514"]
         assert sorted(row["external_key"] for row in records) == keys
         assert [row["player_id"] for row in contracts] == [8201]
+
+
+@pytest.mark.integration
+class TestBatchInputsAreReadTogether:
+    def test_one_read_covers_the_players_of_the_batch(
+        self, candidate_players, database
+    ):
+        with database.begin() as connection:
+            connection.execute(
+                text(
+                    """INSERT INTO player_team_stints
+                           (player_id,season_start_year,team_id,joined_on)
+                       VALUES (8300,2008,900,'2008-10-01')"""
+                )
+            )
+        batch = tuple(
+            Candidate(
+                player_id=player_id,
+                first_name="Fixture",
+                last_name="Player",
+                nhl_id=None,
+                missing_seasons=(2008,),
+            )
+            for player_id in (8201, 8300, 8302)
+        )
+        statements = []
+
+        def record_statement(connection, cursor, statement, *rest):
+            statements.append(statement)
+
+        with database.connect() as connection:
+            event.listen(connection, "before_cursor_execute", record_statement)
+            inputs = persistence.PostgresContractRepository(
+                connection=connection
+            ).load_batch_inputs(
+                batch, HistoricalContractOptions(first_season=2016, last_season=2017)
+            )
+
+        assert len(statements) == 3
+        assert sorted(inputs.season_caps) == list(range(2006, 2018))
+        assert inputs.team_lookup == {
+            "det": 900,
+            "detroit red wings": 900,
+            "ana": 901,
+            "anaheim ducks": 901,
+        }
+        assert {
+            player_id: {season: sorted(teams) for season, teams in stints.items()}
+            for player_id, stints in inputs.stint_teams.items()
+        } == {8201: {2008: [900, 901]}, 8300: {2008: [900]}}
 
 
 @pytest.mark.integration

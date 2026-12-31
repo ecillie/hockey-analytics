@@ -73,9 +73,9 @@ Alembic revision.
 
 ## Catalog diff
 
-`catalog_diff` builds a scratch database from the baseline revision and compares
-it with a target. It only reads the target; it drops and rebuilds the `public`
-schema of the scratch database.
+`catalog_diff` builds a scratch database at the latest revision (`head`) and
+compares it with a target. It only reads the target; it drops and rebuilds the
+`public` schema of the scratch database.
 
 Compared, in the `public` schema (the `alembic_version` table is skipped):
 
@@ -100,7 +100,7 @@ Flags:
 
 - `--target-url`: database to compare. Default: `DATABASE_URL`, or
   `TEST_DATABASE_URL` when that is unset.
-- `--scratch-url` (required): database rebuilt from the baseline revision. Its
+- `--scratch-url` (required): database rebuilt at the latest revision. Its
   `public` schema is dropped, so its name must start with `tradevalue_test`.
 - `--scratch-ok-to-drop`: allow a scratch database whose name does not start
   with `tradevalue_test`. Dangerous: the `public` schema of whatever database

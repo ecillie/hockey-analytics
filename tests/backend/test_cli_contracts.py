@@ -124,8 +124,9 @@ class TestCommandBoundaries:
     )
 
     @pytest.fixture(params=cases)
-    def command(self, request, monkeypatch) -> CommandCase:
+    def command(self, request, monkeypatch, tmp_path) -> CommandCase:
         case = request.param
+        monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         monkeypatch.setattr(case.module, case.action, FailingAction())
         if case.module is migration_smoke:
             monkeypatch.setattr(migration_smoke, "load_database_settings", Mock())
@@ -339,7 +340,8 @@ class TestIngestionCommands:
             yield events
 
     @pytest.fixture
-    def runner(self, monkeypatch, events, summary):
+    def runner(self, monkeypatch, tmp_path, events, summary):
+        monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         monkeypatch.setattr(
             run_all,
             "run_all",
@@ -438,8 +440,10 @@ class TestHistoricalModes:
             pytest.param((("--coverage",), "coverage"), id="coverage"),
         )
     )
-    def mode(self, request, monkeypatch):
+    def mode(self, request, monkeypatch, tmp_path):
         argv, expected = request.param
+        if expected == "apply":
+            monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         with StringIO() as events:
             monkeypatch.setattr(
                 capspace, "init_db", RecordingAction(events=events, name="init")

@@ -28,11 +28,11 @@ from app.ingestor.sources.capwages.persist import (
     open_active_repository,
 )
 from app.ingestor.sources.capwages.client import (
+    INDEX_URL,
     ActiveContractService,
 )
 from app.ingestor.pipeline.contracts.domain import Candidate, StoredContract
 from app.ingestor.pipeline.contracts.errors import (
-    ContractDocumentError,
     ReconciliationFailure,
 )
 from app.ingestor.pipeline.contracts.repository.http import (
@@ -481,7 +481,10 @@ class TestActiveProfileSessionOwnership:
     def test_owned_active_profiles_are_concurrent_and_closed(
         self, probe, service, options
     ):
-        snapshot = service.fetch_snapshot(options)
+        index = service.fetch_page(INDEX_URL, timeout=60)
+        players = service.parse_index(index, options)
+        pages, failed = service.fetch_profiles(players, options.workers)
+        snapshot = service.parse_snapshot(players, pages, failed)
 
         assert len(snapshot.profiles) == 4
         assert all(len(profile.contracts) == 1 for profile in snapshot.profiles)
@@ -638,6 +641,13 @@ class TestContractFixtureOwnership:
             )
 
 
+@dataclass(slots=True, kw_only=True, frozen=True)
+class PageResponse(SavedResponse):
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
+
+
 class TestActiveProfileFailure:
     @pytest.fixture
     def site(self):
@@ -651,14 +661,18 @@ class TestActiveProfileFailure:
             + "</script>"
         )
 
-    def test_parse_failure_cancels_queued_fetches(self, site):
+    def test_unexpected_fetch_failure_cancels_queued_fetches(self, site):
         service = ActiveContractService(
             session_factory=site.open_session,
             repository_factory=open_active_repository,
         )
+        options = ActiveContractOptions(minimum_players=5, workers=1)
+        players = service.parse_index(
+            service.fetch_page(INDEX_URL, timeout=60), options
+        )
 
-        with pytest.raises(ContractDocumentError):
-            service.fetch_snapshot(ActiveContractOptions(minimum_players=5, workers=1))
+        with pytest.raises(ValueError, match="broken profile fetch"):
+            service.fetch_profiles(players, options.workers)
 
         # The worker may already hold the second profile when the first fails.
         assert len(site.profile_requests) <= 2
@@ -673,12 +687,11 @@ class FailingProfileSite:
     def open_session(self) -> Generator["FailingProfileSite"]:
         yield self
 
-    def get(self, url: str, *, timeout: float) -> SavedResponse:
-        text = self.index_html
+    def get(self, url: str, *, timeout: float) -> PageResponse:
         if not url.endswith("/active"):
             self.profile_requests.append(url)
             # Holds later fetches long enough for the queue to be cancelled.
             if len(self.profile_requests) > 1:
                 Event().wait(0.5)
-            text = ""
-        return SavedResponse(status_code=200, headers={}, text=text, url=url)
+            raise ValueError("broken profile fetch")
+        return PageResponse(status_code=200, headers={}, text=self.index_html, url=url)
