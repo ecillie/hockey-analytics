@@ -139,8 +139,8 @@ def test_new_stint_is_tagged_as_reported_by_nhl(settings, engine, save: Save):
 @both_saves
 @pytest.mark.parametrize(
     ("source", "is_derived"),
-    [(None, False), ("moneypuck", True)],
-    ids=["untagged", "derived"],
+    [(None, False), ("moneypuck", True), ("nhl", True)],
+    ids=["untagged", "derived", "derived-nhl"],
 )
 def test_untagged_or_derived_stint_takes_the_nhl_tag(
     settings, engine, save: Save, source: str | None, is_derived: bool
