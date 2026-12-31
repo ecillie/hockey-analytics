@@ -5,13 +5,14 @@ from typing import Protocol, runtime_checkable
 from sqlalchemy import (
     CTE,
     ColumnElement,
+    Exists,
     Label,
     Select,
+    SQLColumnExpression,
     Update,
     exists,
     func,
     literal,
-    or_,
     select,
     true,
     union_all,
@@ -139,27 +140,39 @@ def build_canonical_assignments(
     )
 
 
+def season_has_tagged_stint(
+    player_id: SQLColumnExpression[int], season_start_year: SQLColumnExpression[int]
+) -> Exists:
+    """Match when any stint of the player in the season names its source."""
+    tagged = aliased(PlayerTeamStint)
+    return exists().where(
+        tagged.player_id == player_id,
+        tagged.season_start_year == season_start_year,
+        tagged.source_id.is_not(None),
+    )
+
+
 def select_missing_assignments(canonical: CTE) -> CTE:
     """Keep the picks with no tagged stint in the season and none for the team."""
-    stored = exists().where(
+    pick_is_stored = exists().where(
         PlayerTeamStint.player_id == canonical.c.player_id,
         PlayerTeamStint.season_start_year == canonical.c.season_start_year,
-        or_(
-            PlayerTeamStint.source_id.is_not(None),
-            PlayerTeamStint.team_id == canonical.c.team_id,
-        ),
+        PlayerTeamStint.team_id == canonical.c.team_id,
     )
-    return select(canonical).where(~stored).cte("missing")
+    return (
+        select(canonical)
+        .where(
+            ~season_has_tagged_stint(
+                canonical.c.player_id, canonical.c.season_start_year
+            ),
+            ~pick_is_stored,
+        )
+        .cte("missing")
+    )
 
 
 def tag_untagged_stints(canonical: CTE) -> Update:
     """Tag the picked team's stints in seasons that have no tagged stint."""
-    tagged = aliased(PlayerTeamStint)
-    season_is_tagged = exists().where(
-        tagged.player_id == PlayerTeamStint.player_id,
-        tagged.season_start_year == PlayerTeamStint.season_start_year,
-        tagged.source_id.is_not(None),
-    )
     return (
         update(PlayerTeamStint)
         .where(
@@ -167,7 +180,9 @@ def tag_untagged_stints(canonical: CTE) -> Update:
             PlayerTeamStint.season_start_year == canonical.c.season_start_year,
             PlayerTeamStint.team_id == canonical.c.team_id,
             PlayerTeamStint.source_id.is_(None),
-            ~season_is_tagged,
+            ~season_has_tagged_stint(
+                PlayerTeamStint.player_id, PlayerTeamStint.season_start_year
+            ),
         )
         .values(
             source_id=canonical.c.source_id,
