@@ -54,7 +54,7 @@ class ContractDatabaseScenario:
     def count_rows(self) -> ContractCounts:
         with open_database_cursor(self.connection) as cursor:
             cursor.execute(
-                "SELECT (SELECT count(*) FROM contracts),(SELECT count(*) FROM contract_seasons),(SELECT count(*) FROM source_records)"
+                "SELECT (SELECT count(*) FROM contracts),(SELECT count(*) FROM contract_seasons),(SELECT count(*) FROM source_records WHERE entity_type <> 'raw_payload')"
             )
             row = cursor.fetchone()
             assert row is not None

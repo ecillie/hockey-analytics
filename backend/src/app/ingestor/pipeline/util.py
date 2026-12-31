@@ -142,11 +142,28 @@ def parse_csv(text: str, *, source: str) -> list[dict[str, object]]:
     return rows
 
 
+def decode_page(content: bytes, *, source: str) -> object:
+    try:
+        return json.loads(content)
+    except ValueError as error:
+        raise PayloadViolation(source=source, reason="response is not JSON") from error
+
+
 def serialize_summary(
     summary: MoneyPuckSummary | NhlStatsSummary | RosterSummary | ScheduleSummary,
 ) -> dict[str, int | str | list[str]]:
     if isinstance(summary, RosterSummary):
-        return {"teams": summary.teams, "active_players": summary.active_players}
+        roster = {"teams": summary.teams, "active_players": summary.active_players}
+        if summary.records_skipped > 0:
+            # The zeros are stated, or the run record would add the skipped
+            # payloads up as read and updated.
+            roster |= {
+                "records_read": 0,
+                "records_created": 0,
+                "records_updated": 0,
+                "records_skipped": summary.records_skipped,
+            }
+        return roster
     dimensions = (
         {"games": summary.games}
         if isinstance(summary, ScheduleSummary)

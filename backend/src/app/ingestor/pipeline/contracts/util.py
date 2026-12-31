@@ -1,14 +1,18 @@
 """Exact source amount, season, text, and signing date conversion."""
 
+import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from app.ingestor.pipeline.contracts.domain import (
     Candidate,
+    ContractBatchInputs,
+    HistoricalContractOptions,
     ProfileResult,
     ProfileSource,
     ProfileStatus,
+    ProfileStatuses,
 )
 from app.ingestor.pipeline.contracts.schemas.serialization import (
     serialize_contract,
@@ -22,7 +26,96 @@ from app.ingestor.pipeline.contracts.errors import (
     SeasonParseError,
     SigningDateParseError,
 )
+from app.ingestor.pipeline.landing.domain import RawPayload
+from app.ingestor.pipeline.landing.schemas import RawLanding
 from dateutil.parser import parse as parse_date
+
+
+# CapSpace writes a new token into every page it serves. It is blanked before
+# hashing and storing, and is the only part of a page that is changed.
+SESSION_TOKEN = re.compile(rb"(const CSRF_TOKEN = ')[^']*'")
+
+
+def normalize_page(content: bytes) -> bytes:
+    return SESSION_TOKEN.sub(rb"\1'", content)
+
+
+def build_batch_payloads(
+    results: Iterable[ProfileResult],
+    options: HistoricalContractOptions,
+    inputs: ContractBatchInputs,
+) -> tuple[RawPayload, ...]:
+    """One payload for each page, keyed by address, player, seasons and digest."""
+    return tuple(
+        RawPayload(
+            external_key=build_page_key(page.url, result.candidate, options, inputs),
+            content=normalize_page(page.content),
+            content_type="text/html",
+        )
+        for result in results
+        for page in result.pages
+    )
+
+
+def collect_result_raw_uris(
+    results: Iterable[ProfileResult],
+    options: HistoricalContractOptions,
+    inputs: ContractBatchInputs,
+    landings: Sequence[RawLanding],
+) -> dict[int, str]:
+    """Where the page of each result's own address was stored, by player id.
+
+    A result whose request got no response has no page, so it is left out.
+    """
+    stored = {landing.external_key: landing.raw_uri for landing in landings}
+    keys = (
+        (
+            result.candidate.player_id,
+            build_page_key(result.url, result.candidate, options, inputs),
+        )
+        for result in results
+    )
+    return {player_id: stored[key] for player_id, key in keys if key in stored}
+
+
+def build_page_key(
+    url: str,
+    candidate: Candidate,
+    options: HistoricalContractOptions,
+    inputs: ContractBatchInputs,
+) -> str:
+    targets = ",".join(map(str, sorted(candidate.missing_seasons)))
+    return (
+        f"{url} player={candidate.player_id} targets={targets} "
+        f"range={options.first_season}-{options.last_season} "
+        f"inputs={digest_player_inputs(inputs, candidate.player_id)}"
+    )
+
+
+def digest_player_inputs(inputs: ContractBatchInputs, player_id: int) -> str:
+    """A short digest of the stored caps, team names and stints a save uses.
+
+    A save also reads stored contracts and contract seasons. They are not part
+    of the digest, so after a hand edit of one only a forced run is sure to save
+    an unchanged page again.
+
+    Seasons without a cap are left out: a save can insert such a season itself,
+    and counting it would reload the next identical run for nothing. A save
+    inserts no team and no stint, so each of those counts.
+    """
+    stints = inputs.stint_teams.get(player_id, {})
+    encoded = json.dumps(
+        [
+            sorted(
+                (season, cap)
+                for season, cap in inputs.season_caps.items()
+                if cap is not None
+            ),
+            sorted(inputs.team_lookup.items()),
+            sorted((season, sorted(teams)) for season, teams in stints.items()),
+        ]
+    )
+    return hashlib.sha256(encoded.encode()).hexdigest()[:16]
 
 
 def parse_money_cents(value: object, *, rounding: str = ROUND_HALF_UP) -> int | None:
@@ -151,6 +244,18 @@ def group_source_records(
     return grouped
 
 
+def collect_profile_statuses(
+    candidates: Iterable[Candidate],
+    results: Iterable[ProfileResult],
+) -> ProfileStatuses:
+    """The status of every record that saving these results would write."""
+    return {
+        (source_code, candidate.record_key): str(payload["status"])
+        for source_code, records in group_source_records(candidates, results).items()
+        for candidate, payload in records
+    }
+
+
 def calculate_profile_metrics(results: Iterable[ProfileResult]) -> Counter[str]:
     materialized = list(results)
     return Counter(
@@ -200,6 +305,16 @@ def calculate_profile_metrics(results: Iterable[ProfileResult]) -> Counter[str]:
             "contracts_parsed": sum(len(result.contracts) for result in materialized),
         }
     )
+
+
+def count_skipped_profiles(results: Iterable[ProfileResult]) -> int:
+    """Profiles of an unchanged batch that no failure count already covers."""
+    counted = (
+        ProfileStatus.FAILED,
+        ProfileStatus.PARSE_FAILED,
+        ProfileStatus.NOT_FOUND,
+    )
+    return sum(result.status not in counted for result in results)
 
 
 def count_unprocessed_records(summary: dict[str, int]) -> int:

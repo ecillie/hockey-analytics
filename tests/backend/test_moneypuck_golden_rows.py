@@ -321,8 +321,16 @@ def capture(engine: Engine, directory: Path) -> dict[str, dict[str, object]]:
 
 
 @pytest.fixture
-def moneypuck_database(disposable_database_url, monkeypatch) -> Generator[Engine]:
+def moneypuck_database(
+    disposable_database_url, monkeypatch, tmp_path
+) -> Generator[Engine]:
     """Empty application tables; they are emptied again after."""
+    # The run lands its files through its own database connection and store.
+    for name in ("DATABASE_URL", "DEV_DATABASE_URL"):
+        monkeypatch.setenv(name, disposable_database_url)
+    monkeypatch.setenv("ENV", "dev")
+    monkeypatch.delenv("TRADEVALUE_STORAGE_BACKEND", raising=False)
+    monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
     # Without index scans an unordered lookup returns the row seeded first, so a
     # lookup that loses the source picks the NHL link over the MoneyPuck one.
     monkeypatch.setenv(

@@ -1,7 +1,15 @@
 """Roster fetching and completeness validation before writes."""
 
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Protocol, runtime_checkable
+from app.ingestor.pipeline.landing import (
+    RawPayload,
+    land_after_failure,
+    land_source,
+)
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import (
     report_ingestion_progress,
@@ -10,6 +18,7 @@ from app.ingestor.pipeline.tracking.services import (
 from app.ingestor.pipeline.domain import (
     RosterPlayer,
     RosterSummary,
+    Team,
 )
 from app.ingestor.pipeline.policy import CountPolicy
 from app.ingestor.pipeline.repository.http import (
@@ -28,6 +37,11 @@ from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterOptions,
     NhlRosterSnapshot,
 )
+from app.ingestor.pipeline.util import decode_page
+
+# The one value that differs between two fetches of unchanged standings: the
+# time of the request. Rosters are byte-identical and are kept as received.
+STANDINGS_TIMESTAMP = re.compile(rb'("standingsDateTimeUtc"\s*:\s*)"[^"]*"')
 
 
 @runtime_checkable
@@ -41,27 +55,31 @@ class NhlRosterService:
     repository: NhlRosterRepository
     options: NhlRosterOptions
     context: IngestionContext | None = None
+    land: Callable[[str, Sequence[RawPayload]], bool] = land_source
 
     def ingest(self) -> RosterSummary:
-        standings = validate_payload(
-            self.client.get_json("https://api-web.nhle.com/v1/standings/now"),
-            Standings,
-            source="NHL rosters",
-        )
-        teams = parse_standings_teams(standings)
-        unique = {team.abbreviation: team for team in teams}
-        if violation := CountPolicy(
-            source="NHL rosters teams", minimum=self.options.minimum_teams
-        ).find_violation(len(unique)):
-            raise violation
+        received: list[RawPayload] = []
+        try:
+            teams = self.fetch_teams(received)
+            rosters = {
+                team.abbreviation: self.fetch_roster(team.abbreviation, received)
+                for team in teams
+            }
+        except Exception as failure:
+            if len(received) > 0:
+                land_after_failure(
+                    partial(self.land, "nhl", tuple(received)), failure, self.context
+                )
+            raise
+        if self.land("nhl", tuple(received)):
+            return RosterSummary(
+                teams=0, active_players=0, records_skipped=len(received)
+            )
         players: list[RosterPlayer] = []
-        for abbreviation in unique:
+        for abbreviation, content in rosters.items():
+            source = f"NHL roster {abbreviation}"
             roster = validate_payload(
-                self.client.get_json(
-                    f"https://api-web.nhle.com/v1/roster/{abbreviation}/current"
-                ),
-                Roster,
-                source=f"NHL roster {abbreviation}",
+                decode_page(content, source=source), Roster, source=source
             )
             players.extend(parse_roster_players(roster, team=abbreviation))
         if violation := CountPolicy(
@@ -76,7 +94,42 @@ class NhlRosterService:
         return self.repository.persist(
             NhlRosterSnapshot(
                 season=self.options.season,
-                teams=tuple(unique.values()),
+                teams=teams,
                 players=tuple(players),
             )
+        )
+
+    def fetch_teams(self, received: list[RawPayload]) -> tuple[Team, ...]:
+        """The teams of the current standings, whose body is added to `received`."""
+        content = STANDINGS_TIMESTAMP.sub(
+            rb'\1""',
+            self.client.get_json_bytes("https://api-web.nhle.com/v1/standings/now"),
+        )
+        received.append(self.build_payload("standings", content))
+        standings = validate_payload(
+            decode_page(content, source="NHL rosters"),
+            Standings,
+            source="NHL rosters",
+        )
+        teams = {team.abbreviation: team for team in parse_standings_teams(standings)}
+        if violation := CountPolicy(
+            source="NHL rosters teams", minimum=self.options.minimum_teams
+        ).find_violation(len(teams)):
+            raise violation
+        return tuple(teams.values())
+
+    def fetch_roster(self, abbreviation: str, received: list[RawPayload]) -> bytes:
+        content = self.client.get_json_bytes(
+            f"https://api-web.nhle.com/v1/roster/{abbreviation}/current"
+        )
+        received.append(self.build_payload(f"roster/{abbreviation}", content))
+        return content
+
+    def build_payload(self, name: str, content: bytes) -> RawPayload:
+        # The addresses name no season, which decides the stints that are saved,
+        # so the key does: the same bytes are processed again after July 1.
+        return RawPayload(
+            external_key=f"{name}/{self.options.season}",
+            content=content,
+            content_type="application/json",
         )

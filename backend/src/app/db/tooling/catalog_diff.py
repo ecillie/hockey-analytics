@@ -1,4 +1,4 @@
-"""Compare a target database with a scratch database built from the baseline revision."""
+"""Compare a target database with a scratch database built at the latest revision."""
 
 import argparse
 import logging
@@ -35,8 +35,6 @@ from sqlalchemy.exc import ArgumentError, DBAPIError
 ROOT = Path(__file__).parents[5]
 ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
 SCRATCH_PREFIX = "tradevalue_test"
-# Must equal `revision` in backend/src/app/db/migrations/versions/20261220_0001_baseline.py.
-BASELINE_REVISION = "20261220_0001"
 
 type Row = tuple[str, ...]
 
@@ -172,8 +170,7 @@ class Catalog:
 class ScratchMigrationError(RuntimeError):
     def __init__(self, *, returncode: int, stderr: str) -> None:
         super().__init__(
-            f"baseline migration of the scratch database exited {returncode}: "
-            f"{stderr[-2000:]}"
+            f"migration of the scratch database exited {returncode}: {stderr[-2000:]}"
         )
         self.returncode = returncode
 
@@ -246,7 +243,7 @@ def migrate_scratch(scratch_url: str) -> None:
             "-c",
             str(ALEMBIC_CONFIG),
             "upgrade",
-            BASELINE_REVISION,
+            "head",
         ],
         cwd=ROOT,
         env=child_environment(
@@ -293,7 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--scratch-url",
         required=True,
         help=(
-            "database rebuilt from the baseline revision; its public schema is "
+            "database rebuilt at the latest revision; its public schema is "
             f"dropped, so its name must start with {SCRATCH_PREFIX}"
         ),
     )

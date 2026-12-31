@@ -38,6 +38,7 @@ from app.ingestor.pipeline.errors import PayloadViolation
 from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
 )
+from app.ingestor.sources.moneypuck.tests.fakes import land_as_new
 from app.ingestor.sources.nhl.stats.client import (
     NhlStatsService,
 )
@@ -267,6 +268,7 @@ class TestConcurrentWorkerContext:
                 options=NhlStatsOptions(
                     first_season=season, last_season=season, workers=2
                 ),
+                land=land_as_new,
                 context=IngestionContext(
                     invocation=InvocationContext(
                         invocation_id=f"invocation-{season}",
@@ -327,6 +329,7 @@ class TestInconsistentStatRows:
             ),
             repository=repository,
             options=NhlStatsOptions(first_season=2025, last_season=2025, workers=1),
+            land=land_as_new,
             context=IngestionContext(
                 invocation=InvocationContext(
                     invocation_id="invocation", source="command", started_ns=0

@@ -127,7 +127,7 @@ resource "azurerm_container_app" "api" {
 }
 
 resource "azurerm_container_app_job" "ingestion" {
-  depends_on = [azurerm_role_assignment.app_secrets_user]
+  depends_on = [azurerm_role_assignment.ingestion_secrets_user]
 
   name                         = "${var.name_prefix}-${var.environment}-ingest"
   resource_group_name          = var.resource_group_name
@@ -139,7 +139,7 @@ resource "azurerm_container_app_job" "ingestion" {
 
   identity {
     type         = "UserAssigned"
-    identity_ids = [azurerm_user_assigned_identity.app.id]
+    identity_ids = [azurerm_user_assigned_identity.ingestion.id]
   }
 
   manual_trigger_config {
@@ -150,7 +150,7 @@ resource "azurerm_container_app_job" "ingestion" {
   secret {
     name                = "appinsights-connection-string"
     key_vault_secret_id = local.appinsights_secret_ref
-    identity            = azurerm_user_assigned_identity.app.id
+    identity            = azurerm_user_assigned_identity.ingestion.id
   }
 
   dynamic "secret" {
@@ -159,7 +159,7 @@ resource "azurerm_container_app_job" "ingestion" {
     content {
       name                = "database-url"
       key_vault_secret_id = local.database_secret_ref
-      identity            = azurerm_user_assigned_identity.app.id
+      identity            = azurerm_user_assigned_identity.ingestion.id
     }
   }
 
@@ -180,15 +180,25 @@ resource "azurerm_container_app_job" "ingestion" {
         secret_name = "appinsights-connection-string"
       }
 
-      # The job reads blob storage as the user-assigned identity, so no storage keys.
+      # The job uses blob storage as its own identity, so no storage keys.
       env {
         name  = "AZURE_CLIENT_ID"
-        value = azurerm_user_assigned_identity.app.client_id
+        value = azurerm_user_assigned_identity.ingestion.client_id
       }
 
       env {
         name  = "TRADEVALUE_DATA_BLOB_URL"
         value = local.ingestion_data_url
+      }
+
+      env {
+        name  = "TRADEVALUE_STORAGE_BACKEND"
+        value = "blob"
+      }
+
+      env {
+        name  = "TRADEVALUE_STORAGE_ACCOUNT_URL"
+        value = azurerm_storage_account.this.primary_blob_endpoint
       }
 
       dynamic "env" {

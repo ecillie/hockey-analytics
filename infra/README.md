@@ -26,7 +26,7 @@ custom domain.
 
 Neither GitHub nor the images hold Azure credentials. Workflows log in through
 OIDC as `hockey-analytics-github-<env>`. The Container App and job read their
-secrets from Key Vault through the environment's managed identity, and the
+secrets from Key Vault through their own managed identities, and the
 frontend build reads its settings from Azure at deploy time.
 
 ## Terraform layout
@@ -368,10 +368,25 @@ az containerapp job execution list --name hockey-analytics-<env>-ingest \
 Each run downloads every blob in the environment's private `ingestion-data`
 container (the `backend/data` layout, for example
 `skater advanced/skaters_2008_to_2024.csv`) into a temporary folder, sets
-`TRADEVALUE_DATA_DIR` to it, and runs `run_all`. It reads storage as the
-environment's managed identity (`AZURE_CLIENT_ID`), which holds Storage Blob
-Data Reader; the account has shared keys disabled. `terraform output
-ingestion_data_container_url` gives the container URL.
+`TRADEVALUE_DATA_DIR` to it, and runs `run_all`. It uses storage as the
+job's own managed identity (`AZURE_CLIENT_ID`); the account has shared keys
+disabled. `terraform output ingestion_data_container_url` gives the container
+URL.
+
+The job also gets `TRADEVALUE_STORAGE_BACKEND=blob` and
+`TRADEVALUE_STORAGE_ACCOUNT_URL` (the account's blob endpoint) so it can land
+raw files. The job's identity, `hockey-analytics-<env>-ingest-id`, holds Key
+Vault Secrets User, Storage Blob Data Reader on the account and Storage Blob
+Data Contributor on the `ingestion-data` container only. The API's identity has
+no storage write role. The job cannot write raw files until the environment has
+been applied, so apply it before running a job image that lands raw files. New
+role assignments can take a few minutes to take effect, so if that apply fails
+on the job's Key Vault secrets, run it again.
+
+Migration `20261228_0001` and the job image that needs it go out together. Run
+`Database migration` and deploy the new image with `API deploy`, and do not
+start the job until both have finished. In between, the job image and the schema
+do not match. To go back, see [Roll back](#roll-back).
 
 A run that exits nonzero, including a failed download or an empty container,
 fails the execution and fires the ingestion failure alert. The replica timeout
@@ -420,6 +435,13 @@ The browser Application Insights SDK runs with cookies disabled
 
   Use `az containerapp job update` with the ingestion image the same way.
   Terraform ignores the image, so a later apply keeps it.
+
+  Exception: once migration `20261228_0001` is applied, do not point the
+  ingestion job at an image built before it. That image names the old
+  `source_records` unique key when it saves contract records, so those saves
+  fail. The API image does not write `source_records`. The migration's downgrade
+  fails once a row has no payload or runs have repeated a hash, so fix forward
+  with a corrective change instead of downgrading.
 - **Frontend.** Revert the change through the normal promotion path, or run
   `Frontend deploy` by hand on a branch at the last good commit.
 - **Database.** Migrations move forward only through the workflow. Downgrade

@@ -6,7 +6,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import Date, bindparam, func, literal, select, true
+from sqlalchemy import Date, bindparam, func, literal, or_, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
@@ -15,6 +15,7 @@ from app.db.models.contracts import Contract as ContractRecord
 from app.db.models.contracts import ContractSeason as ContractSeasonRecord
 from app.db.models.ingestion import DataSource, Season
 from app.db.models.players import Player as PlayerRecord, PlayerExternalId
+from app.db.models.teams import Team as TeamRecord
 from app.util.observability.domain import DiagnosticContext
 from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
@@ -41,6 +42,7 @@ from app.ingestor.pipeline.repository import (
     load_source_ids as _source_ids,
 )
 from app.ingestor.pipeline.repository import (
+    load_team_ids,
     upsert_player,
 )
 from app.ingestor.pipeline.util import (
@@ -52,7 +54,10 @@ from app.ingestor.pipeline.util import (
 from app.ingestor.pipeline.util import (
     split_name as _split_name,
 )
-from app.ingestor.sources.capwages.client import ActiveContractRepository
+from app.ingestor.sources.capwages.client import (
+    ActiveContractRepository,
+    StoredContractInputs,
+)
 
 
 type ActiveContractCounts = tuple[int, int]
@@ -376,9 +381,38 @@ def save_active_snapshot(
     }
 
 
+def load_contract_inputs(connection: Connection) -> StoredContractInputs:
+    """Read the caps and teams a save uses, without the rows a save can insert.
+
+    A save inserts missing seasons without a cap and missing teams with nothing
+    but their abbreviation. Counting those would make the next identical run look
+    changed, although it resolves every contract to the same values.
+    """
+    caps = connection.execute(
+        select(Season.start_year, Season.salary_cap_cents).where(
+            Season.salary_cap_cents.is_not(None)
+        )
+    )
+    return StoredContractInputs(
+        salary_caps={year: cap for year, cap in caps},
+        team_ids=load_team_ids(
+            connection,
+            or_(
+                TeamRecord.name != TeamRecord.abbreviation,
+                TeamRecord.city.is_not(None),
+                TeamRecord.nhl_team_id.is_not(None),
+                TeamRecord.nhl_franchise_id.is_not(None),
+            ),
+        ),
+    )
+
+
 @dataclass(slots=True, kw_only=True, frozen=True)
 class PostgresActiveContractRepository:
     connection: Connection
+
+    def load_stored_inputs(self) -> StoredContractInputs:
+        return load_contract_inputs(self.connection)
 
     def save_snapshot(self, snapshot: ActiveContractSnapshot) -> dict[str, int | str]:
         return save_active_snapshot(self.connection, snapshot)

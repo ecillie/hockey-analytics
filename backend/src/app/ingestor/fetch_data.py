@@ -13,6 +13,7 @@ from typing import BinaryIO, Protocol
 from azure.identity import DefaultAzureCredential
 from azure.storage.blob import ContainerClient
 
+from app.ingestor.pipeline.landing.domain import RAW_PREFIX
 from app.util.cli import ExitCode, run_command
 from app.util.config import ConfigurationError
 from app.util.environment import (
@@ -47,7 +48,7 @@ class BlobNameError(ValueError):
 
 class EmptyBlobContainerError(RuntimeError):
     def __init__(self) -> None:
-        super().__init__("The ingestion data container has no blobs")
+        super().__init__("The ingestion data container has no data blobs")
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -96,7 +97,10 @@ def resolve_blob_path(destination: Path, name: str) -> Path:
 
 
 def fetch_data(source: BlobSource, destination: Path) -> FetchSummary:
-    names = tuple(source.list_names())
+    # Landed raw payloads are not load inputs and grow with every run.
+    names = tuple(
+        name for name in source.list_names() if not name.startswith(RAW_PREFIX)
+    )
     if len(names) == 0:
         raise EmptyBlobContainerError()
     targets = tuple((name, resolve_blob_path(destination, name)) for name in names)

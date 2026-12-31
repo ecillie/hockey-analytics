@@ -48,6 +48,8 @@ from app.ingestor.pipeline.tracking.repository import (
 )
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 
+pytestmark = pytest.mark.usefixtures("raw_storage")
+
 
 @pytest.mark.integration
 class TestCommittedContractBatches:
@@ -266,7 +268,10 @@ class TestContractSourceOwnership:
         assert result["records_created"] == 0
         assert missing_nhl_id.session.calls == []
         with open_database_cursor(missing_nhl_id.connection) as cursor:
-            cursor.execute("SELECT external_key,payload->>'status' FROM source_records")
+            cursor.execute(
+                "SELECT external_key,status FROM source_records "
+                "WHERE entity_type <> 'raw_payload'"
+            )
             assert cursor.fetchone() == ("10001", "no_nhl_id")
 
 

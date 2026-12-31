@@ -5,8 +5,14 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Barrier, Lock
+from types import MappingProxyType
 from typing import Self
-from app.ingestor.pipeline.contracts.domain import Candidate, ProfileResult
+from app.ingestor.pipeline.contracts.domain import (
+    Candidate,
+    ContractBatchInputs,
+    ProfileResult,
+    ProfileStatuses,
+)
 from app.ingestor.pipeline.contracts.domain import StoredContract
 from app.ingestor.pipeline.contracts.errors import ReconciliationFailure
 from app.ingestor.pipeline.contracts.options import (
@@ -103,6 +109,16 @@ class EmptyContractRepository:
     ) -> tuple[Candidate, ...]:
         return self.candidates
 
+    def load_batch_inputs(
+        self, candidates: tuple[Candidate, ...], options: HistoricalContractOptions
+    ) -> ContractBatchInputs:
+        return ContractBatchInputs(season_caps={}, team_lookup={}, stint_teams={})
+
+    def load_latest_statuses(
+        self, candidates: tuple[Candidate, ...]
+    ) -> ProfileStatuses:
+        return {}
+
     def persist_batch(
         self,
         candidates: tuple[Candidate, ...],
@@ -110,6 +126,7 @@ class EmptyContractRepository:
         options: HistoricalContractOptions,
         *,
         dry_run: bool,
+        raw_uris: Mapping[int, str] = MappingProxyType({}),
     ) -> Mapping[str, int]:
         return self.summary
 

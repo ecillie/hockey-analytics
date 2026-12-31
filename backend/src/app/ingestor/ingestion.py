@@ -6,8 +6,8 @@ each source stage transactional and repeatable.
 """
 
 import logging
-from collections.abc import Mapping
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Generator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN
 from pathlib import Path
@@ -49,7 +49,11 @@ from app.ingestor.pipeline.contracts.policy import (
     find_active_option_violation,
 )
 from app.ingestor.pipeline.contracts.util import parse_money_cents
-from app.ingestor.pipeline.tracking.errors import ConcurrentIngestionError
+from app.ingestor.pipeline.landing import RawLandingError, RawLandingIncomplete
+from app.ingestor.pipeline.tracking.errors import (
+    ConcurrentIngestionError,
+    IngestionBatchError,
+)
 from app.ingestor.pipeline.tracking.ingestion_tracking import tracked_ingestion
 from app.ingestor.pipeline.tracking.domain import IngestionContext
 from app.ingestor.pipeline.tracking.services import build_ingestion_context
@@ -87,7 +91,6 @@ from app.ingestor.sources.moneypuck.client import (
 )
 from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
-    StatsJob,
 )
 from app.ingestor.sources.nhl.stats.persist import (
     PostgresNhlStatsRepository,
@@ -96,7 +99,6 @@ from app.ingestor.sources.nhl.stats.client import (
     NhlStatsRepository,
     NhlStatsService,
     SourceClientFactory,
-    fetch_stats_pages,
 )
 from app.ingestor.pipeline.policy import (
     find_quality_violation,
@@ -319,17 +321,6 @@ def ingest_nhl_rosters(
     )
 
 
-def fetch_nhl_stats_pages(
-    session: SourceSession, endpoint: str, season: int, game_type: int
-) -> list[dict[str, object]]:
-    return list(
-        fetch_stats_pages(
-            SessionSourceClient(session=session),
-            StatsJob(kind=PlayerKind(endpoint), season=season, game_type=game_type),
-        )
-    )
-
-
 @tracked_ingestion("nhl")
 def ingest_nhl_stats(
     session: SourceSession | None = None,
@@ -431,6 +422,26 @@ def log_source_unavailable(
     )
 
 
+def is_landing_failure(error: BaseException) -> bool:
+    """A batched stage reports the storage failure inside its own batch error."""
+    cause = error.failure if isinstance(error, IngestionBatchError) else error
+    return isinstance(cause, RawLandingError)
+
+
+@contextmanager
+def contain_landing_failure(
+    failures: list[RuntimeError], context: IngestionContext | None
+) -> Generator[None]:
+    """Keep a storage failure to the source that hit it."""
+    try:
+        yield
+    except RuntimeError as error:
+        if not is_landing_failure(error):
+            raise
+        log_source_unavailable(error, context)
+        failures.append(error)
+
+
 def run_all(
     *,
     context: InvocationContext | None = None,
@@ -441,86 +452,102 @@ def run_all(
     primary: BaseException | None = None
     try:
         results: dict[str, Mapping[str, object]] = {}
+        landing_failures: list[RuntimeError] = []
         moneypuck_context = build_ingestion_context(
             context, source="moneypuck", stage="ingest_moneypuck"
         )
         moneypuck_failure: Exception | None = None
-        try:
-            results["moneypuck"] = ingest_moneypuck(
-                session, latest_season=moneypuck_season, context=moneypuck_context
-            )
-        except ConcurrentIngestionError:
-            raise
-        except (
-            requests.RequestException,
-            RuntimeError,
-            IngestionValidationError,
-        ) as exc:
-            log_source_unavailable(exc, moneypuck_context)
-            moneypuck_failure = exc
-        results["nhl_rosters"] = ingest_nhl_rosters(
-            session,
-            context=build_ingestion_context(
-                context, source="nhl", stage="ingest_nhl_rosters"
-            ),
+        with contain_landing_failure(landing_failures, moneypuck_context):
+            try:
+                results["moneypuck"] = ingest_moneypuck(
+                    session, latest_season=moneypuck_season, context=moneypuck_context
+                )
+            except ConcurrentIngestionError:
+                raise
+            except (
+                requests.RequestException,
+                RuntimeError,
+                IngestionValidationError,
+            ) as exc:
+                if is_landing_failure(exc):
+                    raise
+                log_source_unavailable(exc, moneypuck_context)
+                moneypuck_failure = exc
+        rosters_context = build_ingestion_context(
+            context, source="nhl", stage="ingest_nhl_rosters"
         )
-        results["nhl_stats"] = ingest_nhl_stats(
-            context=build_ingestion_context(
-                context, source="nhl", stage="ingest_nhl_stats"
+        with contain_landing_failure(landing_failures, rosters_context):
+            results["nhl_rosters"] = ingest_nhl_rosters(
+                session, context=rosters_context
             )
+        stats_context = build_ingestion_context(
+            context, source="nhl", stage="ingest_nhl_stats"
         )
+        with contain_landing_failure(landing_failures, stats_context):
+            results["nhl_stats"] = ingest_nhl_stats(context=stats_context)
         current_context = build_ingestion_context(
             context, source="capspace", stage="ingest_current_contracts"
         )
-        try:
-            results["current_contracts"] = capspace_client.ingest_current_contracts(
-                context=current_context
-            )
-        except (
-            requests.RequestException,
-            RuntimeError,
-            IngestionValidationError,
-        ) as exc:
-            log_source_unavailable(exc, current_context)
-            results["current_contracts"] = (
-                capspace_client.load_current_contract_summary()
-            )
-            LOGGER.warning(
-                "Current contract refresh unavailable; retained last-good database snapshot: %s",
-                exc,
-                extra=({} if current_context is None else current_context.fields)
-                | {"event": "ingestion.snapshot_retained"},
-            )
+        with contain_landing_failure(landing_failures, current_context):
+            try:
+                results["current_contracts"] = capspace_client.ingest_current_contracts(
+                    context=current_context
+                )
+            except (
+                requests.RequestException,
+                RuntimeError,
+                IngestionValidationError,
+            ) as exc:
+                if is_landing_failure(exc):
+                    raise
+                log_source_unavailable(exc, current_context)
+                results["current_contracts"] = (
+                    capspace_client.load_current_contract_summary()
+                )
+                LOGGER.warning(
+                    "Current contract refresh unavailable; retained last-good database snapshot: %s",
+                    exc,
+                    extra=({} if current_context is None else current_context.fields)
+                    | {"event": "ingestion.snapshot_retained"},
+                )
         historical_context = build_ingestion_context(
             context, source="capspace", stage="populate_historical_contracts"
         )
-        try:
-            results["historical_contracts"] = (
-                capspace_client.ingest_historical_contracts(context=historical_context)
-            )
-        except (
-            requests.RequestException,
-            RuntimeError,
-            IngestionValidationError,
-        ) as exc:
-            log_source_unavailable(exc, historical_context)
-            results["historical_contracts"] = (
-                capspace_client.load_historical_contract_summary()
-            )
-            LOGGER.warning(
-                "Historical contract refresh unavailable; retained last-good snapshot: %s",
-                exc,
-                extra=({} if historical_context is None else historical_context.fields)
-                | {"event": "ingestion.snapshot_retained"},
-            )
-        results["schedule"] = ingest_schedule(
-            session,
-            context=build_ingestion_context(
-                context, source="nhl", stage="ingest_schedule"
-            ),
+        with contain_landing_failure(landing_failures, historical_context):
+            try:
+                results["historical_contracts"] = (
+                    capspace_client.ingest_historical_contracts(
+                        context=historical_context
+                    )
+                )
+            except (
+                requests.RequestException,
+                RuntimeError,
+                IngestionValidationError,
+            ) as exc:
+                if is_landing_failure(exc):
+                    raise
+                log_source_unavailable(exc, historical_context)
+                results["historical_contracts"] = (
+                    capspace_client.load_historical_contract_summary()
+                )
+                LOGGER.warning(
+                    "Historical contract refresh unavailable; retained last-good snapshot: %s",
+                    exc,
+                    extra=(
+                        {} if historical_context is None else historical_context.fields
+                    )
+                    | {"event": "ingestion.snapshot_retained"},
+                )
+        schedule_context = build_ingestion_context(
+            context, source="nhl", stage="ingest_schedule"
         )
+        with contain_landing_failure(landing_failures, schedule_context):
+            results["schedule"] = ingest_schedule(session, context=schedule_context)
         if moneypuck_failure is not None:
             raise MoneyPuckRefreshFailed(results=results) from moneypuck_failure
+        if landing_failures:
+            raise RawLandingIncomplete(results=results) from landing_failures[0]
         return results
     except BaseException as failure:
         primary = failure
@@ -534,4 +561,3 @@ default_moneypuck_options = build_moneypuck_options
 
 
 _money_cents = parse_legacy_money_cents
-_nhl_stats_pages = fetch_nhl_stats_pages

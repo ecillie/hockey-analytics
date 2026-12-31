@@ -26,7 +26,8 @@ from app.ingestor.sources.capspace.client import (
     track_historical_contracts,
 )
 from app.util.cli import ExitCode, run_command
-from app.util.environment import load_logging_settings
+from app.util.config import ConfigurationError
+from app.util.environment import load_logging_settings, load_storage_settings
 from app.util.observability.domain import CommandOutcome
 from app.util.observability.services import (
     configure_command_exceptions,
@@ -91,7 +92,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=defaults.batch_size,
         help=f"players fetched and committed per batch (1-{defaults.limits.maximum_batch_size})",
     )
-    parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="include players with no missing season and reload unchanged pages",
+    )
     return parser
 
 
@@ -124,6 +129,14 @@ def run(argv: Sequence[str] | None) -> int:
                 context, source="capspace", stage="populate_historical_contracts"
             ),
         )
+    except ConfigurationError:
+        logger.exception(
+            "Historical contract command has a bad setting",
+            extra=context.fields | {"event": "command.failed"},
+        )
+        # run_command prints which setting, and returns the exit code for it.
+        finish_command(context, CommandOutcome.FAILED)
+        raise
     except Exception:
         logger.exception(
             "Historical contract command failed",
@@ -145,6 +158,10 @@ def execute_historical_command(
     *,
     context: IngestionContext | None = None,
 ) -> Mapping[str, object]:
+    if options.mode is HistoricalCommandMode.APPLY:
+        # A batch lands its pages after fetching them, so a missing location
+        # stops the run here instead.
+        load_storage_settings()
     init_db()
     if options.mode is HistoricalCommandMode.COVERAGE:
         return coverage_report(
