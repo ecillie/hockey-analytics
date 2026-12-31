@@ -151,8 +151,9 @@ uv run python -m app.ingestor.sources.capspace.capspace --apply --force
 Correcting a salary cap does not replace a cap percentage that CapSpace already
 stored, even with `--force`. The CapSpace stages and the CapWages fallback only
 fill a blank one. The CapWages active job (`ingest_capwages`, which no command
-runs) is the exception: it replaces the stored percentage of the contract seasons
-it saves, and keeps it only when the season has no salary cap.
+runs) differs: it replaces the stored percentage on the seasons of the CapWages
+contracts it saves, and keeps it only when the season has no salary cap. It does
+not update contracts that CapSpace created.
 
 Data flow: source -> `pipeline` (land raw, parse, rules, persist, record) ->
 `db` -> PostgreSQL; `derived` reads stored data and writes back.
