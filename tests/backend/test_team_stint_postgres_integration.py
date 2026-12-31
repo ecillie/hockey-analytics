@@ -219,6 +219,8 @@ class TestEachCandidateSource:
             "roster_status": None,
             "created_at": stint["updated_at"],
             "updated_at": stint["updated_at"],
+            "source_id": None,
+            "is_derived": False,
         }
         assert stint["updated_at"] is not None
 

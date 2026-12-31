@@ -36,7 +36,8 @@ from app.util.tests.migrations import (
 ROOT = Path(__file__).parents[2]
 ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
 BASELINE_REVISION = "20261220_0001"
-HEAD_REVISION = "20261228_0001"
+RAW_FILES_REVISION = "20261228_0001"
+HEAD_REVISION = "20261231_0001"
 SOURCE_CODES = ("ahl", "capspace", "capwages", "moneypuck", "nhl")
 
 
@@ -46,7 +47,11 @@ class TestBaselineRevision:
         revisions = list(script.walk_revisions())
         assert [
             (revision.revision, revision.down_revision) for revision in revisions
-        ] == [(HEAD_REVISION, BASELINE_REVISION), (BASELINE_REVISION, None)]
+        ] == [
+            (HEAD_REVISION, RAW_FILES_REVISION),
+            (RAW_FILES_REVISION, BASELINE_REVISION),
+            (BASELINE_REVISION, None),
+        ]
 
 
 class TestMigrationHistory:
