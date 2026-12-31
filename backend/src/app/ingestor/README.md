@@ -230,8 +230,9 @@ The `source_outcomes` part of the coverage report counts each player once per
 source, under the latest record. Its totals are lower than in earlier reports.
 
 - A player who recovers after a failed run is reported as succeeded.
-- A player who fails on CapSpace and is found through the CapWages fallback,
-  which is off by default, is counted once under each source.
+- A run records a player found through the CapWages fallback, which is off by
+  default, only under CapWages. The player counts under both sources only when
+  another run recorded a CapSpace outcome for them.
 - A direct Python call, outside the commands, is not tracked and can leave an
   older outcome as the latest.
 
