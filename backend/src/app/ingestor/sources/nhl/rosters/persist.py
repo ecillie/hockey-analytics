@@ -19,7 +19,7 @@ from app.ingestor.pipeline.repository import (
 from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterSnapshot,
 )
-from app.ingestor.sources.nhl.stints import build_stint_upsert
+from app.ingestor.sources.nhl.stints import NhlStint, write_nhl_stints
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -55,18 +55,13 @@ class PostgresNhlRosterRepository:
                     .where(PlayerRecord.id == player_id)
                     .values(active=True, updated_at=func.current_timestamp())
                 )
-                connection.execute(
-                    build_stint_upsert()
-                    .values(
-                        player_id=player_id,
-                        season_start_year=snapshot.season,
-                        team_id=team_ids[row.team],
-                        roster_status="ACTIVE",
-                        source_id=nhl_id,
-                        is_derived=False,
-                    )
-                    .inline()
+                stint = NhlStint(
+                    player_id=player_id,
+                    season=snapshot.season,
+                    team_id=team_ids[row.team],
+                    roster_status="ACTIVE",
                 )
+                write_nhl_stints(connection, nhl_id, (stint,))
         return RosterSummary(
             teams=len(snapshot.teams), active_players=len(snapshot.players)
         )
