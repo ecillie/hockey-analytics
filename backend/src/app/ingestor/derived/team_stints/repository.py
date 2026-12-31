@@ -7,14 +7,19 @@ from sqlalchemy import (
     ColumnElement,
     Label,
     Select,
+    Update,
     exists,
     func,
     literal,
+    or_,
     select,
+    true,
     union_all,
+    update,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.orm import aliased
 
 from app.db.models import (
     DataSource,
@@ -71,6 +76,7 @@ def select_candidates(
             model.team_id,
             model.games_played,
             literal(source_priority).label("source_priority"),
+            model.source_id,
         )
         .join(DataSource, DataSource.id == model.source_id)
         .where(
@@ -119,6 +125,7 @@ def build_canonical_assignments(
             candidates.c.player_id,
             candidates.c.season_start_year,
             candidates.c.team_id,
+            candidates.c.source_id,
         )
         .distinct(candidates.c.player_id, candidates.c.season_start_year)
         .order_by(
@@ -133,11 +140,41 @@ def build_canonical_assignments(
 
 
 def select_missing_assignments(canonical: CTE) -> CTE:
+    """Keep the picks with no tagged stint in the season and none for the team."""
     stored = exists().where(
         PlayerTeamStint.player_id == canonical.c.player_id,
         PlayerTeamStint.season_start_year == canonical.c.season_start_year,
+        or_(
+            PlayerTeamStint.source_id.is_not(None),
+            PlayerTeamStint.team_id == canonical.c.team_id,
+        ),
     )
     return select(canonical).where(~stored).cte("missing")
+
+
+def tag_untagged_stints(canonical: CTE) -> Update:
+    """Tag the picked team's stints in seasons that have no tagged stint."""
+    tagged = aliased(PlayerTeamStint)
+    season_is_tagged = exists().where(
+        tagged.player_id == PlayerTeamStint.player_id,
+        tagged.season_start_year == PlayerTeamStint.season_start_year,
+        tagged.source_id.is_not(None),
+    )
+    return (
+        update(PlayerTeamStint)
+        .where(
+            PlayerTeamStint.player_id == canonical.c.player_id,
+            PlayerTeamStint.season_start_year == canonical.c.season_start_year,
+            PlayerTeamStint.team_id == canonical.c.team_id,
+            PlayerTeamStint.source_id.is_(None),
+            ~season_is_tagged,
+        )
+        .values(
+            source_id=canonical.c.source_id,
+            is_derived=True,
+            updated_at=func.current_timestamp(),
+        )
+    )
 
 
 def count_rows(rows: CTE, label: str) -> Label[int]:
@@ -169,6 +206,8 @@ def apply_team_stint_backfill(
     params = build_team_stint_params(first_season, last_season)
     canonical = build_canonical_assignments(**params)
     missing = select_missing_assignments(canonical)
+    # Tag first: a tagged pick then counts as stored, as it does in the plan.
+    connection.execute(tag_untagged_stints(canonical))
     inserted = (
         insert(PlayerTeamStint)
         .from_select(
@@ -176,8 +215,16 @@ def apply_team_stint_backfill(
                 PlayerTeamStint.player_id,
                 PlayerTeamStint.season_start_year,
                 PlayerTeamStint.team_id,
+                PlayerTeamStint.source_id,
+                PlayerTeamStint.is_derived,
             ],
-            select(missing).order_by(missing.c.season_start_year, missing.c.player_id),
+            select(
+                missing.c.player_id,
+                missing.c.season_start_year,
+                missing.c.team_id,
+                missing.c.source_id,
+                true(),
+            ).order_by(missing.c.season_start_year, missing.c.player_id),
         )
         .on_conflict_do_nothing()
         .returning(PlayerTeamStint.id)
