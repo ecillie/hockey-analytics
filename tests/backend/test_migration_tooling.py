@@ -31,27 +31,25 @@ from app.util.tests.migrations import (
     run_command,
     open_migration_database,
     MigrationDatabase,
+    MIGRATION_IDS,
 )
 
 ROOT = Path(__file__).parents[2]
 ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
-BASELINE_REVISION = "20261220_0001"
-RAW_FILES_REVISION = "20261228_0001"
-HEAD_REVISION = "20261231_0001"
+BASELINE_REVISION = MIGRATION_IDS[0]
+HEAD_REVISION = MIGRATION_IDS[-1]
 SOURCE_CODES = ("ahl", "capspace", "capwages", "moneypuck", "nhl")
 
 
 class TestBaselineRevision:
     def test_history_runs_from_the_baseline_to_head(self):
         script = ScriptDirectory.from_config(Config(str(ALEMBIC_CONFIG)))
-        revisions = list(script.walk_revisions())
+        newest_first = list(script.walk_revisions())
+        parents = (None, *MIGRATION_IDS[:-1])
         assert [
-            (revision.revision, revision.down_revision) for revision in revisions
-        ] == [
-            (HEAD_REVISION, RAW_FILES_REVISION),
-            (RAW_FILES_REVISION, BASELINE_REVISION),
-            (BASELINE_REVISION, None),
-        ]
+            (revision.revision, revision.down_revision)
+            for revision in reversed(newest_first)
+        ] == list(zip(MIGRATION_IDS, parents, strict=True))
 
 
 class TestMigrationHistory:

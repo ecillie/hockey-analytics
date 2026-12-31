@@ -116,3 +116,6 @@ INITIAL_REVISION = ROOT.joinpath(
     "versions",
     "20260910_0001_initial_schema.py",
 )
+# Every migration id, oldest first. Written out rather than read from Alembic,
+# because the tests check the real chain against it. Add each new migration here.
+MIGRATION_IDS = ("20261220_0001", "20261228_0001", "20261231_0001")
