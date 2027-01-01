@@ -1,6 +1,5 @@
-"""Repository migration loading and subprocess verification."""
+"""Isolated migration databases and subprocess verification."""
 
-import importlib.util
 import os
 import subprocess
 import sys
@@ -79,16 +78,6 @@ def open_database_at_revision(
             engine.dispose()
 
 
-def load_initial_revision():
-    spec = importlib.util.spec_from_file_location(
-        "tradevalue_initial_revision", INITIAL_REVISION
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def run_command(database_url: str, *arguments: str, success=True):
     environment = {
         **os.environ,
@@ -121,15 +110,6 @@ def read_rows(engine: Engine, statement: Executable) -> list[tuple[object, ...]]
 
 ROOT = Path(__file__).parents[5]
 ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
-INITIAL_REVISION = ROOT.joinpath(
-    "backend",
-    "src",
-    "app",
-    "db",
-    "migrations",
-    "versions",
-    "20260910_0001_initial_schema.py",
-)
 # Every migration id, oldest first. Written out rather than read from Alembic,
 # because the tests check the real chain against it. Add each new migration here.
 MIGRATION_IDS = ("20261220_0001", "20261228_0001", "20261231_0001")

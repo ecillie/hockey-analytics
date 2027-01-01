@@ -28,6 +28,7 @@ from app.util.tests.fakes import (
     build_http_response,
 )
 from app.util.tests.migrations import (
+    ALEMBIC,
     run_command,
     open_migration_database,
     MigrationDatabase,
@@ -358,10 +359,7 @@ class TestAlembicDatabaseDialect:
     def rejected_database(self, tmp_path):
         return run_command(
             f"sqlite:///{tmp_path.joinpath('wrong.db')}",
-            "-m",
-            "alembic",
-            "-c",
-            str(ALEMBIC_CONFIG),
+            *ALEMBIC,
             "upgrade",
             "head",
             "--sql",
@@ -381,8 +379,6 @@ class TestAlembicDatabaseDialect:
 
 @pytest.mark.integration
 class TestCompleteMigrationLifecycle:
-    alembic = ("-m", "alembic", "-c", str(ALEMBIC_CONFIG))
-
     @pytest.fixture
     def isolated_database(self, disposable_database_url) -> Generator[str]:
         with open_migration_database(disposable_database_url) as database_url:
@@ -427,27 +423,20 @@ class TestCompleteMigrationLifecycle:
         assert unsafe_events[-1]["outcome"] == "failed"
 
         offline_sql = run_command(
-            database_url,
-            "-m",
-            "alembic",
-            "-c",
-            str(ALEMBIC_CONFIG),
-            "upgrade",
-            "head",
-            "--sql",
+            database_url, *ALEMBIC, "upgrade", "head", "--sql"
         ).stdout
         assert "CREATE TABLE players" in offline_sql
         assert HEAD_REVISION in offline_sql
 
-        run_command(database_url, *self.alembic, "upgrade", "head")
-        run_command(database_url, *self.alembic, "upgrade", "head")
-        current = run_command(database_url, *self.alembic, "current", "--check-heads")
+        run_command(database_url, *ALEMBIC, "upgrade", "head")
+        run_command(database_url, *ALEMBIC, "upgrade", "head")
+        current = run_command(database_url, *ALEMBIC, "current", "--check-heads")
         assert f"{HEAD_REVISION} (head)" in current.stdout
         run_command(database_url, "backend/src/app/db/tooling/migration_smoke.py")
 
-        run_command(database_url, *self.alembic, "downgrade", "base")
+        run_command(database_url, *ALEMBIC, "downgrade", "base")
         run_command(database_url, "backend/src/app/db/tooling/migration_preflight.py")
-        run_command(database_url, *self.alembic, "upgrade", "head")
+        run_command(database_url, *ALEMBIC, "upgrade", "head")
 
         with isolated_resources.engine.connect() as connection:
             assert (
