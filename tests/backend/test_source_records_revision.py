@@ -3,15 +3,15 @@
 from collections.abc import Generator
 
 import pytest
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 
 from app.db.models.ingestion import DataSource
 from app.ingestor.pipeline.contracts.domain import Candidate
 from app.ingestor.pipeline.contracts.repository import save_source_records_bulk
 from app.ingestor.pipeline.tracking.ingestion_tracking import current_run_id
 from app.util.tests.migrations import (
-    ROOT,
-    open_migration_database,
+    ALEMBIC,
+    open_database_at_revision,
     read_rows,
     run_command,
 )
@@ -21,7 +21,6 @@ pytestmark = [
     pytest.mark.usefixtures("isolate_command_logging"),
 ]
 
-ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
 PREVIOUS_REVISION = "20261220_0001"
 REVISION = "20261228_0001"
 
@@ -49,15 +48,13 @@ SELECT_ROWS = text(
 
 @pytest.fixture
 def database(disposable_database_url) -> Generator[tuple[str, Engine]]:
-    with open_migration_database(disposable_database_url) as url:
-        run_command(url, *ALEMBIC, "upgrade", PREVIOUS_REVISION)
-        engine = create_engine(url)
-        try:
-            with engine.begin() as connection:
-                connection.execute(INSERT_OLD_ROW)
-            yield url, engine
-        finally:
-            engine.dispose()
+    with open_database_at_revision(disposable_database_url, PREVIOUS_REVISION) as (
+        url,
+        engine,
+    ):
+        with engine.begin() as connection:
+            connection.execute(INSERT_OLD_ROW)
+        yield url, engine
 
 
 @pytest.fixture

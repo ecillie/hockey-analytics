@@ -3,12 +3,12 @@
 from collections.abc import Generator
 
 import pytest
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.util.tests.migrations import (
-    ROOT,
-    open_migration_database,
+    ALEMBIC,
+    open_database_at_revision,
     read_rows,
     run_command,
 )
@@ -18,7 +18,6 @@ pytestmark = [
     pytest.mark.usefixtures("isolate_command_logging"),
 ]
 
-ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
 PREVIOUS_REVISION = "20261228_0001"
 REVISION = "20261231_0001"
 
@@ -47,26 +46,24 @@ OLD_STATUSES = ("ACTIVE", "MINORS", None, "ACTIVE")
 
 @pytest.fixture
 def database(disposable_database_url) -> Generator[tuple[str, Engine]]:
-    with open_migration_database(disposable_database_url) as url:
-        run_command(url, *ALEMBIC, "upgrade", PREVIOUS_REVISION)
-        engine = create_engine(url)
-        try:
-            with engine.begin() as connection:
-                player_id = connection.execute(INSERT_PLAYER).scalar_one()
-                team_id = connection.execute(INSERT_TEAM).scalar_one()
-                for day, status in enumerate(OLD_STATUSES, start=1):
-                    connection.execute(
-                        INSERT_STINT,
-                        {
-                            "player_id": player_id,
-                            "team_id": team_id,
-                            "joined_on": f"2024-10-0{day}",
-                            "status": status,
-                        },
-                    )
-            yield url, engine
-        finally:
-            engine.dispose()
+    with open_database_at_revision(disposable_database_url, PREVIOUS_REVISION) as (
+        url,
+        engine,
+    ):
+        with engine.begin() as connection:
+            player_id = connection.execute(INSERT_PLAYER).scalar_one()
+            team_id = connection.execute(INSERT_TEAM).scalar_one()
+            for day, status in enumerate(OLD_STATUSES, start=1):
+                connection.execute(
+                    INSERT_STINT,
+                    {
+                        "player_id": player_id,
+                        "team_id": team_id,
+                        "joined_on": f"2024-10-0{day}",
+                        "status": status,
+                    },
+                )
+        yield url, engine
 
 
 @pytest.fixture

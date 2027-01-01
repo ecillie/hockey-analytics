@@ -13,14 +13,13 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from app.util.tests.migrations import ROOT, run_command
+from app.util.tests.migrations import ALEMBIC, ROOT, run_command
 from app.db.tooling import catalog_diff
 from app.db.tooling.catalog_diff import Catalog, diff_catalogs
 
 pytestmark = pytest.mark.usefixtures("isolate_command_logging")
 
 LEGACY_SCHEMA = ROOT.joinpath("tests", "backend", "fixtures", "legacy_schema")
-ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
 SCRIPT = "backend/src/app/db/tooling/catalog_diff.py"
 # The legacy schema predates every later revision, so it is compared with the baseline.
 BASELINE_REVISION = "20261220_0001"

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 import pytest
-from sqlalchemy import Engine, Executable, text
+from sqlalchemy import Engine, Executable, create_engine, text
 from sqlalchemy.engine import make_url
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import open_database_resources
@@ -66,6 +66,19 @@ def open_migration_database(source_url: str) -> Generator[str]:
             complete_cleanup((database.drop_database,), primary)
 
 
+@contextmanager
+def open_database_at_revision(
+    source_url: str, revision: str
+) -> Generator[tuple[str, Engine]]:
+    with open_migration_database(source_url) as url:
+        run_command(url, *ALEMBIC, "upgrade", revision)
+        engine = create_engine(url)
+        try:
+            yield url, engine
+        finally:
+            engine.dispose()
+
+
 def load_initial_revision():
     spec = importlib.util.spec_from_file_location(
         "tradevalue_initial_revision", INITIAL_REVISION
@@ -107,6 +120,7 @@ def read_rows(engine: Engine, statement: Executable) -> list[tuple[object, ...]]
 
 
 ROOT = Path(__file__).parents[5]
+ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
 INITIAL_REVISION = ROOT.joinpath(
     "backend",
     "src",
