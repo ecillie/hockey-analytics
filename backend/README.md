@@ -280,7 +280,8 @@ DATABASE_URL=postgresql://... \
   uv run python backend/src/app/db/tooling/backfill_team_stints.py --apply
 ```
 
-The repair never overwrites an existing `player_team_stints` season.
+In a season without a tagged stint, the repair tags a matching old
+`player_team_stints` row. It never changes a tagged one.
 
 ## Container and deployment
 

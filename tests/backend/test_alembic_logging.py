@@ -10,6 +10,7 @@ import pytest
 
 from app.util.observability.domain import LogFormat
 from app.util.tests.fakes import ProcessFieldObservation
+from app.util.tests.migrations import MIGRATION_IDS
 
 
 @pytest.fixture(
@@ -92,15 +93,13 @@ class TestAlembicCommandLogging:
         )
         if mode == "offline":
             assert "CREATE TABLE players" in completed.stdout
-            assert "20261228_0001" in completed.stdout
+            assert MIGRATION_IDS[-1] in completed.stdout
             rendered = [
                 item["revision"]
                 for item in events
                 if item["event"] == "migration.step_rendered"
             ]
-            assert rendered == (
-                ["20261220_0001", "20261228_0001"] if level == "DEBUG" else []
-            )
+            assert rendered == (list(MIGRATION_IDS) if level == "DEBUG" else [])
         if level == "INFO":
             assert not any(item["severity"] == "DEBUG" for item in events)
 

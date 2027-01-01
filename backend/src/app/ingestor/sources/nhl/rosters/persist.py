@@ -2,12 +2,10 @@
 
 from dataclasses import dataclass
 from sqlalchemy import func, select, update
-from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models.players import (
     Player as PlayerRecord,
     PlayerExternalId,
-    PlayerTeamStint,
 )
 from app.ingestor.pipeline.domain import RosterSummary
 from app.ingestor.pipeline.repository import (
@@ -21,6 +19,7 @@ from app.ingestor.pipeline.repository import (
 from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterSnapshot,
 )
+from app.ingestor.sources.nhl.stints import NhlStint, write_nhl_stints
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -56,17 +55,13 @@ class PostgresNhlRosterRepository:
                     .where(PlayerRecord.id == player_id)
                     .values(active=True, updated_at=func.current_timestamp())
                 )
-                connection.execute(
-                    insert(PlayerTeamStint)
-                    .values(
-                        player_id=player_id,
-                        season_start_year=snapshot.season,
-                        team_id=team_ids[row.team],
-                        roster_status="ACTIVE",
-                    )
-                    .on_conflict_do_nothing()
-                    .inline()
+                stint = NhlStint(
+                    player_id=player_id,
+                    season=snapshot.season,
+                    team_id=team_ids[row.team],
+                    roster_status="ACTIVE",
                 )
+                write_nhl_stints(connection, nhl_id, (stint,))
         return RosterSummary(
             teams=len(snapshot.teams), active_players=len(snapshot.players)
         )

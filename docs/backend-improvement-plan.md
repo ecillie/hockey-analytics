@@ -199,10 +199,18 @@ did not build, and never writes back into Clean.
 - `source_records` gains `raw_uri`, and `payload` becomes nullable. New rows
   write only the URI. A later revision drops `payload` once nothing reads it.
 - `player_team_stints` gains `source_id` (FK to `data_sources`) and
-  `is_derived`. Existing rows start with a null `source_id`. After deploy, the
-  backfill and the NHL roster job are rerun (both tag what they write), the
-  remaining null rows are deleted, and a follow-up revision makes `source_id`
-  NOT NULL.
+  `is_derived`. Existing rows start with a null `source_id`. The migration tags
+  old `ACTIVE` stints as `nhl`, not derived. The NHL roster save, the NHL stats
+  save and the backfill all fill empty tags. After deploy, clean up in this
+  order:
+  1. Run the migration.
+  2. Run `run_all --force` and wait for it to finish. Without `--force`,
+     unchanged NHL data is skipped and old rows stay untagged.
+  3. Run `backfill_team_stints.py --apply`.
+  4. Count the rows per season that still have a null `source_id`.
+  5. Delete those rows. They are lost for good.
+
+  A follow-up revision then makes `source_id` NOT NULL.
 - Storage: Azure blob for raw files, snapshots, models and evaluation outputs;
   Postgres for clean data, derived rows, contracts and predictions. No Snowflake.
   If SQL over files is ever needed, use DuckDB on parquet. Revisit at hundreds of

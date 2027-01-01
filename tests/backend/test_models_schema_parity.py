@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, text
 
 from app.db.models import Base
 from app.util.tests.migrations import (
-    ROOT,
+    ALEMBIC,
     open_migration_database,
     run_command,
 )
@@ -15,7 +15,6 @@ from app.util.tests.migrations import (
 # and the declared index as a remove plus an add. Their names are still compared
 # below, and the unique COALESCE definition is checked against the database.
 EXPRESSION_INDEXES = {"player_team_stints_identity_idx"}
-ALEMBIC_CONFIG = ROOT.joinpath("backend", "alembic.ini")
 
 
 @pytest.mark.unit
@@ -26,9 +25,7 @@ def test_models_register_every_table_on_base():
 @pytest.mark.integration
 def test_models_match_the_migrated_schema(disposable_database_url):
     with open_migration_database(disposable_database_url) as database_url:
-        run_command(
-            database_url, "-m", "alembic", "-c", str(ALEMBIC_CONFIG), "upgrade", "head"
-        )
+        run_command(database_url, *ALEMBIC, "upgrade", "head")
         engine = create_engine(database_url)
         try:
             with engine.connect() as connection:
