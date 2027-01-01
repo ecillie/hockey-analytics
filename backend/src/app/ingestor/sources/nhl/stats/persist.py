@@ -1,9 +1,7 @@
 """Atomic NHL identity and traditional-stat persistence."""
 
 from dataclasses import dataclass
-from sqlalchemy.dialects.postgresql import insert
 
-from app.db.models.players import PlayerTeamStint
 from app.ingestor.pipeline.domain import (
     NhlStatsSummary,
     PlayerKind,
@@ -13,8 +11,8 @@ from app.ingestor.pipeline.domain import select_stat_layout
 from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsSnapshot,
 )
+from app.ingestor.sources.nhl.stints import NhlStint, write_nhl_stints
 from app.ingestor.pipeline.repository import (
-    STAT_PAGE_SIZE,
     ConnectionTransactionFactory,
     load_source_ids,
     ensure_teams,
@@ -71,19 +69,11 @@ class PostgresNhlStatsRepository:
                 created += new
                 updated += changed
                 counts[kind] = len(values)
-            if len(final_teams) > 0:
-                connection.execute(
-                    insert(PlayerTeamStint).on_conflict_do_nothing(),
-                    [
-                        {
-                            "player_id": player_id,
-                            "season_start_year": season,
-                            "team_id": team_id,
-                        }
-                        for (player_id, season), team_id in sorted(final_teams.items())
-                    ],
-                    execution_options={"insertmanyvalues_page_size": STAT_PAGE_SIZE},
-                )
+            stints = [
+                NhlStint(player_id=player_id, season=season, team_id=team_id)
+                for (player_id, season), team_id in sorted(final_teams.items())
+            ]
+            write_nhl_stints(connection, nhl_id, stints)
         written = sum(counts.values())
         return NhlStatsSummary(
             skater=counts[PlayerKind.SKATER],

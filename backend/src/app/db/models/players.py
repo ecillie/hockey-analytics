@@ -195,6 +195,15 @@ class PlayerTeamStint(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP")
     )
+    source_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey(
+            "data_sources.id",
+            name="player_team_stints_source_id_fkey",
+            ondelete="RESTRICT",
+        ),
+    )
+    is_derived: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
     __table_args__ = (
         PrimaryKeyConstraint("id", name="player_team_stints_pkey"),

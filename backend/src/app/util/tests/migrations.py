@@ -1,6 +1,5 @@
-"""Repository migration loading and subprocess verification."""
+"""Isolated migration databases and subprocess verification."""
 
-import importlib.util
 import os
 import subprocess
 import sys
@@ -10,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, Executable, create_engine, text
 from sqlalchemy.engine import make_url
 from app.util.config import AppEnvironment, DatabaseSettings
 from app.db.database import open_database_resources
@@ -66,14 +65,17 @@ def open_migration_database(source_url: str) -> Generator[str]:
             complete_cleanup((database.drop_database,), primary)
 
 
-def load_initial_revision():
-    spec = importlib.util.spec_from_file_location(
-        "tradevalue_initial_revision", INITIAL_REVISION
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+@contextmanager
+def open_database_at_revision(
+    source_url: str, revision: str
+) -> Generator[tuple[str, Engine]]:
+    with open_migration_database(source_url) as url:
+        run_command(url, *ALEMBIC, "upgrade", revision)
+        engine = create_engine(url)
+        try:
+            yield url, engine
+        finally:
+            engine.dispose()
 
 
 def run_command(database_url: str, *arguments: str, success=True):
@@ -101,13 +103,13 @@ def run_command(database_url: str, *arguments: str, success=True):
     return result
 
 
+def read_rows(engine: Engine, statement: Executable) -> list[tuple[object, ...]]:
+    with engine.connect() as connection:
+        return [tuple(row) for row in connection.execute(statement)]
+
+
 ROOT = Path(__file__).parents[5]
-INITIAL_REVISION = ROOT.joinpath(
-    "backend",
-    "src",
-    "app",
-    "db",
-    "migrations",
-    "versions",
-    "20260910_0001_initial_schema.py",
-)
+ALEMBIC = ("-m", "alembic", "-c", str(ROOT.joinpath("backend", "alembic.ini")))
+# Every migration id, oldest first. Written out rather than read from Alembic,
+# because the tests check the real chain against it. Add each new migration here.
+MIGRATION_IDS = ("20261220_0001", "20261228_0001", "20261231_0001")

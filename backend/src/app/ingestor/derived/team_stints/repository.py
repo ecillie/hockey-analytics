@@ -5,16 +5,22 @@ from typing import Protocol, runtime_checkable
 from sqlalchemy import (
     CTE,
     ColumnElement,
+    Exists,
     Label,
     Select,
+    SQLColumnExpression,
+    Update,
     exists,
     func,
     literal,
     select,
+    true,
     union_all,
+    update,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.orm import aliased
 
 from app.db.models import (
     DataSource,
@@ -71,6 +77,7 @@ def select_candidates(
             model.team_id,
             model.games_played,
             literal(source_priority).label("source_priority"),
+            model.source_id,
         )
         .join(DataSource, DataSource.id == model.source_id)
         .where(
@@ -119,6 +126,7 @@ def build_canonical_assignments(
             candidates.c.player_id,
             candidates.c.season_start_year,
             candidates.c.team_id,
+            candidates.c.source_id,
         )
         .distinct(candidates.c.player_id, candidates.c.season_start_year)
         .order_by(
@@ -132,12 +140,56 @@ def build_canonical_assignments(
     )
 
 
+def season_has_tagged_stint(
+    player_id: SQLColumnExpression[int], season_start_year: SQLColumnExpression[int]
+) -> Exists:
+    """Match when any stint of the player in the season names its source."""
+    tagged = aliased(PlayerTeamStint)
+    return exists().where(
+        tagged.player_id == player_id,
+        tagged.season_start_year == season_start_year,
+        tagged.source_id.is_not(None),
+    )
+
+
 def select_missing_assignments(canonical: CTE) -> CTE:
-    stored = exists().where(
+    """Keep the picks with no tagged stint in the season and none for the team."""
+    pick_is_stored = exists().where(
         PlayerTeamStint.player_id == canonical.c.player_id,
         PlayerTeamStint.season_start_year == canonical.c.season_start_year,
+        PlayerTeamStint.team_id == canonical.c.team_id,
     )
-    return select(canonical).where(~stored).cte("missing")
+    return (
+        select(canonical)
+        .where(
+            ~season_has_tagged_stint(
+                canonical.c.player_id, canonical.c.season_start_year
+            ),
+            ~pick_is_stored,
+        )
+        .cte("missing")
+    )
+
+
+def tag_untagged_stints(canonical: CTE) -> Update:
+    """Tag the picked team's stints in seasons that have no tagged stint."""
+    return (
+        update(PlayerTeamStint)
+        .where(
+            PlayerTeamStint.player_id == canonical.c.player_id,
+            PlayerTeamStint.season_start_year == canonical.c.season_start_year,
+            PlayerTeamStint.team_id == canonical.c.team_id,
+            PlayerTeamStint.source_id.is_(None),
+            ~season_has_tagged_stint(
+                PlayerTeamStint.player_id, PlayerTeamStint.season_start_year
+            ),
+        )
+        .values(
+            source_id=canonical.c.source_id,
+            is_derived=True,
+            updated_at=func.current_timestamp(),
+        )
+    )
 
 
 def count_rows(rows: CTE, label: str) -> Label[int]:
@@ -169,6 +221,7 @@ def apply_team_stint_backfill(
     params = build_team_stint_params(first_season, last_season)
     canonical = build_canonical_assignments(**params)
     missing = select_missing_assignments(canonical)
+    connection.execute(tag_untagged_stints(canonical))
     inserted = (
         insert(PlayerTeamStint)
         .from_select(
@@ -176,8 +229,16 @@ def apply_team_stint_backfill(
                 PlayerTeamStint.player_id,
                 PlayerTeamStint.season_start_year,
                 PlayerTeamStint.team_id,
+                PlayerTeamStint.source_id,
+                PlayerTeamStint.is_derived,
             ],
-            select(missing).order_by(missing.c.season_start_year, missing.c.player_id),
+            select(
+                missing.c.player_id,
+                missing.c.season_start_year,
+                missing.c.team_id,
+                missing.c.source_id,
+                true(),
+            ).order_by(missing.c.season_start_year, missing.c.player_id),
         )
         .on_conflict_do_nothing()
         .returning(PlayerTeamStint.id)
