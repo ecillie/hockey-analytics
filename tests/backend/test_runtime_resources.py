@@ -11,19 +11,21 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm import Session
-from app.api.repository import SqlApiRepository
-from app.config import (
+from app.queries.repository import SqlApiRepository
+from app.util.config import (
     AppEnvironment,
     DatabaseSettings,
     ConfigurationError,
-    get_database_settings,
-    get_api_settings,
-    load_environment,
 )
-from app import database
-from app.database import DatabaseResources
+from app.util.environment import (
+    load_api_settings,
+    load_database_settings,
+    snapshot_environment,
+)
+from app.db import database
+from app.db.database import DatabaseResources
 from app.main import create_app
-from app.shared.tests.resources import (
+from app.util.tests.resources import (
     ResourceScenario,
     ConfigurationScenario,
     EnvironmentObservation,
@@ -32,7 +34,7 @@ from app.shared.tests.resources import (
     ResourceFailureScenario,
     ResourceProbe,
 )
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 
 
 class TestApplicationResources:
@@ -52,9 +54,11 @@ class TestApplicationResources:
 
     @pytest.fixture
     def application(self, scenario):
-        settings = DatabaseSettings(
-            environment=AppEnvironment.DEV, database_url="sqlite://"
-        )
+        def settings() -> DatabaseSettings:
+            return DatabaseSettings(
+                environment=AppEnvironment.DEV, database_url="sqlite://"
+            )
+
         application = create_app(
             database_settings=settings, resource_factory=scenario.create_resources
         )
@@ -93,11 +97,11 @@ class TestImportIsolation:
         from unittest.mock import patch
         before = dict(os.environ)
         with patch("dotenv.main.DotEnv.dict", side_effect=AssertionError("dotenv read")), patch("sqlalchemy.create_engine", side_effect=AssertionError("engine constructed")), patch("psycopg2.connect", side_effect=AssertionError("connection opened")):
-            import app.config
-            import app.database
+            import app.util.config
+            import app.db.database
             import app.api.service
-            import app.ScriptingFiles.FullDataScript.capspace
-            import app.ScriptingFiles.FullDataScript.ingestion
+            import app.ingestor.sources.capspace.capspace
+            import app.ingestor.ingestion
             import backend.export_openapi
             from app.main import create_app
             assert len(create_app().openapi()["paths"]) == 18
@@ -135,7 +139,7 @@ class TestEnvironmentLoading:
     @pytest.fixture
     def observed_environment(self, environment_file):
         before = dict(os.environ)
-        values = load_environment(env_file=environment_file)
+        values = snapshot_environment(env_file=environment_file)
         return EnvironmentObservation(
             user=values["DB_USER"],
             host=values["DB_HOST"],
@@ -198,7 +202,7 @@ class TestStructuredConfigurationErrors:
         self, invalid_database_values
     ):
         with pytest.raises(ConfigurationError) as failure:
-            get_database_settings(invalid_database_values.values)
+            load_database_settings(invalid_database_values.values)
         assert failure.value.field == invalid_database_values.name
 
     @pytest.fixture(
@@ -212,7 +216,7 @@ class TestStructuredConfigurationErrors:
 
     def test_http_configuration_error_is_structured(self, invalid_http_values):
         with pytest.raises(ConfigurationError) as failure:
-            get_api_settings(invalid_http_values)
+            load_api_settings(invalid_http_values)
         assert failure.value.field in invalid_http_values
 
 
@@ -261,7 +265,7 @@ class TestConfigurationRedaction:
 
     def test_invalid_database_url_does_not_appear_in_error(self, invalid_url):
         with pytest.raises(ConfigurationError) as failure:
-            get_database_settings(invalid_url)
+            load_database_settings(invalid_url)
         assert failure.value.field == "DATABASE_URL"
         assert "fixture-password" not in str(failure.value)
 

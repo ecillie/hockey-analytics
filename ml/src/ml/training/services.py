@@ -2,7 +2,7 @@
 
 import numpy as np
 import pandas as pd
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     InvocationContext,
     LogLevel,
 )

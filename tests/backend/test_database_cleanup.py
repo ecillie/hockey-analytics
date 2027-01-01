@@ -3,54 +3,96 @@
 import asyncio
 import json
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date
-from itertools import product
+from functools import partial
+from typing import Self
 
+from psycopg2.extensions import connection as PgConnection, cursor as PgCursor
 import pytest
+from sqlalchemy import func, insert, select
 
-from app import database
-from app.shared.tests import resources as test_resources
-from app.config import AppEnvironment, DatabaseSettings
-from app.shared.tests.resources import (
+from app.db import database
+from app.db.models import (
+    DataSource,
+    Player,
+    PlayerTeamStint,
+    SkaterSeasonStat,
+    Team,
+)
+from app.util.tests import resources as test_resources
+from app.util.config import AppEnvironment, DatabaseSettings
+from app.util.tests.resources import (
     CursorFailureScenario,
-    CursorProbe,
     ResourceFailureScenario,
     ResourceProbe,
     TeamStintQueryScenario,
 )
-from app.ScriptingFiles.FullDataScript import ingestion, team_stints
-from app.shared.tests.fakes import StageOutcome
-from app.shared.observability.tests.fakes import HostileValue
-from app.shared.observability.domain import LogFormat, LoggingSettings
-from app.shared.observability.formatting import SafeFormatter
-from app.ScriptingFiles.FullDataScript.contracts import repository as contracts
-from app.ScriptingFiles.FullDataScript.contracts import (
-    active_repository as active_contracts,
+from app.ingestor import ingestion
+from app.ingestor.derived import team_stints
+from app.util.tests.fakes import StageOutcome
+from app.util.observability.tests.fakes import HostileValue
+from app.util.observability.domain import LogFormat, LoggingSettings
+from app.util.observability.formatting import SafeFormatter
+from app.ingestor.pipeline.contracts import repository as contracts
+from app.ingestor.sources.capwages import (
+    persist as active_contracts,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.domain import RosterStatus
-from app.ScriptingFiles.FullDataScript.roster_status.repository import (
+from app.ingestor.derived.roster_status.domain import RosterStatus
+from app.ingestor.derived.roster_status.repository import (
     PostgresRosterRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.domain import (
+from app.ingestor.sources.moneypuck.rules import (
     MoneyPuckSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.persist import (
     PostgresMoneyPuckRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsSnapshot,
+)
+from app.ingestor.sources.nhl.stats.persist import (
+    PostgresNhlStatsRepository,
+)
+from app.ingestor.sources.nhl.rosters.rules import (
     NhlRosterSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.repository import (
-    PostgresNhlStatsRepository,
+from app.ingestor.sources.nhl.rosters.persist import (
     PostgresNhlRosterRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleSnapshot,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.repository import (
+from app.ingestor.sources.nhl.schedule.persist import (
     PostgresScheduleRepository,
 )
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class EngineProbe(ResourceProbe):
+    """Also stands in for the engine, its Connection and the pooled connection."""
+
+    def connect(self) -> Self:
+        self.record_operation("connect")
+        return self
+
+    def listen(self, target: object, identifier: str, listener: object) -> None:
+        """Accept the engine listener, which a probe never fires."""
+
+    def begin(self) -> None:
+        self.record_operation("begin")
+
+    def execute(self, statement: object) -> None:
+        self.record_operation("execute")
+
+    @property
+    def connection(self) -> Self:
+        return self
+
+    @property
+    def dbapi_connection(self) -> Self:
+        return self
 
 
 class TestTeamStintRangeBeforeResources:
@@ -71,94 +113,6 @@ class TestTeamStintRangeBeforeResources:
         assert failure.value.first_season == 2026
         assert failure.value.last_season == 2025
         assert scenario.connection.events == []
-
-
-class TestOwnedCursorQueries:
-    cases = (
-        pytest.param((None, None, False), id="success"),
-        pytest.param((None, None, True), id="close-only"),
-        *(
-            pytest.param(
-                (failure_type, stage, close_fails),
-                id=f"{failure_type.__name__}-{stage}-close-{close_fails}",
-            )
-            for failure_type, stage, close_fails in product(
-                (RuntimeError, asyncio.CancelledError, KeyboardInterrupt),
-                ("execute", "fetchone"),
-                (False, True),
-            )
-        ),
-    )
-    queries = {
-        "plan": team_stints.plan_team_stint_backfill,
-        "apply": team_stints.apply_team_stint_backfill,
-    }
-    rows = {"plan": (4, 2), "apply": (4, 2, 2), "summary": (4, 2, 3)}
-    results = {
-        "plan": {"canonical_assignments": 4, "missing_assignments": 2},
-        "apply": {
-            "canonical_assignments": 4,
-            "missing_assignments": 2,
-            "inserted_assignments": 2,
-        },
-        "summary": {"players": 4, "contracts": 2, "contract_seasons": 3, "cached": 1},
-    }
-
-    @pytest.fixture(
-        params=[pytest.param(name, id=name) for name in ("plan", "apply", "summary")]
-    )
-    def operation(self, request):
-        return request.param
-
-    @pytest.fixture(params=cases)
-    def scenario(self, request, operation, monkeypatch):
-        failure_type, stage, close_fails = request.param
-        primary = None if failure_type is None else failure_type("query_secret")
-        cause = ValueError("cause_secret")
-        failures = {}
-        if primary is not None:
-            primary.__cause__ = cause
-            failures[stage] = primary
-        cleanup = OSError("close_secret") if close_fails else None
-        if cleanup is not None:
-            failures["cursor.close"] = cleanup
-        events = []
-        cursor = CursorProbe(row=self.rows[operation], failures=failures, events=events)
-        connection = ResourceProbe(failures={}, events=events, cursor_resource=cursor)
-        monkeypatch.setattr(database, "connect_database", connection.create_resource)
-        return CursorFailureScenario(
-            connection=connection, primary=primary, cleanup=cleanup, cause=cause
-        )
-
-    def run_query(self, operation, connection):
-        if operation == "summary":
-            return ingestion.load_capwages_summary()
-        return self.queries[operation](connection)
-
-    def test_cursor_ownership_preserves_primary_and_borrowed_connection(
-        self, operation, scenario
-    ):
-        if scenario.expected_failure is None:
-            assert (
-                self.run_query(operation, scenario.connection)
-                == self.results[operation]
-            )
-        if scenario.expected_failure is not None:
-            with pytest.raises(BaseException) as raised:
-                self.run_query(operation, scenario.connection)
-            assert raised.value is scenario.expected_failure
-        events = scenario.connection.events
-        assert events.count("cursor.close") == 1
-        assert events.count("close") == (1 if operation == "summary" else 0)
-        assert events.count("commit") == (
-            1 if operation == "summary" and scenario.expected_failure is None else 0
-        )
-        if scenario.primary is not None:
-            assert scenario.primary.__cause__ is scenario.cause
-            if scenario.cleanup is not None:
-                assert (
-                    scenario.primary.__dict__["tradevalue_cleanup"] is scenario.cleanup
-                )
 
 
 class TestHostileCleanupAnnotations:
@@ -376,22 +330,15 @@ class TestEngineCleanup:
         )
 
 
-class TestAdapterCursorFailures:
-    operations = (
-        "roster-players",
-        "roster-ltir",
-        "roster-statuses",
-        "roster-identities",
-        "moneypuck",
-        "nhl-stats",
-        "nhl-roster",
-        "schedule",
-        "contract-report",
-        "contract-context",
-        "active-context",
+class TestContractConnectionFailures:
+    @pytest.fixture(
+        params=[
+            "contract-report",
+            "contract-context",
+            "capwages-summary",
+            "active-context",
+        ]
     )
-
-    @pytest.fixture(params=[pytest.param(name, id=name) for name in operations])
     def operation(self, request):
         return request.param
 
@@ -409,15 +356,17 @@ class TestAdapterCursorFailures:
     @pytest.fixture(
         params=[pytest.param(False, id="closed"), pytest.param(True, id="close-failed")]
     )
-    def scenario(self, request, primary, monkeypatch):
+    def scenario(self, request, operation, primary, monkeypatch):
         cleanup = OSError("close_secret") if request.param else None
-        failures = {"execute": primary}
+        failures: dict[str, BaseException] = {}
+        if operation in ("contract-report", "capwages-summary"):
+            failures["execute"] = primary
         if cleanup is not None:
-            failures["cursor.close"] = cleanup
-        events = []
-        cursor = CursorProbe(row=(1,), failures=failures, events=events)
-        connection = ResourceProbe(failures={}, cursor_resource=cursor, events=events)
+            failures["close"] = cleanup
+        connection = EngineProbe(failures=failures)
         monkeypatch.setattr(database, "connect_database", connection.create_resource)
+        monkeypatch.setattr(database, "create_engine", connection.create_resource)
+        monkeypatch.setattr(database, "event", connection)
         return CursorFailureScenario(
             connection=connection,
             primary=primary,
@@ -428,37 +377,14 @@ class TestAdapterCursorFailures:
     @pytest.fixture
     def observed(self, operation, scenario):
         observed = None
-        roster = PostgresRosterRepository(connection=scenario.connection)
         try:
-            if operation == "roster-players":
-                roster.load_players()
-            if operation == "roster-ltir":
-                roster.load_active_ltir_player_ids(date(2026, 1, 1))
-            if operation == "roster-statuses":
-                roster.bulk_update_statuses({7: RosterStatus.ACTIVE})
-            if operation == "roster-identities":
-                roster.save_ahl_external_ids(((7, "7", "Fixture Player"),))
-            if operation == "moneypuck":
-                PostgresMoneyPuckRepository(
-                    transaction=database.open_database_transaction
-                ).persist(MoneyPuckSnapshot(rows=(), quality=()))
-            if operation == "nhl-stats":
-                PostgresNhlStatsRepository(
-                    transaction=database.open_database_transaction
-                ).persist(NhlStatsSnapshot(rows=()))
-            if operation == "nhl-roster":
-                PostgresNhlRosterRepository(
-                    transaction=database.open_database_transaction
-                ).persist(NhlRosterSnapshot(season=2025, teams=(), players=()))
-            if operation == "schedule":
-                PostgresScheduleRepository(
-                    transaction=database.open_database_transaction
-                ).persist(ScheduleSnapshot(season=2025, games=(), records_read=0))
             if operation == "contract-report":
                 contracts.load_coverage_report()
             if operation == "contract-context":
                 with contracts.open_contract_repository():
                     raise scenario.primary
+            if operation == "capwages-summary":
+                ingestion.load_capwages_summary()
             if operation == "active-context":
                 with active_contracts.open_active_repository():
                     raise scenario.primary
@@ -466,14 +392,347 @@ class TestAdapterCursorFailures:
             observed = failure
         return observed
 
-    def test_primary_and_connection_ownership_survive_cursor_cleanup(
+    def test_primary_survives_and_the_connection_is_closed(
         self, observed, operation, scenario
     ):
         assert observed is scenario.primary
         assert observed.__cause__ is scenario.cause
-        assert scenario.connection.events.count("cursor.close") == 1
-        assert scenario.connection.events.count("close") == (
-            0 if operation.startswith("roster-") else 1
+        events = scenario.connection.events
+        assert events.count("execute") == (
+            1 if operation in ("contract-report", "capwages-summary") else 0
         )
+        assert events.count("rollback") == 1
+        assert events.count("commit") == 0
+        assert events.count("close") == 1
+        assert events.count("dispose") == 1
         if scenario.cleanup is not None:
             assert observed.tradevalue_cleanup is scenario.cleanup
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class CursorFault:
+    """Fails the cursor that runs the statement holding the marker."""
+
+    marker: str
+    primary: BaseException | None
+    cleanup: OSError | None
+    cause: ValueError | None
+    stage: str
+    closes: list[None] = field(default_factory=list)
+
+
+class FaultingCursor(PgCursor):
+    def __init__(self, connection, name=None, *, fault: CursorFault):
+        super().__init__(connection, name)
+        self.fault = fault
+        self.struck = False
+
+    def execute(self, query, vars=None):
+        if self.fault.marker in str(query):
+            self.struck = True
+            self.raise_at("execute")
+        return super().execute(query, vars)
+
+    def executemany(self, query, vars_list):
+        if self.fault.marker in str(query):
+            self.struck = True
+            self.raise_at("execute")
+        return super().executemany(query, vars_list)
+
+    def fetchone(self):
+        if self.struck:
+            self.raise_at("fetchone")
+        return super().fetchone()
+
+    def raise_at(self, stage):
+        if self.fault.stage == stage and self.fault.primary is not None:
+            raise self.fault.primary
+
+    def close(self):
+        super().close()
+        if not self.struck:
+            return
+        self.fault.closes.append(None)
+        if self.fault.cleanup is not None:
+            raise self.fault.cleanup
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class OwnedOperation:
+    """An adapter whose cursors belong to the SQLAlchemy Connection."""
+
+    marker: str
+    persist: Callable[[], object]
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class OwnedCursorRun:
+    fault: CursorFault
+    observed: BaseException | None
+    drivers: list[PgConnection]
+
+
+def run_roster(transaction, method, *arguments):
+    with transaction() as connection:
+        method(PostgresRosterRepository(connection=connection), *arguments)
+
+
+def run_team_stints(transaction, query):
+    with transaction() as connection:
+        query(connection)
+
+
+@pytest.fixture
+def eligible_stat(database):
+    """One statistics row that the backfill turns into one stint."""
+    with database.begin() as connection:
+        connection.execute(insert(Team).values(id=901, abbreviation="TST", name="Test"))
+        connection.execute(
+            insert(Player).values(id=7, first_name="Fixture", last_name="Player")
+        )
+        connection.execute(
+            insert(SkaterSeasonStat).values(
+                player_id=7,
+                season_start_year=2025,
+                team_id=901,
+                stat_scope="TEAM",
+                game_type=2,
+                games_played=10,
+                source_id=select(DataSource.id)
+                .where(DataSource.code == "nhl")
+                .scalar_subquery(),
+            )
+        )
+    return database
+
+
+def count_stints(engine):
+    with engine.connect() as connection:
+        return connection.execute(
+            select(func.count()).select_from(PlayerTeamStint)
+        ).scalar_one()
+
+
+def assert_primary_survives(run, caplog):
+    assert run.observed is run.fault.primary
+    assert len(run.fault.closes) == 1
+    assert [driver.closed != 0 for driver in run.drivers] == [True]
+    if run.observed is not None:
+        assert run.observed.__cause__ is run.fault.cause
+        assert "tradevalue_cleanup" not in run.observed.__dict__
+        assert not getattr(run.observed, "__notes__", [])
+    logged = [
+        record.exc_info[1]
+        for record in caplog.get_records("setup")
+        if record.getMessage() == "Error closing cursor" and record.exc_info
+    ]
+    assert logged == ([] if run.fault.cleanup is None else [run.fault.cleanup])
+
+
+FAILING_FAULTS = tuple(
+    pytest.param((failure_type, close_fails), id=f"{name}-close-{close_fails}")
+    for failure_type, name in (
+        (RuntimeError, "RuntimeError"),
+        (asyncio.CancelledError, "CancelledError"),
+        (KeyboardInterrupt, "KeyboardInterrupt"),
+    )
+    for close_fails in (False, True)
+)
+
+
+@pytest.mark.integration
+class TestConnectionOwnedCursorFailures:
+    @pytest.fixture(
+        params=[
+            "moneypuck",
+            "nhl-stats",
+            "nhl-roster",
+            "nhl-schedule",
+            "roster-players",
+            "roster-ltir",
+            "roster-statuses",
+            "roster-identities",
+            "team-stint-plan",
+            "team-stint-apply",
+        ]
+    )
+    def operation(self, request, disposable_database_url):
+        transaction = partial(
+            database.open_database_connection_transaction,
+            DatabaseSettings(
+                environment=AppEnvironment.DEV, database_url=disposable_database_url
+            ),
+        )
+        operations = {
+            "team-stint-plan": OwnedOperation(
+                marker="player_team_stints",
+                persist=partial(
+                    run_team_stints,
+                    transaction,
+                    team_stints.plan_team_stint_backfill,
+                ),
+            ),
+            "team-stint-apply": OwnedOperation(
+                marker="INSERT INTO player_team_stints",
+                persist=partial(
+                    run_team_stints,
+                    transaction,
+                    team_stints.apply_team_stint_backfill,
+                ),
+            ),
+            "roster-players": OwnedOperation(
+                marker="FROM players",
+                persist=partial(
+                    run_roster, transaction, PostgresRosterRepository.load_players
+                ),
+            ),
+            "roster-ltir": OwnedOperation(
+                marker="FROM ltir_overrides",
+                persist=partial(
+                    run_roster,
+                    transaction,
+                    PostgresRosterRepository.load_active_ltir_player_ids,
+                    date(2026, 1, 1),
+                ),
+            ),
+            "roster-statuses": OwnedOperation(
+                marker="UPDATE players",
+                persist=partial(
+                    run_roster,
+                    transaction,
+                    PostgresRosterRepository.bulk_update_statuses,
+                    {7: RosterStatus.ACTIVE},
+                ),
+            ),
+            "roster-identities": OwnedOperation(
+                marker="INSERT INTO player_external_ids",
+                persist=partial(
+                    run_roster,
+                    transaction,
+                    PostgresRosterRepository.save_ahl_external_ids,
+                    ((7, "7", "Fixture Player"),),
+                ),
+            ),
+            "moneypuck": OwnedOperation(
+                marker="data_sources",
+                persist=partial(
+                    PostgresMoneyPuckRepository(transaction=transaction).persist,
+                    MoneyPuckSnapshot(rows=(), quality=()),
+                ),
+            ),
+            "nhl-stats": OwnedOperation(
+                marker="data_sources",
+                persist=partial(
+                    PostgresNhlStatsRepository(transaction=transaction).persist,
+                    NhlStatsSnapshot(rows=()),
+                ),
+            ),
+            "nhl-roster": OwnedOperation(
+                marker="data_sources",
+                persist=partial(
+                    PostgresNhlRosterRepository(transaction=transaction).persist,
+                    NhlRosterSnapshot(season=2025, teams=(), players=()),
+                ),
+            ),
+            "nhl-schedule": OwnedOperation(
+                marker="FROM games",
+                persist=partial(
+                    PostgresScheduleRepository(transaction=transaction).persist,
+                    ScheduleSnapshot(season=2025, games=(), records_read=0),
+                ),
+            ),
+        }
+        if request.param == "roster-identities":
+            # The committed external id needs the player it points at.
+            with request.getfixturevalue("database").begin() as connection:
+                connection.execute(
+                    insert(Player).values(
+                        id=7, first_name="Fixture", last_name="Player"
+                    )
+                )
+        return operations[request.param]
+
+    @pytest.fixture
+    def stage(self):
+        return "execute"
+
+    @pytest.fixture(
+        params=[
+            pytest.param((None, False), id="success-close-False"),
+            pytest.param((None, True), id="success-close-True"),
+            *FAILING_FAULTS,
+        ]
+    )
+    def fault(self, request, operation, stage):
+        failure_type, close_fails = request.param
+        primary = None if failure_type is None else failure_type("query_secret")
+        cause = None if primary is None else ValueError("cause_secret")
+        if primary is not None:
+            primary.__cause__ = cause
+        return CursorFault(
+            marker=operation.marker,
+            primary=primary,
+            cleanup=OSError("close_secret") if close_fails else None,
+            cause=cause,
+            stage=stage,
+        )
+
+    @pytest.fixture
+    def run(self, operation, fault, monkeypatch):
+        connect = database.connect_database
+        drivers: list[PgConnection] = []
+
+        def connect_with_fault(settings=None):
+            driver = connect(settings)
+            driver.cursor_factory = partial(FaultingCursor, fault=fault)
+            drivers.append(driver)
+            return driver
+
+        monkeypatch.setattr(database, "connect_database", connect_with_fault)
+        observed = None
+        try:
+            operation.persist()
+        except BaseException as failure:
+            observed = failure
+        return OwnedCursorRun(fault=fault, observed=observed, drivers=drivers)
+
+    def test_connection_logs_a_cursor_close_failure_and_keeps_the_primary(
+        self, run, caplog
+    ):
+        assert_primary_survives(run, caplog)
+
+    @pytest.mark.parametrize(
+        "operation", ["team-stint-plan", "team-stint-apply"], indirect=True
+    )
+    @pytest.mark.parametrize("stage", ["fetchone"])
+    @pytest.mark.parametrize("fault", FAILING_FAULTS, indirect=True)
+    def test_failed_fetch_keeps_the_primary_and_writes_nothing(
+        self, eligible_stat, run, caplog
+    ):
+        assert_primary_survives(run, caplog)
+        assert count_stints(eligible_stat) == 0
+
+
+@pytest.mark.integration
+class TestTeamStintQueriesKeepTheCallersTransaction:
+    """Neither query may commit or end the transaction it was lent."""
+
+    def test_rollback_after_plan_and_apply_leaves_no_stint(
+        self, eligible_stat, disposable_database_url
+    ):
+        settings = DatabaseSettings(
+            environment=AppEnvironment.DEV, database_url=disposable_database_url
+        )
+        with database.open_database_connection_transaction(settings) as connection:
+            transaction = connection.get_transaction()
+            assert transaction is not None
+            planned = team_stints.plan_team_stint_backfill(connection)
+            assert connection.get_transaction() is transaction
+            assert transaction.is_active
+            applied = team_stints.apply_team_stint_backfill(connection)
+            assert connection.get_transaction() is transaction
+            assert transaction.is_active
+            transaction.rollback()
+        assert planned["missing_assignments"] == 1
+        assert applied["inserted_assignments"] == 1
+        assert count_stints(eligible_stat) == 0

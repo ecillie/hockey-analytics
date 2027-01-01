@@ -3,14 +3,14 @@
 import argparse
 import logging
 from collections.abc import Sequence
+from functools import partial
 
 import pandas as pd
-from app.shared.cli import ExitCode
-from app.config import load_environment
-from app.shared.observability.domain import CommandOutcome, read_logging_settings
-from app.shared.observability.errors import LoggingSettingsError
+from app.util.environment import load_logging_settings
+from app.util.cli import ExitCode, run_command
+from app.util.observability.domain import CommandOutcome
 from ml.observability.services import report_ml_progress
-from app.shared.observability.services import (
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,
@@ -85,13 +85,10 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description="build model dataset")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+    settings = load_logging_settings()
     configure_logging(settings)
     context = start_command("ml.build_model_dataset")
     configure_command_exceptions(context)
@@ -112,6 +109,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return ExitCode.FAILURE
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

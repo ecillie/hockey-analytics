@@ -9,47 +9,47 @@ import json
 from email.message import Message
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
-from app.shared.tests.fakes import StageOutcome
-from app.shared.tests.resources import HttpErrorScenario
-from app.ScriptingFiles.FullDataScript.roster_status import http_json_client
-from app.ScriptingFiles.FullDataScript.roster_status.ahl_roster_service import (
+from app.util.tests.fakes import StageOutcome
+from app.util.tests.resources import HttpErrorScenario
+from app.ingestor.derived.roster_status import http_json_client
+from app.ingestor.derived.roster_status.ahl_roster_service import (
     AhlRosterService,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     AhlFeedOptions,
     FetchResult,
     HttpOptions,
     RosterStatus,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.errors import (
+from app.ingestor.derived.roster_status.errors import (
     FeedFetchError,
     InvalidJsonResponseError,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.http_json_client import (
+from app.ingestor.derived.roster_status.http_json_client import (
     JsonClient,
     JsonHttpClient,
     decode_json_or_jsonp,
     fetch_validated,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.schemas import AhlRoster
-from app.ScriptingFiles.FullDataScript.roster_status.nhl_roster_service import (
+from app.ingestor.derived.roster_status.schemas import AhlRoster
+from app.ingestor.derived.roster_status.nhl_roster_service import (
     NhlRosterService,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.repository import RosterRepository
-from app.ScriptingFiles.FullDataScript.roster_status.services import (
+from app.ingestor.derived.roster_status.repository import RosterRepository
+from app.ingestor.derived.roster_status.services import (
     RosterFeed,
     RosterStatusService,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import (
+from app.ingestor.derived.roster_status.tests.fakes import (
     FixedRosterFeed,
     MemoryHttpClient,
     MemoryRosterRepository,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.util import (
+from app.ingestor.derived.roster_status.util import (
     match_ahl_players,
     parse_birth_date,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import (
+from app.ingestor.derived.roster_status.tests.fakes import (
     SyncScenario,
     EmptyRosterScenario,
     AhlClientScenario,

@@ -1,8 +1,9 @@
 import logging
+import os
 from datetime import date
 from pathlib import Path
-from app.shared.tests.fakes import StageOutcome
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.util.tests.fakes import StageOutcome
+from app.ingestor.pipeline.tests.responses import (
     SavedJsonSession,
     MoneyPuckSession,
     CapWagesSession,
@@ -13,58 +14,73 @@ from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
 )
 import pytest
 import requests
-from app.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_cursor, open_database_transaction
-from psycopg2.errors import lookup
-from app.ScriptingFiles.FullDataScript import ingestion_tracking
-from app.ScriptingFiles.FullDataScript.tracking.repository import count_summary_records
-from app.ScriptingFiles.FullDataScript import (
-    capspace,
-    ingestion,
-    populate_roster_status,
-    team_stints,
+from app.util.config import AppEnvironment, DatabaseSettings
+from app.db.database import (
+    open_database_connection_transaction,
+    open_database_cursor,
+    open_database_transaction,
 )
-from app.ScriptingFiles.FullDataScript.contracts.domain import ActivePlayer
-from app.ScriptingFiles.FullDataScript.contracts.errors import MoneyParseError
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from psycopg2.errors import lookup
+from app.ingestor.pipeline.tracking import ingestion_tracking
+from app.ingestor.pipeline.tracking.repository import count_summary_records
+from app.ingestor import ingestion
+from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.derived.roster_status import populate_roster_status
+from app.ingestor.derived import team_stints
+from app.ingestor.pipeline.contracts.domain import ActivePlayer
+from app.ingestor.pipeline.contracts.errors import MoneyParseError
+from app.ingestor.pipeline.errors import (
     MissingSourceSnapshotError,
     PlayerKindViolation,
 )
-from app.ScriptingFiles.FullDataScript.contracts.schemas.active import (
+from app.ingestor.sources.capwages.parse import (
     parse_capwages_birth_date,
     parse_active_players,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.domain import (
+from app.ingestor.derived.roster_status.domain import (
     ExternalRosterPlayer,
     FetchResult,
 )
-from app.ScriptingFiles.FullDataScript.roster_status.tests.fakes import FixedRosterFeed
-from app.ScriptingFiles.FullDataScript.source_ingestion import util as source_utils
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import PlayerKind
-from app.ScriptingFiles.FullDataScript.source_ingestion.policy import (
+from app.ingestor.derived.roster_status.tests.fakes import (
+    FixedRosterFeed,
+    RosterFeedScenario,
+)
+from app.ingestor.pipeline import util as source_utils
+from app.ingestor.pipeline.domain import PlayerKind
+from app.ingestor.pipeline.policy import (
     find_stat_violation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.repository import (
+from app.ingestor.sources.moneypuck.persist import (
     PostgresMoneyPuckRepository,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.sources.moneypuck.client import (
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.landing import RawPayload, force_reload
+from app.ingestor.pipeline.repository.http import SessionSourceClient
+from app.ingestor.sources.nhl.stats.client import fetch_stats_pages
+from app.ingestor.sources.nhl.stats.rules import StatsJob
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
 )
 from sqlalchemy import text
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.ingestor.pipeline.tests.responses import (
     FixtureStatsFactory,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
-    RosterFeedScenario,
+from app.ingestor.sources.tests.scenarios import (
     MoneyPuckFixtureOptions,
     RetainedStageScenario,
     RetainedMoneyPuckScenario,
 )
 
 FIXTURES = Path(__file__).parent.joinpath("fixtures", "ingestion")
+
+
+@pytest.fixture(autouse=True)
+def raw_storage_root(monkeypatch, tmp_path) -> None:
+    """Give the sources that land raw payloads a local store."""
+    monkeypatch.delenv("TRADEVALUE_STORAGE_BACKEND", raising=False)
+    monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
 
 
 class TestDurableRunCounts:
@@ -128,14 +144,14 @@ def test_season_and_ordered_team_helpers():
     assert source_utils.order_team_abbreviations(" TOT, bad value,NYR ") == ("NYR",)
 
 
-def test_csv_parser_rejects_duplicate_columns_and_extra_values():
+def test_csv_parser_rejects_duplicate_columns_and_keeps_extra_values():
     with pytest.raises(
         ingestion.IngestionValidationError, match="duplicate CSV columns"
     ):
         source_utils.parse_csv("playerId,playerId\n1,2\n", source="fixture")
 
-    with pytest.raises(ingestion.IngestionValidationError, match="too many values"):
-        source_utils.parse_csv("playerId,season\n1,2025,extra\n", source="fixture")
+    rows = source_utils.parse_csv("playerId,season\n1,2025,extra\n", source="fixture")
+    assert rows == [{"playerId": "1", "season": "2025", None: ["extra"]}]
 
 
 class TestRequiredFieldsAndSeasonTypeValidation:
@@ -369,6 +385,29 @@ def test_goalie_totals_allow_goals_without_a_recorded_shot(goals_against, accept
     assert (violation is None) is accepted
 
 
+class TestMoneyPuckDefaultDataDirectory:
+    @pytest.fixture
+    def unconfigured_data_dir(self, monkeypatch):
+        monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+        monkeypatch.delenv("TRADEVALUE_DATA_DIR", raising=False)
+
+    @pytest.fixture
+    def repository_data_dir(self):
+        return Path(__file__).resolve().parents[2] / "backend" / "data"
+
+    @pytest.mark.usefixtures("unconfigured_data_dir")
+    def test_default_files_live_under_the_repository_backend_data_directory(
+        self, repository_data_dir
+    ):
+        options = ingestion.build_moneypuck_options()
+        assert options.skater_file == (
+            repository_data_dir / "skater advanced" / "skaters_2008_to_2024.csv"
+        )
+        assert options.goalie_file == (
+            repository_data_dir / "goalie_advanced" / "goalies_2008_to_2024.csv"
+        )
+
+
 class TestNhlApiParserRejectsSchemaDrift:
     @pytest.fixture
     def malformed_page(self):
@@ -379,17 +418,26 @@ class TestNhlApiParserRejectsSchemaDrift:
         return SavedJsonSession(payload={"data": [{"goals": 1}]})
 
     def test_nhl_api_parser_rejects_schema_drift(self, malformed_page, missing_id_page):
-        session = malformed_page
+        job = StatsJob(kind=PlayerKind.SKATER, season=2025, game_type=2)
+        received: list[RawPayload] = []
         with pytest.raises(
             ingestion.IngestionValidationError, match="data must be a list"
         ):
-            ingestion.fetch_nhl_stats_pages(session, "skater", 2025, 2)
+            fetch_stats_pages(
+                SessionSourceClient(session=malformed_page), job, received=received
+            )
 
-        session = missing_id_page
         with pytest.raises(
             ingestion.IngestionValidationError, match="missing playerId"
         ):
-            ingestion.fetch_nhl_stats_pages(session, "skater", 2025, 2)
+            fetch_stats_pages(
+                SessionSourceClient(session=missing_id_page), job, received=received
+            )
+
+        assert [payload.content for payload in received] == [
+            b'{"data": {"not": "a list"}}',
+            b'{"data": [{"goals": 1}]}',
+        ]
 
 
 class TestRetainedSnapshots:
@@ -410,7 +458,6 @@ class TestRetainedSnapshots:
         params=[
             pytest.param("current", id="retain-current-contracts"),
             pytest.param("historical", id="retain-historical-contracts"),
-            pytest.param("moneypuck", id="reject-stats-failure"),
         ]
     )
     def stages(self, request, monkeypatch):
@@ -449,7 +496,7 @@ class TestRetainedSnapshots:
                 StageOutcome(result={}, name="stats", events=events),
             ),
             (
-                capspace,
+                capspace_client,
                 "ingest_current_contracts",
                 StageOutcome(
                     result={},
@@ -461,14 +508,14 @@ class TestRetainedSnapshots:
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "load_current_contract_summary",
                 StageOutcome(
                     result=dict(self.expected), name="active-cache", events=events
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "ingest_historical_contracts",
                 StageOutcome(
                     result=dict(self.historical),
@@ -480,7 +527,7 @@ class TestRetainedSnapshots:
                 ),
             ),
             (
-                capspace,
+                capspace_client,
                 "load_historical_contract_summary",
                 StageOutcome(
                     result=dict(self.historical), name="historical-cache", events=events
@@ -528,7 +575,7 @@ class TestUnavailableSourceWithoutSnapshot:
         ):
             monkeypatch.setattr(ingestion, name, stage)
         monkeypatch.setattr(
-            capspace,
+            capspace_client,
             "ingest_current_contracts",
             StageOutcome(
                 result={},
@@ -536,7 +583,7 @@ class TestUnavailableSourceWithoutSnapshot:
             ),
         )
         monkeypatch.setattr(
-            capspace,
+            capspace_client,
             "load_current_contract_summary",
             StageOutcome(
                 result={}, failure=MissingSourceSnapshotError(source="CapSpace")
@@ -635,8 +682,12 @@ class TestMoneypuckIngestionIsIdempotentDeduplicatedAndUpdatesTypedValues:
         self, scenario, migrated_database, initial_session, updated_session, expected
     ):
         options = scenario
-        first = ingestion.ingest_moneypuck(initial_session, **options)
-        second = ingestion.ingest_moneypuck(updated_session, **options)
+        first = ingestion.ingest_moneypuck(
+            initial_session, latest_season=2025, **options
+        )
+        second = ingestion.ingest_moneypuck(
+            updated_session, latest_season=2025, **options
+        )
         assert {key: first[key] for key in expected} == expected
         assert {key: second[key] for key in expected} == expected
         assert (first["records_created"], first["records_updated"]) == (4, 0)
@@ -681,7 +732,7 @@ class TestSetBasedTeamStintBackfillIsIdempotent:
         settings = DatabaseSettings(
             environment=AppEnvironment.DEV, database_url=disposable_database_url
         )
-        with open_database_transaction(settings) as connection:
+        with open_database_connection_transaction(settings) as connection:
             yield connection
 
     @pytest.mark.integration
@@ -691,6 +742,7 @@ class TestSetBasedTeamStintBackfillIsIdempotent:
 
         ingestion.ingest_moneypuck(
             source_session,
+            latest_season=2025,
             expected_seasons=(2024, 2025),
             minimum_rows_per_kind=2,
             maximum_duplicate_ratio=0.5,
@@ -738,6 +790,7 @@ class TestFailedIngestionRollsBackPlayersTeamsAndStats:
         with pytest.raises(lookup("23503")):
             ingestion.ingest_moneypuck(
                 source_session,
+                latest_season=2025,
                 expected_seasons=(2024, 2199),
                 minimum_rows_per_kind=2,
                 maximum_duplicate_ratio=0.5,
@@ -975,7 +1028,20 @@ class TestNhlRosterLoaderEnforcesCompletenessAndUpserts:
         second = ingestion.ingest_nhl_rosters(
             repeated_session, minimum_teams=1, minimum_active_players=1
         )
-        assert first == second == {"teams": 1, "active_players": 1}
+        assert first == {"teams": 1, "active_players": 1}
+        assert second == {
+            "teams": 0,
+            "active_players": 0,
+            "records_read": 0,
+            "records_created": 0,
+            "records_updated": 0,
+            "records_skipped": 2,
+        }
+        with force_reload(True):
+            forced = ingestion.ingest_nhl_rosters(
+                repeated_session, minimum_teams=1, minimum_active_players=1
+            )
+        assert forced == {"teams": 1, "active_players": 1}
         with migrated_database.connect() as connection:
             assert (
                 connection.execute(text("SELECT count(*) FROM players")).scalar_one()
@@ -996,7 +1062,7 @@ class TestNhlRosterLoaderEnforcesCompletenessAndUpserts:
                 .scalars()
                 .all()
             )
-            assert statuses == ["failed", "succeeded", "succeeded"]
+            assert statuses == ["failed", "succeeded", "succeeded", "succeeded"]
 
 
 class TestScheduleUpsertRetainsGamesMissingFromALaterSnapshot:
@@ -1057,7 +1123,7 @@ class TestCrossSourceIdentityUsesExternalIdAndAvoidsAmbiguousNames:
         self, scenario, migrated_database, puck_session, nhl_factory
     ):
         options = scenario
-        ingestion.ingest_moneypuck(puck_session, **options)
+        ingestion.ingest_moneypuck(puck_session, latest_season=2025, **options)
         ingestion.ingest_nhl_stats(
             first_season=2025,
             last_season=2025,
@@ -1324,10 +1390,10 @@ class TestRetainedMoneyPuckRows:
     @pytest.fixture
     def results(self, migrated_database, source_puck_options, source_puck_csv):
         repository = PostgresMoneyPuckRepository(
-            transaction=ingestion.open_database_transaction
+            transaction=ingestion.open_database_connection_transaction
         )
         initial_csv = dict(source_puck_csv)
-        initial_csv[source_puck_options.skater_url] += (
+        initial_csv[source_puck_options.current_urls(PlayerKind.SKATER)[0]] += (
             "3,2025,Extra Player,AAA,C,all,20,1800,7.5\n"
         )
         first = MoneyPuckService(

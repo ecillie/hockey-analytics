@@ -13,51 +13,56 @@ import requests
 from urllib3.response import HTTPResponse
 from urllib3.util.retry import Retry, RequestHistory
 
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     InvocationContext,
     LogFormat,
     LogLevel,
     LoggingSettings,
 )
-from app.shared.observability.sinks import build_diagnostic_handler
-from app.ScriptingFiles.FullDataScript import capspace, ingestion, ingestion_tracking
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.responses import (
+from app.util.observability.sinks import build_diagnostic_handler
+from app.ingestor import ingestion
+from app.ingestor.sources.capspace import client as capspace_client
+from app.ingestor.pipeline.tracking import ingestion_tracking
+from app.ingestor.pipeline.tests.responses import (
     SessionLifecycle,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.repository.http import (
     SessionSourceClient,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     ManagedSession,
 )
-from app.shared.tests.fakes import StageOutcome
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import PlayerKind
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import PayloadViolation
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.util.tests.fakes import StageOutcome
+from app.ingestor.pipeline.domain import PlayerKind
+from app.ingestor.pipeline.errors import PayloadViolation
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.moneypuck.tests.fakes import land_as_new
+from app.ingestor.sources.nhl.stats.client import (
     NhlStatsService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.sources.nhl.tests.fakes import (
     MemoryNhlStatsRepository,
+)
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     OwnedClientFactory,
 )
-from app.ScriptingFiles.FullDataScript.tracking.domain import IngestionContext
-from app.ScriptingFiles.FullDataScript.tracking.errors import IngestionBatchError
-from app.ScriptingFiles.FullDataScript.tracking.tests.fakes import TrackingScenario
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.contracts.domain import Candidate
-from app.ScriptingFiles.FullDataScript.contracts.repository.http import (
+from app.ingestor.pipeline.tracking.domain import IngestionContext
+from app.ingestor.pipeline.tracking.errors import IngestionBatchError
+from app.ingestor.pipeline.tracking.tests.fakes import TrackingScenario
+from app.ingestor.pipeline.contracts.repository import http as profile_http
+from app.ingestor.pipeline.contracts.domain import Candidate
+from app.ingestor.pipeline.contracts.repository.http import (
     BorrowedProfileSessionFactory,
 )
-from app.ScriptingFiles.FullDataScript.contracts.services import ProfileFetcher
-from app.ScriptingFiles.FullDataScript.contracts.tests.fixtures import (
+from app.ingestor.pipeline.contracts.services import ProfileFetcher
+from app.ingestor.pipeline.contracts.tests.fixtures import (
     SavedResponse,
     read_contract_fixture,
 )
-from app.ScriptingFiles.FullDataScript.contracts.tests.transport import (
+from app.ingestor.sources.capspace.tests.transport import (
     ScriptedProfileSession,
     SleepRecorder,
 )
@@ -83,7 +88,7 @@ def capture(format, level, monkeypatch):
     handler = build_diagnostic_handler(
         LoggingSettings(format=format, level=level), output
     )
-    target = logging.getLogger("app.ScriptingFiles.FullDataScript.tracking")
+    target = logging.getLogger("app.ingestor.pipeline.tracking")
     monkeypatch.setattr(target, "handlers", [handler])
     monkeypatch.setattr(target, "level", logging.DEBUG)
     monkeypatch.setattr(target, "propagate", False)
@@ -263,6 +268,7 @@ class TestConcurrentWorkerContext:
                 options=NhlStatsOptions(
                     first_season=season, last_season=season, workers=2
                 ),
+                land=land_as_new,
                 context=IngestionContext(
                     invocation=InvocationContext(
                         invocation_id=f"invocation-{season}",
@@ -323,6 +329,7 @@ class TestInconsistentStatRows:
             ),
             repository=repository,
             options=NhlStatsOptions(first_season=2025, last_season=2025, workers=1),
+            land=land_as_new,
             context=IngestionContext(
                 invocation=InvocationContext(
                     invocation_id="invocation", source="command", started_ns=0
@@ -365,7 +372,7 @@ class TestRunnerCleanup:
             return None
         if request.param == "cancelled":
             return asyncio.CancelledError("primary_secret")
-        return RuntimeError("primary_secret")
+        return KeyError("primary_secret")
 
     @pytest.fixture
     def session(self):
@@ -385,7 +392,7 @@ class TestRunnerCleanup:
             ingestion, "ingest_moneypuck", StageOutcome(result={}, failure=primary)
         )
         for name in ("ingest_current_contracts", "ingest_historical_contracts"):
-            monkeypatch.setattr(capspace, name, StageOutcome(result={}))
+            monkeypatch.setattr(capspace_client, name, StageOutcome(result={}))
         return ingestion.run_all
 
     def test_cleanup_keeps_primary_failure_or_reports_its_own(

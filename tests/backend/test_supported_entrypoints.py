@@ -1,13 +1,11 @@
 """Smoke tests for every supported backend and ingestion entrypoint."""
 
-from app.shared.tests.entrypoints import (
+from app.util.tests.entrypoints import (
     ROOT,
     BACKEND,
     APP,
-    FULL_DATA_SCRIPT,
-    LEGACY_LOADERS,
+    INGESTOR,
     SUPPORTED_CLI_MODULES,
-    QUARANTINED_LOADERS,
     find_supported_python_files,
     find_full_data_modules,
     find_imported_modules,
@@ -20,18 +18,18 @@ import py_compile
 import pytest
 import importlib.util
 from pathlib import Path
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 
 
 class TestInspectionHelperImports:
     @pytest.fixture(
         params=[
             pytest.param(
-                "backend/src/app/shared/tests/entrypoints.py",
+                "backend/src/app/util/tests/entrypoints.py",
                 id="entrypoint-inspection",
             ),
             pytest.param(
-                "backend/src/app/shared/tests/migrations.py", id="migration-inspection"
+                "backend/src/app/util/tests/migrations.py", id="migration-inspection"
             ),
             pytest.param("tests/backend/test_openapi_contract.py", id="openapi-test"),
             pytest.param("tests/ml/test_paths.py", id="model-path-test"),
@@ -62,7 +60,7 @@ def test_complete_backend_application_compiles(tmp_path):
         py_compile.compile(str(source), cfile=str(target), doraise=True)
 
 
-def test_supported_tree_does_not_reference_removed_orm_or_legacy_loaders():
+def test_supported_tree_does_not_reference_removed_orm_or_save_scripts():
     failures = []
     for source in find_supported_python_files():
         imports = find_imported_modules(source)
@@ -73,22 +71,13 @@ def test_supported_tree_does_not_reference_removed_orm_or_legacy_loaders():
             failures.append(f"{source.relative_to(ROOT)}: {', '.join(forbidden)}")
 
     assert failures == []
-    assert list(FULL_DATA_SCRIPT.glob("save_*.py")) == []
-
-
-def test_complete_legacy_loader_set_is_quarantined_outside_application_tree():
-    archived = {path.name for path in LEGACY_LOADERS.glob("save_*.py.txt")}
-
-    assert archived == QUARANTINED_LOADERS
-    assert list(LEGACY_LOADERS.rglob("*.py")) == []
-    assert list(LEGACY_LOADERS.rglob("*.pyc")) == []
-    assert (LEGACY_LOADERS.joinpath("README.md")).is_file()
+    assert list(INGESTOR.rglob("save_*.py")) == []
 
 
 def test_supported_cli_manifest_matches_executable_modules():
     executable_modules = {
         ".".join(path.relative_to(BACKEND.joinpath("src")).with_suffix("").parts)
-        for path in FULL_DATA_SCRIPT.rglob("*.py")
+        for path in INGESTOR.rglob("*.py")
         if has_main_guard(path)
     }
     assert executable_modules == SUPPORTED_CLI_MODULES

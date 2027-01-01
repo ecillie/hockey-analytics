@@ -13,32 +13,31 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.types import ASGIApp
 
-from app.api.routes import create_router
-from app.api.errors import ApiProblem
-from app.config import (
+from app.routes.router import create_router
+from app.api.errors.common import ApiProblem
+from app.util.config import (
     ApiSettings,
     DatabaseSettings,
-    DatabaseEnvironment,
-    get_api_settings,
-    get_database_settings,
-    load_environment,
-)
-from app.database import DatabaseResources, create_database_resources
-from app.shared.observability.domain import (
     LoggingSettings,
     TelemetrySettings,
-    read_logging_settings,
-    read_telemetry_settings,
 )
-from app.shared.observability.services import (
+from app.db.database import DatabaseResources, create_database_resources
+from app.util.environment import (
+    load_api_settings,
+    load_database_settings,
+    load_logging_settings,
+    load_telemetry_settings,
+    snapshot_environment,
+)
+from app.util.observability.services import (
     configure_api_host_logging,
     configure_logging,
     report_request_error,
     retain_lifespan_cleanup,
 )
-from app.shared.observability.requests import RequestLoggingMiddleware
-from app.shared.observability.lifecycle import LifecycleLoggingMiddleware
-from app.shared.observability.telemetry import (
+from app.util.observability.requests import RequestLoggingMiddleware
+from app.util.observability.lifecycle import LifecycleLoggingMiddleware
+from app.util.observability.telemetry import (
     RequestTelemetry,
     TelemetryExporters,
     configure_telemetry,
@@ -98,7 +97,7 @@ class ContractFastAPI(FastAPI):
 def create_app(
     settings: ApiSettings | None = None,
     *,
-    database_settings: DatabaseSettings | DatabaseEnvironment | None = None,
+    database_settings: Callable[[], DatabaseSettings] | None = None,
     logging_settings: LoggingSettings | None = None,
     telemetry_settings: TelemetrySettings | None = None,
     telemetry_exporters: TelemetryExporters | None = None,
@@ -122,14 +121,10 @@ def create_app(
             )
             if telemetry is not None:
                 application.state.request_telemetry.tracer = telemetry.tracer
-        selected_database = (
-            get_database_settings(dict(database_settings.values))
-            if isinstance(database_settings, DatabaseEnvironment)
-            else database_settings
-        )
-        if selected_database is None:
+        if database_settings is None:
             yield
             return
+        selected_database = database_settings()
         resources = resource_factory(selected_database)
         application.state.database = resources
         primary: BaseException | None = None
@@ -153,6 +148,7 @@ def create_app(
     )
 
     application.state.api_settings = settings
+    application.state.database = None
     application.state.request_telemetry = RequestTelemetry()
     application.state.logging_settings = (
         LoggingSettings() if logging_settings is None else logging_settings
@@ -194,11 +190,11 @@ def create_app(
 
 
 def create_runtime_app() -> FastAPI:
-    values = load_environment()
-    logging_settings = read_logging_settings(values)
+    values = snapshot_environment()
+    logging_settings = load_logging_settings(values)
     return create_app(
-        get_api_settings(values),
-        database_settings=DatabaseEnvironment(values=tuple(values.items())),
+        load_api_settings(values),
+        database_settings=load_database_settings,
         logging_settings=logging_settings,
-        telemetry_settings=read_telemetry_settings(values),
+        telemetry_settings=load_telemetry_settings(values),
     )

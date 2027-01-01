@@ -18,16 +18,15 @@ from ml.domain import (
 import argparse
 import logging
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
-from app.shared.cli import ExitCode
-from app.config import load_environment
-from app.shared.observability.domain import (
+from app.util.environment import load_logging_settings, load_ml_path_settings
+from app.util.cli import ExitCode, run_command
+from app.util.observability.domain import (
     CommandOutcome,
-    read_logging_settings,
 )
-from app.shared.observability.errors import LoggingSettingsError
-from app.shared.observability.services import (
+from app.util.observability.services import (
     configure_logging,
     start_command,
     configure_command_exceptions,
@@ -49,18 +48,16 @@ def build_parser() -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description="train skater value")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def run(argv: Sequence[str] | None) -> int:
     parser = build_parser()
     parser.parse_args(argv)
-    try:
-        settings = read_logging_settings(load_environment())
-    except LoggingSettingsError as error:
-        parser.error(str(error))
+    settings = load_logging_settings()
+    model_dir = load_ml_path_settings().model_dir
     configure_logging(settings)
     context = start_command("ml.train_skater_value")
     configure_command_exceptions(context)
     try:
-        directory = resolve_artifact_directory("TRADEVALUE_MODEL_DIR", Path("models"))
+        directory = resolve_artifact_directory(model_dir, Path("models"))
         train_skater_model(
             context=context,
             paths=ArtifactPaths(
@@ -76,6 +73,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return ExitCode.FAILURE
     finish_command(context, CommandOutcome.COMPLETED)
     return ExitCode.SUCCESS
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run_command(partial(run, argv))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from collections.abc import Generator
 from dataclasses import dataclass
 import json
 import logging
+import os
 
 from fastapi.testclient import TestClient
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
@@ -11,21 +12,18 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 import pytest
 
-from app.api.routes import get_service
+from app.routes.dependencies import get_service
 from app.main import create_app
-from app.shared.observability.domain import (
-    LoggingSettings,
-    TelemetrySettings,
-    read_telemetry_settings,
-)
-from app.shared.observability.errors import TelemetrySettingsError
-from app.shared.observability.telemetry import (
+from app.util.config import ConfigurationError
+from app.util.environment import load_telemetry_settings
+from app.util.observability.domain import LoggingSettings, TelemetrySettings
+from app.util.observability.telemetry import (
     TELEMETRY_HANDLER_NAME,
     TelemetryExporters,
     TelemetryHandler,
     build_azure_exporters,
 )
-from app.shared.observability.tests.requests import parse_probe_number
+from app.util.observability.tests.requests import parse_probe_number
 
 
 CONNECTION_STRING = (
@@ -84,21 +82,21 @@ def build_application(service, telemetry_settings, exporters=None):
 
 class TestTelemetrySettings:
     def test_missing_or_blank_connection_string_disables_export(self):
-        assert not read_telemetry_settings({}).enabled
-        assert not read_telemetry_settings(
+        assert not load_telemetry_settings({}).enabled
+        assert not load_telemetry_settings(
             {"APPLICATIONINSIGHTS_CONNECTION_STRING": "  "}
         ).enabled
 
     def test_connection_string_is_kept_out_of_repr(self):
-        settings = read_telemetry_settings(
+        settings = load_telemetry_settings(
             {"APPLICATIONINSIGHTS_CONNECTION_STRING": CONNECTION_STRING}
         )
         assert settings.enabled
         assert "InstrumentationKey" not in repr(settings)
 
     def test_connection_string_without_key_is_rejected_without_echoing_it(self):
-        with pytest.raises(TelemetrySettingsError) as raised:
-            read_telemetry_settings(
+        with pytest.raises(ConfigurationError) as raised:
+            load_telemetry_settings(
                 {"APPLICATIONINSIGHTS_CONNECTION_STRING": "Endpoint=secret_value"}
             )
         assert "secret_value" not in str(raised.value)
@@ -198,7 +196,7 @@ class TestIngestionTelemetry:
 
     @pytest.fixture
     def logs(self, monkeypatch) -> InMemoryLogRecordExporter:
-        from app.ScriptingFiles.FullDataScript import run_all
+        from app.ingestor import run_all
 
         logs = InMemoryLogRecordExporter()
 
@@ -206,18 +204,19 @@ class TestIngestionTelemetry:
             return {
                 "ENV": "prod",
                 "APPLICATIONINSIGHTS_CONNECTION_STRING": CONNECTION_STRING,
+                "TRADEVALUE_STORAGE_ROOT": os.curdir,
             }
 
         def in_memory_exporters(settings: TelemetrySettings) -> TelemetryExporters:
             return TelemetryExporters(spans=InMemorySpanExporter(), logs=logs)
 
-        monkeypatch.setattr(run_all, "load_environment", prod_environment)
+        monkeypatch.setattr(run_all, "snapshot_environment", prod_environment)
         monkeypatch.setattr(
-            "app.shared.observability.telemetry.build_azure_exporters",
+            "app.util.observability.telemetry.build_azure_exporters",
             in_memory_exporters,
         )
 
-        def fail(*, context):
+        def fail(*, context, moneypuck_season):
             raise RuntimeError("ingestion_secret")
 
         monkeypatch.setattr(run_all, "run_all", fail)
@@ -228,6 +227,12 @@ class TestIngestionTelemetry:
         records = [item.log_record for item in logs.get_finished_logs()]
         events = {record.attributes["event"] for record in records}
         assert {"command.started", "command.failed"} <= events
+        (failure,) = [
+            record
+            for record in records
+            if record.attributes["event"] == "command.failed"
+        ]
+        assert failure.attributes["exception.type"] == "RuntimeError"
         assert {
             item.resource.attributes["service.name"]
             for item in logs.get_finished_logs()

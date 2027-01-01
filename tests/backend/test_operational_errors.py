@@ -1,21 +1,63 @@
 """Operational failures retain structured details and owned cleanup order."""
 
 import asyncio
+from dataclasses import dataclass
+from typing import Self
 
 import pytest
 
-from app.config import ConfigurationError, get_api_settings, get_database_settings
-from app.shared.environment import resolve_database_url
-from app.shared.smoke import ContainerReadinessError, SmokeResponseError
-from app.shared.tests.fakes import StageOutcome
-from app.shared.tests.resources import (
+from app.db import database
+from app.util.config import ConfigurationError
+from app.util.environment import (
+    load_api_settings,
+    load_database_settings,
+    resolve_database_url,
+)
+from app.util.smoke import ContainerReadinessError, SmokeResponseError
+from app.util.tests.fakes import StageOutcome
+from app.util.tests.resources import (
     ResourceProbe,
     RepairFailureScenario,
     TeamStintQueryScenario,
     TeamStintQueryProbe,
 )
-from app.ScriptingFiles.FullDataScript.team_stints.repository import TeamStintQuery
-from backend.database import backfill_team_stints, container_smoke, migration_smoke
+from app.ingestor.derived.team_stints.repository import TeamStintQuery
+from app.db.tooling import backfill_team_stints, container_smoke, migration_smoke
+
+
+@dataclass(slots=True, kw_only=True, frozen=True)
+class TransactionProbe(ResourceProbe):
+    """Also stands in for the engine, its Connection and the pooled connection."""
+
+    def connect(self) -> Self:
+        return self
+
+    def listen(self, target: object, identifier: str, listener: object) -> None:
+        """Accept the engine listener, which a probe never fires."""
+
+    def begin(self) -> None:
+        """Start nothing: the probe records only how a transaction ends."""
+
+    def commit(self) -> None:
+        # SQLAlchemy does not reach the driver once a rollback ended the transaction.
+        if "rollback" not in self.events:
+            self.record_operation("commit")
+
+    def dispose(self) -> None:
+        """Dispose of nothing: the engine holds no pool."""
+
+    @property
+    def connection(self) -> Self:
+        return self
+
+    @property
+    def dbapi_connection(self) -> Self:
+        return self
+
+
+def lend_probe(probe: TransactionProbe, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(database, "create_engine", probe.create_resource)
+    monkeypatch.setattr(database, "event", probe)
 
 
 class TestInjectedTeamStintQuery:
@@ -34,16 +76,12 @@ class TestInjectedTeamStintQuery:
         self, options, monkeypatch
     ) -> TeamStintQueryScenario[TeamStintQueryProbe]:
         values = self.counts + ((("inserted_assignments", 2),) if options.apply else ())
+        connection = TransactionProbe(failures={})
         scenario = TeamStintQueryScenario(
-            query=TeamStintQueryProbe(values=values),
-            connection=ResourceProbe(failures={}),
+            query=TeamStintQueryProbe(values=values), connection=connection
         )
         monkeypatch.setattr(backfill_team_stints, "init_db", StageOutcome(result=None))
-        monkeypatch.setattr(
-            backfill_team_stints,
-            "connect_database",
-            scenario.connection.create_resource,
-        )
+        lend_probe(connection, monkeypatch)
         rejected = StageOutcome(
             result=None, failure=AssertionError("default query used")
         )
@@ -100,7 +138,7 @@ class TestOperationalEnvironment:
 class TestIntentionalEmptySettings:
     @pytest.fixture
     def settings(self):
-        return get_database_settings(
+        return load_database_settings(
             {
                 "ENV": "dev",
                 "DEV_DATABASE_URL": " ",
@@ -115,12 +153,15 @@ class TestIntentionalEmptySettings:
         )
 
     def test_empty_settings_keep_component_and_default_fallbacks(self, settings):
-        assert settings.database_url == "postgresql://user@localhost:5432/db"
+        assert (
+            settings.database_url.get_secret_value()
+            == "postgresql://user@localhost:5432/db"
+        )
         assert settings.pool_size == 2
 
     @pytest.fixture
     def api_settings(self):
-        return get_api_settings(
+        return load_api_settings(
             {"CORS_ORIGINS": " https://example.test, ,", "CORS_ORIGIN_REGEX": " "}
         )
 
@@ -146,11 +187,9 @@ class TestBackfillCleanup:
         if primary is not None:
             primary.__cause__ = cause
         failures = {stage: RuntimeError(f"{stage} failed") for stage in stages}
-        probe = ResourceProbe(failures=failures)
+        probe = TransactionProbe(failures=failures)
         monkeypatch.setattr(backfill_team_stints, "init_db", StageOutcome(result=None))
-        monkeypatch.setattr(
-            backfill_team_stints, "connect_database", probe.create_resource
-        )
+        lend_probe(probe, monkeypatch)
         monkeypatch.setattr(
             backfill_team_stints,
             "apply_team_stint_backfill",

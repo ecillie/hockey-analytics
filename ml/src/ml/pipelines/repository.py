@@ -7,8 +7,8 @@ from typing import Protocol, runtime_checkable
 
 import pandas as pd
 from sqlalchemy import Connection, text
-from app.config import get_database_settings
-from app.database import open_database_resources
+from app.util.environment import load_database_settings
+from app.db.database import open_database_resources
 from ml.errors import MinimumGamesError
 
 
@@ -305,7 +305,7 @@ def load_player_stats(
         raise MinimumGamesError(field="min_games", value=min_games)
     if connection is None:
         with (
-            open_database_resources(get_database_settings()) as resources,
+            open_database_resources(load_database_settings()) as resources,
             resources.engine.connect() as owned,
         ):
             return load_player_stats(min_games, connection=owned)
@@ -321,7 +321,7 @@ def load_salary_cap(*, connection: Connection | None = None) -> pd.DataFrame:
 
     if connection is None:
         with (
-            open_database_resources(get_database_settings()) as resources,
+            open_database_resources(load_database_settings()) as resources,
             resources.engine.connect() as owned,
         ):
             return load_salary_cap(connection=owned)
@@ -349,7 +349,7 @@ class SqlModelDataReader:
 @contextmanager
 def open_model_data_reader() -> Generator[ModelDataReader]:
     with (
-        open_database_resources(get_database_settings()) as resources,
+        open_database_resources(load_database_settings()) as resources,
         resources.engine.connect() as connection,
     ):
         yield SqlModelDataReader(connection=connection)

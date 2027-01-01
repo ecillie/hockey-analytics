@@ -8,13 +8,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.shared.observability.domain import (
+from app.util.observability.domain import (
     InvocationContext,
     LogFormat,
     LogLevel,
     LoggingSettings,
 )
-from app.shared.observability.sinks import build_diagnostic_handler
+from app.util.observability.sinks import build_diagnostic_handler
 from ml.artifacts import ArtifactPaths, save_model
 from ml.configuration import CATEGORICAL_FEATURES, NUMERIC_FEATURES, ModelOptions
 from ml.evaluation.evaluate_skater_model import evaluate_model

@@ -1,17 +1,23 @@
 """Command boundaries validate before resources and preserve output contracts."""
 
-from app.shared.tests.fakes import CommandCase
-from app.shared.cli import ExitCode
+from app.util.tests.fakes import CommandCase
+from app.util.cli import ExitCode
 from collections.abc import Generator
 import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from pathlib import Path
+from typing import Self
+from dataclasses import dataclass
 import pytest
-from app.ScriptingFiles.FullDataScript import capspace, populate_roster_status, run_all
-from app.ScriptingFiles.FullDataScript.roster_status.errors import (
+from unittest.mock import Mock
+from app.ingestor.sources.capspace import capspace
+from app.ingestor import run_all
+from app.ingestor.derived.roster_status import populate_roster_status
+from app.ingestor.derived.roster_status.errors import (
     IncompleteRosterFeedError,
 )
 from ml.features import build_features, replacement_level
@@ -23,23 +29,25 @@ from ml.pipelines import (
 )
 from ml.training import train_skater_value
 from backend import export_openapi
-from backend.database import (
+from app.db import database
+from app.db.tooling import (
     backfill_team_stints,
+    catalog_diff,
     container_smoke,
     migration_preflight,
     migration_smoke,
-    schema_snapshot,
     verify_migrations,
     verify_python_rules,
 )
 from ml.evaluation import evaluate_skater_model, gate
-from app.shared.tests.fakes import (
+from app.util.tests.fakes import (
     CommandFailure,
     FailingAction,
     RecordingAction,
     RepairConnection,
     CommandInvocation,
     CommandModeScenario,
+    StageOutcome,
 )
 
 
@@ -69,16 +77,12 @@ class TestCommandBoundaries:
             id="container",
         ),
         pytest.param(
-            CommandCase(module=migration_preflight, action="resolve_database_url"),
+            CommandCase(module=migration_preflight, action="execute_command"),
             id="preflight",
         ),
         pytest.param(
-            CommandCase(module=migration_smoke, action="get_database_settings"),
+            CommandCase(module=migration_smoke, action="execute_command"),
             id="migration-smoke",
-        ),
-        pytest.param(
-            CommandCase(module=schema_snapshot, action="capture_schema_catalog"),
-            id="snapshot",
         ),
         pytest.param(
             CommandCase(module=verify_migrations, action="validate_migration_history"),
@@ -120,9 +124,12 @@ class TestCommandBoundaries:
     )
 
     @pytest.fixture(params=cases)
-    def command(self, request, monkeypatch) -> CommandCase:
+    def command(self, request, monkeypatch, tmp_path) -> CommandCase:
         case = request.param
+        monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         monkeypatch.setattr(case.module, case.action, FailingAction())
+        if case.module is migration_smoke:
+            monkeypatch.setattr(migration_smoke, "load_database_settings", Mock())
         return case
 
     def test_help_exits_before_opening_resources(self, command, capsys):
@@ -133,19 +140,34 @@ class TestCommandBoundaries:
         assert "usage:" in captured.out
         assert captured.err == ""
 
-    @pytest.fixture
-    def help_process(self, command):
-        invocation = ["-m", command.module.__name__]
-        if command.module.__name__.startswith("backend."):
-            invocation = [command.module.__file__]
-        return subprocess.run(
+    @classmethod
+    def start_help(cls, pool, module):
+        invocation = ["-m", module.__name__]
+        if module.__name__.startswith(("backend.", "app.db.tooling.")):
+            invocation = [module.__file__]
+        return pool.submit(
+            subprocess.run,
             [sys.executable, *invocation, "--help"],
             env={**os.environ, "ENV": "", "TRADEVALUE_ENV_FILE": os.devnull},
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=60,
             check=False,
         )
+
+    @pytest.fixture(scope="class")
+    def help_processes(self):
+        with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+            modules = [
+                command.module
+                for command in (case.values[0] for case in self.cases)
+                if isinstance(command, CommandCase)
+            ]
+            yield {module.__name__: self.start_help(pool, module) for module in modules}
+
+    @pytest.fixture
+    def help_process(self, help_processes, command):
+        return help_processes[command.module.__name__].result()
 
     def test_executable_guard_supports_help_without_configuration(self, help_process):
         assert help_process.returncode == 0, help_process.stderr
@@ -168,6 +190,61 @@ class TestCommandBoundaries:
         assert len(errors) == 1
         assert errors[0].exc_info is not None
         assert "source unavailable" in caplog.text
+
+
+class TestCatalogDiffBoundary:
+    arguments = (
+        "--target-url",
+        "postgresql://u:p@localhost/target",
+        "--scratch-url",
+        "postgresql://u:p@localhost/tradevalue_test_scratch",
+    )
+
+    @pytest.fixture
+    def failing(self, monkeypatch):
+        def return_identity(url):
+            return (url,)
+
+        monkeypatch.setattr(catalog_diff, "read_database_identity", return_identity)
+        monkeypatch.setattr(catalog_diff, "build_scratch_catalog", FailingAction())
+
+    def test_help_exits_before_opening_resources(self, failing, capsys):
+        with pytest.raises(SystemExit) as error:
+            catalog_diff.main(("--help",))
+        assert error.value.code == 0
+        captured = capsys.readouterr()
+        assert "usage:" in captured.out
+        assert captured.err == ""
+
+    def test_unknown_argument_exits_before_opening_resources(self, failing, capsys):
+        with pytest.raises(SystemExit) as error:
+            catalog_diff.main((*self.arguments, "--unknown-option"))
+        assert error.value.code == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "unrecognized arguments" in captured.err
+
+    def test_failure_returns_one_and_logs_once_without_stdout(
+        self, failing, capsys, caplog
+    ):
+        assert catalog_diff.main(self.arguments) == 1
+        assert capsys.readouterr().out == ""
+        errors = [record for record in caplog.records if record.levelname == "ERROR"]
+        assert len(errors) == 1
+        assert errors[0].exc_info is not None
+        assert "source unavailable" in caplog.text
+
+    def test_executable_guard_supports_help_without_configuration(self):
+        process = subprocess.run(
+            [sys.executable, catalog_diff.__file__, "--help"],
+            env={**os.environ, "ENV": "", "TRADEVALUE_ENV_FILE": os.devnull},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert process.returncode == 0, process.stderr
+        assert "usage:" in process.stdout
 
 
 class TestInvalidOptions:
@@ -263,7 +340,8 @@ class TestIngestionCommands:
             yield events
 
     @pytest.fixture
-    def runner(self, monkeypatch, events, summary):
+    def runner(self, monkeypatch, tmp_path, events, summary):
+        monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         monkeypatch.setattr(
             run_all,
             "run_all",
@@ -362,8 +440,10 @@ class TestHistoricalModes:
             pytest.param((("--coverage",), "coverage"), id="coverage"),
         )
     )
-    def mode(self, request, monkeypatch):
+    def mode(self, request, monkeypatch, tmp_path):
         argv, expected = request.param
+        if expected == "apply":
+            monkeypatch.setenv("TRADEVALUE_STORAGE_ROOT", str(tmp_path))
         with StringIO() as events:
             monkeypatch.setattr(
                 capspace, "init_db", RecordingAction(events=events, name="init")
@@ -391,6 +471,37 @@ class TestHistoricalModes:
         assert json.loads(capsys.readouterr().out) == {mode.expected_mode: 1}
 
 
+@dataclass(slots=True, kw_only=True, frozen=True)
+class LentRepairConnection(RepairConnection):
+    """Also stands in for the engine, its Connection and the pooled connection."""
+
+    def connect(self) -> Self:
+        self.events.write("connect\n")
+        return self
+
+    def listen(self, target: object, identifier: str, listener: object) -> None:
+        """Accept the engine listener, which this connection never fires."""
+
+    def begin(self) -> None:
+        """Start nothing: the events record only how a transaction ends."""
+
+    def commit(self) -> None:
+        # SQLAlchemy does not reach the driver once a rollback ended the transaction.
+        if "rollback" not in self.events.getvalue():
+            RepairConnection.commit(self)
+
+    def dispose(self) -> None:
+        """Dispose of nothing: the engine holds no pool."""
+
+    @property
+    def connection(self) -> Self:
+        return self
+
+    @property
+    def dbapi_connection(self) -> Self:
+        return self
+
+
 class TestRepairTransaction:
     @pytest.fixture
     def events(self, monkeypatch) -> Generator[StringIO]:
@@ -400,15 +511,11 @@ class TestRepairTransaction:
                 "init_db",
                 RecordingAction(events=events, name="init"),
             )
+            connection = LentRepairConnection(events=events)
             monkeypatch.setattr(
-                backfill_team_stints,
-                "connect_database",
-                RecordingAction(
-                    events=events,
-                    name="connect",
-                    result=RepairConnection(events=events),
-                ),
+                database, "create_engine", StageOutcome(result=connection)
             )
+            monkeypatch.setattr(database, "event", connection)
             monkeypatch.setattr(
                 backfill_team_stints,
                 "apply_team_stint_backfill",
@@ -472,3 +579,22 @@ class TestReadinessFailure:
         assert "after 3 attempts" in caplog.text
         assert "status=503 body=starting" in caplog.text
         assert capsys.readouterr().out == ""
+
+
+class TestMigrationSmokeSettings:
+    def test_invalid_database_setting_exits_two_naming_the_field(
+        self, monkeypatch, capsys
+    ):
+        for name in ("DATABASE_URL", "DEV_DATABASE_URL", "TEST_DATABASE_URL"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("TRADEVALUE_ENV_FILE", os.devnull)
+        monkeypatch.setenv("ENV", "dev")
+        monkeypatch.setenv("DB_PORT", "bogus")
+        monkeypatch.setenv("DB_USER", "u")
+        monkeypatch.setenv("DB_NAME", "n")
+        monkeypatch.setenv("DB_PASSWORD", "p")
+        monkeypatch.setattr(migration_smoke, "execute_command", FailingAction())
+        assert migration_smoke.main(()) == 2
+        captured = capsys.readouterr()
+        assert "DB_PORT" in captured.err
+        assert captured.out == ""

@@ -3,16 +3,16 @@
 from dataclasses import replace
 import asyncio
 import requests
-from app.shared.tests.fakes import StageOutcome
+from app.util.tests.fakes import StageOutcome
 from copy import deepcopy
 from pydantic import TypeAdapter, ValidationError
-from app.ScriptingFiles.FullDataScript.source_ingestion.schemas import (
+from app.ingestor.pipeline.schemas import (
     Integer,
     SchedulePage,
     StatsPage,
     TeamAbbreviation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.scenarios import (
+from app.ingestor.pipeline.tests.scenarios import (
     RepositoryStage,
     ClientStage,
     BorrowedTransport,
@@ -29,61 +29,73 @@ from threading import Barrier, Lock
 import json
 from math import isfinite
 from hypothesis import given
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.strategies import (
+from app.ingestor.pipeline.tests.strategies import (
     generate_optional_numbers,
 )
 import pytest
-from app.ScriptingFiles.FullDataScript.source_ingestion.domain import (
+from app.ingestor.pipeline.domain import (
     PlayerKind,
     serialize_summary,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.errors import (
+from app.ingestor.pipeline.errors import (
     IngestionValidationError,
     IntegerValueViolation,
     TeamAbbreviationViolation,
     OptionsViolation,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion import util as source_utils
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository import (
+from app.ingestor.pipeline import util as source_utils
+from app.ingestor.pipeline.repository import (
     http as source_http,
 )
-from app.ScriptingFiles.FullDataScript.contracts.repository import http as profile_http
-from app.ScriptingFiles.FullDataScript.source_ingestion.repository.http import (
+from app.ingestor.pipeline.contracts.repository import http as profile_http
+from app.ingestor.pipeline.repository.http import (
     SourceHttpOptions,
     SessionSourceClient,
     SynchronizedSourceClient,
 )
-from app.ScriptingFiles.FullDataScript.ingestion import BorrowedSourceClientFactory
-from app.ScriptingFiles.FullDataScript.source_ingestion.moneypuck.services import (
+from app.ingestor.ingestion import BorrowedSourceClientFactory
+from app.ingestor.sources.moneypuck.client import (
     MoneyPuckService,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.domain import (
+from app.ingestor.sources.nhl.stats.rules import (
     NhlStatsOptions,
     StatsJob,
-    NhlRosterOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.nhl.services import (
+from app.ingestor.sources.nhl.stats.client import (
     NhlStatsService,
-    NhlRosterService,
     fetch_stats_pages,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.domain import (
+from app.ingestor.sources.nhl.rosters.rules import (
+    NhlRosterOptions,
+)
+from app.ingestor.sources.nhl.rosters.client import (
+    NhlRosterService,
+)
+from app.ingestor.sources.nhl.schedule.rules import (
     ScheduleOptions,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.schedule.services import (
+from app.ingestor.sources.nhl.schedule.client import (
     ScheduleService,
+)
+from app.ingestor.sources.nhl.schedule.parse import (
     parse_schedule_page,
 )
-from app.ScriptingFiles.FullDataScript.source_ingestion.tests.fakes import (
+from app.ingestor.pipeline.tests.fakes import (
     MemorySourceClient,
     OwnedClientFactory,
     ManagedResponse,
     ManagedSession,
     ManagedSessionFactory,
+)
+from app.ingestor.sources.moneypuck.tests.fakes import (
     MemoryMoneyPuckRepository,
+    land_as_new,
+)
+from app.ingestor.sources.nhl.tests.fakes import (
     MemoryNhlStatsRepository,
     MemoryRosterRepository,
     MemoryScheduleRepository,
+    land_as_changed,
 )
 
 
@@ -94,7 +106,10 @@ class TestMoneyPuckBoundary:
         client = MemorySourceClient(csv_files=source_puck_csv)
         return ClientStage(
             service=MoneyPuckService(
-                client=client, repository=repository, options=source_puck_options
+                client=client,
+                repository=repository,
+                options=source_puck_options,
+                land=land_as_new,
             ),
             repository=repository,
             client=client,
@@ -130,8 +145,6 @@ class TestMoneyPuckBoundary:
             pytest.param("missing-season", id="historical-coverage"),
             pytest.param("duplicate-ratio", id="duplicate-ratio"),
             pytest.param("required-column", id="required-column"),
-            pytest.param("negative-time", id="negative-ice-time"),
-            pytest.param("fractional-games", id="fractional-games"),
         ]
     )
     def invalid_stage(self, request, source_puck_options, source_puck_csv):
@@ -142,20 +155,13 @@ class TestMoneyPuckBoundary:
             options = replace(options, maximum_duplicate_ratio=0.01)
         if request.param == "required-column":
             options.skater_file.write_text("bad_column\ninvalid\n")
-        if request.param == "negative-time":
-            source_puck_csv[options.skater_url] = source_puck_csv[
-                options.skater_url
-            ].replace("1500", "-1500")
-        if request.param == "fractional-games":
-            source_puck_csv[options.skater_url] = source_puck_csv[
-                options.skater_url
-            ].replace(",15,", ",15.5,")
         repository = MemoryMoneyPuckRepository()
         return RepositoryStage(
             service=MoneyPuckService(
                 client=MemorySourceClient(csv_files=source_puck_csv),
                 repository=repository,
                 options=options,
+                land=land_as_new,
             ),
             repository=repository,
         )
@@ -165,6 +171,39 @@ class TestMoneyPuckBoundary:
         with pytest.raises(IngestionValidationError):
             service.ingest()
         assert repository.snapshots == []
+
+    @pytest.fixture(
+        params=[
+            pytest.param(("1500", "-1500"), id="negative-ice-time"),
+            pytest.param((",15,", ",15.5,"), id="fractional-games"),
+        ]
+    )
+    def bad_row_stage(self, request, source_puck_options, source_puck_csv):
+        options = replace(source_puck_options, maximum_skipped_ratio=0.5)
+        url = options.current_urls(PlayerKind.SKATER)[0]
+        source_puck_csv[url] = source_puck_csv[url].replace(*request.param)
+        repository = MemoryMoneyPuckRepository()
+        return RepositoryStage(
+            service=MoneyPuckService(
+                client=MemorySourceClient(csv_files=source_puck_csv),
+                repository=repository,
+                options=options,
+                land=land_as_new,
+            ),
+            repository=repository,
+        )
+
+    def test_a_bad_row_is_skipped_and_the_earlier_duplicate_is_kept(
+        self, bad_row_stage
+    ):
+        service, repository = bad_row_stage.service, bad_row_stage.repository
+        service.ingest()
+        current = next(
+            row
+            for row in repository.snapshots[0].rows
+            if row.kind == PlayerKind.SKATER and row.season == 2025
+        )
+        assert current.metrics[:2] == (12, 1300)
 
 
 class TestStatsPagination:
@@ -191,13 +230,13 @@ class TestStatsPagination:
         return MemorySourceClient(pages=pages)
 
     def test_legacy_endpoint_exhausts_on_an_empty_page(self, exhausted, job):
-        assert len(fetch_stats_pages(exhausted, job, page_size=2)) == 2
+        assert len(fetch_stats_pages(exhausted, job, page_size=2, received=[])) == 2
         assert exhausted.calls == [(self.url, 0), (self.url, 2)]
 
     def test_query_uses_the_season_range_and_sort_the_api_requires(
         self, exhausted, job
     ):
-        fetch_stats_pages(exhausted, job, page_size=2)
+        fetch_stats_pages(exhausted, job, page_size=2, received=[])
         first, second = exhausted.params
         assert first["cayenneExp"] == (
             "gameTypeId=2 and seasonId<=20252026 and seasonId>=20252026"
@@ -210,7 +249,8 @@ class TestStatsPagination:
     def test_total_controls_short_pages_without_an_extra_request(
         self, total_exhausted, job
     ):
-        assert len(fetch_stats_pages(total_exhausted, job, page_size=2)) == 2
+        rows = fetch_stats_pages(total_exhausted, job, page_size=2, received=[])
+        assert len(rows) == 2
         assert total_exhausted.calls == [(self.url, 0), (self.url, 1)]
 
     @pytest.fixture(
@@ -254,6 +294,7 @@ class TestStatsPagination:
                 job,
                 page_size=2,
                 maximum_pages=malformed.maximum_pages,
+                received=[],
             )
 
 
@@ -275,7 +316,10 @@ class TestNhlOptionsBeforeResources:
         repository = MemoryNhlStatsRepository()
         return WorkerStage(
             service=NhlStatsService(
-                client_factory=factory, repository=repository, options=options
+                client_factory=factory,
+                repository=repository,
+                options=options,
+                land=land_as_new,
             ),
             factory=factory,
             repository=repository,
@@ -312,6 +356,7 @@ class TestNhlWorkerOwnership:
             client_factory=factory,
             repository=repository,
             options=NhlStatsOptions(first_season=2025, last_season=2025, workers=2),
+            land=land_as_new,
         )
         return WorkerStage(
             service=service,
@@ -354,6 +399,7 @@ class TestScheduleValidation:
                 client=client,
                 repository=repository,
                 options=ScheduleOptions(season=2025, minimum_games=1),
+                land=land_as_changed,
             ),
             repository=repository,
         )
@@ -394,7 +440,10 @@ class TestScheduleValidation:
         )
         return RepositoryStage(
             service=ScheduleService(
-                client=client, repository=repository, options=options
+                client=client,
+                repository=repository,
+                options=options,
+                land=land_as_changed,
             ),
             repository=repository,
         )
@@ -429,6 +478,7 @@ class TestRosterValidation:
                 options=NhlRosterOptions(
                     season=2025, minimum_teams=1, minimum_active_players=2
                 ),
+                land=land_as_changed,
             ),
             repository=repository,
         )
@@ -474,6 +524,16 @@ class TestOwnedHttpTransport:
             assert session.session.calls[-1][1] == 3
         assert session.session.calls[0][1] == 2
         assert session.session.opened == session.session.closed == [True]
+
+    def test_json_bytes_use_the_json_timeout_unless_one_is_given(self, options):
+        session = ManagedSession(response=ManagedResponse())
+        client = SynchronizedSourceClient(
+            client=SessionSourceClient(session=session, options=options)
+        )
+        assert client.get_json_bytes("https://source.test") == b"csv-content"
+        client.get_json_bytes("https://source.test", timeout=5)
+        client.get_bytes("https://source.test")
+        assert [timeout for _, timeout in session.calls] == [2, 5, 3]
 
 
 class TestSessionSetupCleanup:
@@ -650,19 +710,27 @@ class TestSessionLifetimeCleanup:
 class TestInvalidQualityOptions:
     @pytest.fixture(
         params=[
-            pytest.param(float("nan"), id="nan-ratio"),
-            pytest.param(float("inf"), id="infinite-ratio"),
-            pytest.param(-1.0, id="negative-ratio"),
-            pytest.param(1.5, id="ratio-above-one"),
+            pytest.param({"maximum_duplicate_ratio": float("nan")}, id="nan-ratio"),
+            pytest.param(
+                {"maximum_duplicate_ratio": float("inf")}, id="infinite-ratio"
+            ),
+            pytest.param({"maximum_duplicate_ratio": -1.0}, id="negative-ratio"),
+            pytest.param({"maximum_duplicate_ratio": 1.5}, id="ratio-above-one"),
+            pytest.param({"maximum_skipped_ratio": float("nan")}, id="nan-skipped"),
+            pytest.param({"maximum_skipped_ratio": -0.1}, id="negative-skipped"),
+            pytest.param({"maximum_skipped_ratio": 1.5}, id="skipped-above-one"),
         ]
     )
     def stage(self, request, source_puck_options, source_puck_csv):
-        options = replace(source_puck_options, maximum_duplicate_ratio=request.param)
+        options = replace(source_puck_options, **request.param)
         client = MemorySourceClient(csv_files=source_puck_csv)
         repository = MemoryMoneyPuckRepository()
         return ClientStage(
             service=MoneyPuckService(
-                client=client, repository=repository, options=options
+                client=client,
+                repository=repository,
+                options=options,
+                land=land_as_new,
             ),
             repository=repository,
             client=client,
@@ -716,6 +784,7 @@ class TestLocalizedScheduleNormalization:
                 client=client,
                 repository=repository,
                 options=ScheduleOptions(season=2025, minimum_games=1),
+                land=land_as_changed,
             ),
             repository=repository,
         )
@@ -753,9 +822,11 @@ class TestBorrowedTransport:
         with factory() as client:
             assert client.get_json("https://source.test") == {"ok": True}
             assert client.get_csv("https://source.test/file.csv") == "csv-content"
+            assert client.get_json_bytes("https://source.test/raw") == b"csv-content"
         assert session.calls == [
             ("https://source.test", 30),
             ("https://source.test/file.csv", 60),
+            ("https://source.test/raw", 30),
         ]
         assert session.opened == session.closed == []
 
@@ -783,7 +854,10 @@ class TestInvalidMinimumRows:
         repository = MemoryMoneyPuckRepository()
         return ClientStage(
             service=MoneyPuckService(
-                client=client, repository=repository, options=options
+                client=client,
+                repository=repository,
+                options=options,
+                land=land_as_new,
             ),
             repository=repository,
             client=client,

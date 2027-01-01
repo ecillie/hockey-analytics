@@ -16,9 +16,17 @@ jobs:
       group: route-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.HOCKEY_ANALYTICS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HOCKEY_ANALYTICS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Route feature PRs to Dev and preserve promotions
         env:
-          GH_TOKEN: ${{ secrets.PROMOTION_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BASE: ${{ github.event.pull_request.base.ref }}

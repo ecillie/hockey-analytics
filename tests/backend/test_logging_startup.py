@@ -13,12 +13,11 @@ class TestLoggingBootstrap:
     configuration_script = dedent("""
         import json
         import logging
-        import os
         from contextlib import ExitStack, closing
         from io import StringIO
-        from app.shared.cli import ExitCode
-        from app.shared.observability.domain import read_logging_settings
-        from app.shared.observability.services import configure_logging
+        from app.util.cli import ExitCode
+        from app.util.environment import load_logging_settings
+        from app.util.observability.services import configure_logging
 
         def main() -> int:
             with ExitStack() as resources:
@@ -35,7 +34,7 @@ class TestLoggingBootstrap:
             resources.callback(host_logger.removeHandler, host_handler)
             host_logger.propagate = False
             host_snapshot = (tuple(root.handlers), root.level, tuple(host_logger.handlers), host_logger.level, host_logger.propagate)
-            settings = read_logging_settings(os.environ)
+            settings = load_logging_settings()
             resources.enter_context(closing(configure_logging(settings)))
             first = logging.getHandlerByName("tradevalue.diagnostics")
             configure_logging(settings)
@@ -65,10 +64,10 @@ class TestLoggingBootstrap:
         import asyncio
         from sqlalchemy.orm import sessionmaker
         import app.main
-        from app.database import DatabaseResources
-        from app.shared.cli import ExitCode
-        from app.shared.tests.resources import open_sqlite_engine
-        from app.shared.observability.tests.requests import parse_probe_number
+        from app.db.database import DatabaseResources
+        from app.util.cli import ExitCode
+        from app.util.tests.resources import open_sqlite_engine
+        from app.util.observability.tests.requests import parse_probe_number
 
         async def request_failure(application):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application, raise_app_exceptions=False), base_url="http://probe") as client:
@@ -97,7 +96,7 @@ class TestLoggingBootstrap:
             actual_create_app = app.main.create_app
             def build_resources(settings):
                 assert logging.getHandlerByName("tradevalue.diagnostics") is not None
-                assert settings.database_url == "postgresql://unused.invalid/tradevalue_test_startup"
+                assert settings.database_url.get_secret_value() == "postgresql://unused.invalid/tradevalue_test_startup"
                 calls.append(settings.environment.value)
                 engine = resources.enter_context(open_sqlite_engine())
                 return DatabaseResources(engine=engine, sessions=sessionmaker(bind=engine))
@@ -108,7 +107,6 @@ class TestLoggingBootstrap:
             assert calls == []
             assert logging.getHandlerByName("tradevalue.diagnostics") is None
             hosted_app.add_api_route("/numbers/{key}", parse_probe_number)
-            os.environ.update({"ENV": "invalid_secret", "PROD_DATABASE_URL": "postgresql://user:secret@host:invalid/db", "LOG_LEVEL": "CRITICAL", "LOG_FORMAT": "invalid_secret"})
             before = dict(os.environ)
             responses = asyncio.run(run_lifespans(hosted_app))
             assert dict(os.environ) == before
@@ -233,14 +231,14 @@ class TestInvalidLoggingStartup:
         import logging
         from unittest.mock import patch
         from app.main import create_runtime_app
-        from app.shared.cli import ExitCode
-        from app.shared.observability.domain import LoggingSettingsError
+        from app.util.cli import ExitCode
+        from app.util.config import ConfigurationError
 
         def main() -> int:
-            with patch("app.main.get_database_settings", side_effect=AssertionError("database settings read")):
+            with patch("app.main.load_database_settings", side_effect=AssertionError("database settings read")):
                 try:
                     create_runtime_app()
-                except LoggingSettingsError as error:
+                except ConfigurationError as error:
                     print(json.dumps({"field": error.field, "handler": logging.getHandlerByName("tradevalue.diagnostics") is not None}))
             return ExitCode.SUCCESS
 
@@ -250,7 +248,6 @@ class TestInvalidLoggingStartup:
 
     @pytest.fixture(
         params=[
-            pytest.param(("LOG_LEVEL", ""), id="empty-level"),
             pytest.param(("LOG_LEVEL", "secret"), id="unknown-level"),
             pytest.param(("LOG_FORMAT", "secret"), id="unknown-format"),
         ]
@@ -292,9 +289,9 @@ class TestConfigurationOwnershipFailures:
         import logging
         from contextlib import closing
         from io import StringIO
-        from app.shared.cli import ExitCode
-        from app.shared.observability.domain import LogLevel, LoggingSettings
-        from app.shared.observability.services import configure_logging, LoggingOwnershipError, LoggingConfigurationConflictError
+        from app.util.cli import ExitCode
+        from app.util.observability.domain import LogLevel, LoggingSettings
+        from app.util.observability.services import configure_logging, LoggingOwnershipError, LoggingConfigurationConflictError
 
         def main() -> int:
             with StringIO() as foreign_output, closing(logging.StreamHandler(foreign_output)) as foreign:

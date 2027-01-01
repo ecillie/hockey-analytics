@@ -4,10 +4,10 @@ from uuid import uuid4
 from psycopg2 import sql
 import pytest
 import logging
-from app.config import AppEnvironment, DatabaseSettings
-from app.database import open_database_cursor, open_database_transaction
-from app.shared.observability.domain import InvocationContext
-from app.shared.tests.resources import (
+from app.util.config import AppEnvironment, DatabaseSettings
+from app.db.database import open_database_cursor, open_database_transaction
+from app.util.observability.domain import InvocationContext
+from app.util.tests.resources import (
     TransactionScenario,
 )
 

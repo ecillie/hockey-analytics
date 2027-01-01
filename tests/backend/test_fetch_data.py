@@ -8,7 +8,7 @@ from typing import BinaryIO
 
 import pytest
 
-from app.ScriptingFiles.FullDataScript.fetch_data import (
+from app.ingestor.fetch_data import (
     BlobNameError,
     EmptyBlobContainerError,
     fetch_data,
@@ -16,8 +16,8 @@ from app.ScriptingFiles.FullDataScript.fetch_data import (
     read_blob_url,
     resolve_blob_path,
 )
-from app.shared.cli import ExitCode
-from app.config import ConfigurationError
+from app.util.cli import ExitCode
+from app.util.config import ConfigurationError
 
 
 CONTAINER_URL = "https://hockeyanalyticsnpst.blob.core.windows.net/ingestion-data"
@@ -78,6 +78,32 @@ class TestFetchData:
             fetch_data(source, tmp_path)
         assert source.downloaded == []
 
+    def test_raw_files_are_not_downloaded(self, tmp_path, season_blobs):
+        source = FakeBlobSource(
+            blobs=season_blobs
+            | {
+                "raw/nhl/2026-12-28/abc": b"payload",
+                "rawlings/kept.csv": b"season\n",
+                "nested/raw/kept.csv": b"season\n",
+            }
+        )
+
+        summary = fetch_data(source, tmp_path)
+
+        assert source.downloaded == [
+            *season_blobs,
+            "rawlings/kept.csv",
+            "nested/raw/kept.csv",
+        ]
+        assert summary.files == 4
+        assert tmp_path.joinpath("raw").exists() is False
+
+    def test_container_holding_only_raw_files_fails(self, tmp_path):
+        source = FakeBlobSource(blobs={"raw/nhl/2026-12-28/abc": b"payload"})
+        with pytest.raises(EmptyBlobContainerError):
+            fetch_data(source, tmp_path)
+        assert source.downloaded == []
+
     def test_empty_container_fails(self, tmp_path):
         with pytest.raises(EmptyBlobContainerError):
             fetch_data(FakeBlobSource(blobs={}), tmp_path)
@@ -126,11 +152,13 @@ class TestCommand:
         code = main(["--destination", str(tmp_path)], open_source=opener)
         assert code == ExitCode.FAILURE
 
-    def test_missing_url_exits_two_before_opening_storage(self, monkeypatch, tmp_path):
+    def test_missing_url_exits_two_before_opening_storage(
+        self, monkeypatch, tmp_path, capsys
+    ):
         monkeypatch.setenv("TRADEVALUE_ENV_FILE", str(tmp_path / "missing.env"))
         monkeypatch.delenv("TRADEVALUE_DATA_BLOB_URL", raising=False)
         opener = FakeSourceOpener(source=FakeBlobSource(blobs={}))
-        with pytest.raises(SystemExit) as raised:
-            main(["--destination", str(tmp_path)], open_source=opener)
-        assert raised.value.code == 2
+        code = main(["--destination", str(tmp_path)], open_source=opener)
+        assert code == 2
+        assert "TRADEVALUE_DATA_BLOB_URL" in capsys.readouterr().err
         assert opener.opened == []
